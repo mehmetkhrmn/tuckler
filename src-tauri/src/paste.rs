@@ -1,0 +1,104 @@
+//! Seçilen öğeyi panoya yazma ve önceki pencereye yapıştırma.
+//!
+//! Panoya yazarken `Tucklet.Internal` işareti de eklenir; izleyici bu işareti
+//! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
+
+#[cfg(windows)]
+pub use win::{foreground_window, paste_to, write_clipboard, WindowId};
+
+#[cfg(windows)]
+mod win {
+    use std::io;
+    use std::time::Duration;
+
+    use clipboard_win::options::NoClear;
+    use clipboard_win::{formats, raw, Clipboard};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        VIRTUAL_KEY, VK_CONTROL, VK_V,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
+
+    use crate::watcher::{ClipContent, OWN_MARKER_FORMAT};
+
+    /// Bir pencerenin tanıtıcısı; iş parçacıkları arasında taşınabilsin diye sayı.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct WindowId(isize);
+
+    /// Şu an öndeki pencere (popup açılmadan önce kaydedilir).
+    pub fn foreground_window() -> Option<WindowId> {
+        let hwnd = unsafe { GetForegroundWindow() };
+        (!hwnd.is_invalid()).then(|| WindowId(hwnd.0 as isize))
+    }
+
+    fn to_io(e: clipboard_win::ErrorCode) -> io::Error {
+        io::Error::other(e.to_string())
+    }
+
+    /// İçeriği tüm biçimleriyle panoya yazar ve Tucklet işaretini ekler.
+    pub fn write_clipboard(content: &ClipContent) -> io::Result<()> {
+        let _clip = Clipboard::new_attempts(10).map_err(to_io)?;
+        raw::empty().map_err(to_io)?;
+
+        match content {
+            ClipContent::Text { plain, html, rtf } => {
+                raw::set_string_with(plain, NoClear).map_err(to_io)?;
+                if let (Some(html), Some(fmt)) = (html, formats::Html::new()) {
+                    raw::set_html_with(fmt.code(), html, NoClear).map_err(to_io)?;
+                }
+                if let Some(rtf) = rtf {
+                    if let Some(fmt) = raw::register_format("Rich Text Format") {
+                        let mut data = rtf.as_bytes().to_vec();
+                        data.push(0);
+                        raw::set_without_clear(fmt.get(), &data).map_err(to_io)?;
+                    }
+                }
+            }
+            ClipContent::Files(paths) => {
+                let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                raw::set_file_list_with(&paths, NoClear).map_err(to_io)?;
+            }
+            ClipContent::Image { bmp } => {
+                raw::set_bitmap_with(bmp, NoClear).map_err(to_io)?;
+            }
+        }
+
+        let marker = raw::register_format(OWN_MARKER_FORMAT)
+            .ok_or_else(|| io::Error::other("could not register marker format"))?;
+        raw::set_without_clear(marker.get(), &[0]).map_err(to_io)?;
+        Ok(())
+    }
+
+    fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                    ..Default::default()
+                },
+            },
+        }
+    }
+
+    /// Odağı pencereye geri verir ve Ctrl+V gönderir.
+    pub fn paste_to(window: WindowId) -> io::Result<()> {
+        let hwnd = HWND(window.0 as *mut _);
+        if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "target window is gone"));
+        }
+        // Windows odağı başka sürece ancak ön plandaki süreç verebilir; popup o an öndedir.
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+        // Hedef pencere odağı alıp klavye girdisine hazır olsun.
+        std::thread::sleep(Duration::from_millis(60));
+
+        let inputs = [key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)];
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != inputs.len() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}

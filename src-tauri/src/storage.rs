@@ -15,7 +15,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -157,6 +157,18 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if from < 2 {
+            // Dairesel menünün kullanıma göre sıralanması için dilim kullanım sayıları.
+            self.conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE slice_usage (
+                     slice TEXT PRIMARY KEY,
+                     uses  INTEGER NOT NULL DEFAULT 0
+                 );
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )?;
+        }
         Ok(())
     }
 
@@ -219,6 +231,83 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Bir dilimdeki öğeler, en son kullanılan önce.
+    pub fn by_slice(&self, slice: Slice, limit: usize) -> Result<Vec<Row>> {
+        let filter = slice.sql_filter();
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ROW_COLUMNS} FROM items WHERE {filter}
+             ORDER BY last_used_at_ms DESC, id DESC LIMIT ?1"
+        ))?;
+        let rows = stmt.query_map([limit as i64], read_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Metin ve dosya adlarında büyük/küçük harf duyarsız arama, en son kullanılan önce.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Row>> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let escaped: String = query
+            .chars()
+            .flat_map(|c| match c {
+                '%' | '_' | '\\' => vec!['\\', c],
+                c => vec![c],
+            })
+            .collect();
+        let pattern = format!("%{escaped}%");
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ROW_COLUMNS} FROM items
+             WHERE plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\'
+             ORDER BY last_used_at_ms DESC, id DESC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![pattern, limit as i64], read_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Her dilimdeki öğe sayısı (boş dilimleri soluk göstermek için).
+    pub fn slice_counts(&self) -> Result<Vec<(Slice, usize)>> {
+        Slice::ALL
+            .iter()
+            .map(|&slice| {
+                let n: i64 = self.conn.query_row(
+                    &format!("SELECT COUNT(*) FROM items WHERE {}", slice.sql_filter()),
+                    [],
+                    |r| r.get(0),
+                )?;
+                Ok((slice, n as usize))
+            })
+            .collect()
+    }
+
+    /// Bir dilimden yapıştırma yapıldığını kaydeder.
+    pub fn note_slice_use(&self, slice: Slice) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO slice_usage (slice, uses) VALUES (?1, 1)
+             ON CONFLICT(slice) DO UPDATE SET uses = uses + 1",
+            [slice.id()],
+        )?;
+        Ok(())
+    }
+
+    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk, gerisi
+    /// en çok kullanılandan aza; eşitlikte varsayılan sıra korunur.
+    pub fn slice_order(&self) -> Result<Vec<Slice>> {
+        let mut uses = std::collections::HashMap::new();
+        let mut stmt = self.conn.prepare("SELECT slice, uses FROM slice_usage")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (slice, n) = row?;
+            uses.insert(slice, n);
+        }
+        let mut rest: Vec<Slice> = Slice::ALL.iter().copied().filter(|s| *s != Slice::Recent).collect();
+        // sort_by_key kararlıdır: eşit kullanımda ALL sırası kalır.
+        rest.sort_by_key(|s| std::cmp::Reverse(uses.get(s.id()).copied().unwrap_or(0)));
+        let mut order = vec![Slice::Recent];
+        order.extend(rest);
+        Ok(order)
+    }
+
     /// Bir öğenin tam içeriği (yapıştırma için).
     pub fn content(&self, id: i64) -> Result<Option<ClipContent>> {
         self.conn
@@ -268,6 +357,56 @@ impl Store {
 
     pub fn count(&self) -> Result<usize> {
         Ok(self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))? as usize)
+    }
+}
+
+/// Dairesel menünün dilimleri. Kategori modülü gelince Kod, E-posta gibi
+/// dilimler ve kullanıcı kategorileri buraya eklenecek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Slice {
+    Recent,
+    Pinned,
+    Text,
+    Link,
+    Image,
+    Files,
+}
+
+/// Tek satırlık, boşluksuz ve http(s):// ya da www. ile başlayan metin.
+const LINK_SQL: &str = "(kind = 'text'
+    AND (lower(trim(plain)) LIKE 'http://%' OR lower(trim(plain)) LIKE 'https://%'
+         OR lower(trim(plain)) LIKE 'www.%')
+    AND instr(trim(plain), ' ') = 0
+    AND instr(trim(plain), char(10)) = 0
+    AND instr(trim(plain), char(9)) = 0)";
+
+impl Slice {
+    pub const ALL: [Slice; 6] = [Slice::Recent, Slice::Pinned, Slice::Text, Slice::Link, Slice::Image, Slice::Files];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Slice::Recent => "recent",
+            Slice::Pinned => "pinned",
+            Slice::Text => "text",
+            Slice::Link => "link",
+            Slice::Image => "image",
+            Slice::Files => "files",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+
+    fn sql_filter(self) -> String {
+        match self {
+            Slice::Recent => "1".into(),
+            Slice::Pinned => "pinned = 1".into(),
+            Slice::Text => format!("kind = 'text' AND NOT {LINK_SQL}"),
+            Slice::Link => LINK_SQL.into(),
+            Slice::Image => "kind = 'image'".into(),
+            Slice::Files => "kind = 'files'".into(),
+        }
     }
 }
 
@@ -493,6 +632,80 @@ mod tests {
 
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ids(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|r| r.preview.as_str()).collect()
+    }
+
+    #[test]
+    fn slices_split_items_by_kind_and_link_rule() {
+        let mut s = store();
+        for (i, t) in ["https://example.com/a", "  www.tucklet.app ", "bkz https://x.com", "düz metin", "HTTP://UPPER.COM"]
+            .iter()
+            .enumerate()
+        {
+            s.record(&text_item(t, at(i as u64))).unwrap();
+        }
+        let img = ClipContent::Image { bmp: vec![0; 10] };
+        s.record(&ClipItem { hash: img.content_hash(), content: img, source_app: None, captured_at: at(10) }).unwrap();
+
+        assert_eq!(
+            ids(&s.by_slice(Slice::Link, 10).unwrap()),
+            ["HTTP://UPPER.COM", "www.tucklet.app", "https://example.com/a"]
+        );
+        assert_eq!(ids(&s.by_slice(Slice::Text, 10).unwrap()), ["düz metin", "bkz https://x.com"]);
+        assert_eq!(s.by_slice(Slice::Image, 10).unwrap().len(), 1);
+        assert_eq!(s.by_slice(Slice::Files, 10).unwrap().len(), 0);
+        assert_eq!(s.by_slice(Slice::Recent, 10).unwrap().len(), 6);
+
+        let counts: std::collections::HashMap<_, _> = s.slice_counts().unwrap().into_iter().collect();
+        assert_eq!(counts[&Slice::Link], 3);
+        assert_eq!(counts[&Slice::Text], 2);
+        assert_eq!(counts[&Slice::Pinned], 0);
+    }
+
+    #[test]
+    fn pinned_slice_lists_only_pinned() {
+        let mut s = store();
+        let a = s.record(&text_item("a", at(1))).unwrap().id();
+        s.record(&text_item("b", at(2))).unwrap();
+        s.set_pinned(a, true).unwrap();
+        assert_eq!(ids(&s.by_slice(Slice::Pinned, 10).unwrap()), ["a"]);
+    }
+
+    #[test]
+    fn slice_order_follows_usage_but_recent_stays_first() {
+        let s = store();
+        assert_eq!(s.slice_order().unwrap(), Slice::ALL.to_vec());
+        for _ in 0..3 {
+            s.note_slice_use(Slice::Files).unwrap();
+        }
+        s.note_slice_use(Slice::Link).unwrap();
+        s.note_slice_use(Slice::Recent).unwrap();
+        assert_eq!(
+            s.slice_order().unwrap(),
+            [Slice::Recent, Slice::Files, Slice::Link, Slice::Pinned, Slice::Text, Slice::Image]
+        );
+    }
+
+    #[test]
+    fn search_matches_text_case_insensitively_and_escapes_wildcards() {
+        let mut s = store();
+        s.record(&text_item("Toplantı Notları", at(1))).unwrap();
+        s.record(&text_item("indirim %50", at(2))).unwrap();
+        s.record(&text_item("indirim 500", at(3))).unwrap();
+        assert_eq!(ids(&s.search("notlar", 10).unwrap()), ["Toplantı Notları"]);
+        assert_eq!(ids(&s.search("%5", 10).unwrap()), ["indirim %50"]);
+        assert!(s.search("   ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn slice_ids_round_trip() {
+        for s in Slice::ALL {
+            assert_eq!(Slice::from_id(s.id()), Some(s));
+        }
+        assert_eq!(Slice::from_id("nope"), None);
     }
 
     #[test]
