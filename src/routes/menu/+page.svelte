@@ -152,6 +152,38 @@
     }
   }
 
+  /// Öğeyi geçmişten kalıcı olarak siler; imleç aynı sırada kalır.
+  async function removeItem(item: ClipSummary | undefined) {
+    if (!item) return;
+    try {
+      await invoke("delete_item", { id: item.id });
+      items = items.filter((x) => x.id !== item.id);
+      cursor = Math.min(cursor, Math.max(items.length - 1, 0));
+      // Çemberdeki sayılar ve boş dilimlerin sırası güncellensin.
+      loadSlices();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /// Sabitlemeyi açıp kapatır. Sabitlenmiş dilimindeyken kaldırılan öğe listeden çıkar.
+  async function togglePin(item: ClipSummary | undefined) {
+    if (!item) return;
+    const pinned = !item.pinned;
+    try {
+      await invoke("set_pinned", { id: item.id, pinned });
+      if (!pinned && openSlice === "pinned") {
+        items = items.filter((x) => x.id !== item.id);
+        cursor = Math.min(cursor, Math.max(items.length - 1, 0));
+      } else {
+        items = items.map((x) => (x.id === item.id ? { ...x, pinned } : x));
+      }
+      loadSlices();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function paste(item: ClipSummary | undefined) {
     if (!item) return;
     const slice = openSlice ?? "recent";
@@ -221,6 +253,17 @@
     if (e.button !== 1) return;
     // Tarayıcının otomatik kaydırmasını engelle.
     e.preventDefault();
+    // Listede bir kopyanın üzerine orta tık: sabitle / kaldır, menü açık kalır.
+    if (view === "list" || view === "search") {
+      const row = (e.target as Element | null)?.closest<HTMLElement>("li.row");
+      if (row?.dataset.index !== undefined) {
+        const i = Number(row.dataset.index);
+        cursor = i;
+        togglePin(items[i]);
+        return;
+      }
+    }
+    // Çemberde ya da boş bir yerde: proje ekranı.
     if (view === "projects") back();
     else openProjects();
   }
@@ -378,6 +421,17 @@
     } else if (e.key === "Enter") {
       e.preventDefault();
       paste(items[cursor]);
+    } else if (e.key === "Delete" && (view === "list" || e.shiftKey)) {
+      // Aramada düz Delete kutudaki metni siler; orada Shift+Delete.
+      e.preventDefault();
+      removeItem(items[cursor]);
+    } else if (
+      e.key.toLowerCase() === "p" &&
+      ((view === "list" && !e.ctrlKey && !e.altKey) || (e.ctrlKey && !e.altKey))
+    ) {
+      // Listede P; aramada P yazıya gider, orada Ctrl+P.
+      e.preventDefault();
+      togglePin(items[cursor]);
     } else if (view === "list" && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
       paste(items[Number(e.key) - 1]);
@@ -556,7 +610,7 @@
       </header>
       <ul>
         {#each items as item, i (item.id)}
-          <li>
+          <li class="row" data-index={i}>
             <button
               class:active={i === cursor}
               onclick={() => (clickOpensLinks ? openLink(item) : paste(item))}
@@ -571,6 +625,24 @@
               {#if item.pinned}<span class="pin" aria-label="Pinned">●</span>{/if}
               {#if clickOpensLinks}<span class="open" aria-label="Opens in browser">↗</span>{/if}
             </button>
+            <button
+              class="pin-toggle"
+              class:shown={i === cursor}
+              class:on={item.pinned}
+              onclick={() => togglePin(item)}
+              tabindex="-1"
+              title={item.pinned ? "Unpin (P or middle click)" : "Pin (P or middle click)"}
+              aria-label={item.pinned ? "Unpin" : "Pin"}
+              aria-pressed={item.pinned}>●</button
+            >
+            <button
+              class="remove"
+              class:shown={i === cursor}
+              onclick={() => removeItem(item)}
+              tabindex="-1"
+              title="Delete from history (Delete)"
+              aria-label="Delete from history">×</button
+            >
           </li>
         {:else}
           <li class="none">{view === "search" && query.trim() ? "No matches" : "Nothing here yet"}</li>
@@ -733,6 +805,48 @@
     text-align: left;
     padding: 7px 8px;
     cursor: pointer;
+  }
+  li.row {
+    position: relative;
+  }
+  li button.pin-toggle,
+  li button.remove {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: 15px;
+    line-height: 1;
+    color: #fff;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* × görünürken satırın sağındaki işaretler altında kalmasın. */
+  li.row button.active:not(.remove) {
+    padding-right: 56px;
+  }
+  li button.pin-toggle {
+    right: 28px;
+    font-size: 10px;
+  }
+  li button.pin-toggle:not(.on) {
+    color: transparent;
+    -webkit-text-stroke: 1px #fff;
+  }
+  li button.pin-toggle.shown,
+  li button.remove.shown {
+    opacity: 0.75;
+    pointer-events: auto;
+  }
+  li button.pin-toggle:hover,
+  li button.remove:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.25);
   }
   li button.active {
     background: var(--hover);

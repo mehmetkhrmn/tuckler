@@ -3,7 +3,13 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  type ToastInfo = { kind: "saved" | "skipped"; label: string; color: string };
+  type ToastInfo = {
+    kind: "saved" | "skipped";
+    id: number | null;
+    pinned: boolean;
+    label: string;
+    color: string;
+  };
 
   let info = $state<ToastInfo | null>(null);
   // Her bildirimde artar; {#key} animasyonu baştan başlatır.
@@ -23,6 +29,22 @@
     }
   }
 
+  async function togglePin() {
+    if (!info || info.id === null) return;
+    const pinned = !info.pinned;
+    try {
+      await invoke("set_pinned", { id: info.id, pinned });
+      info.pinned = pinned;
+    } catch (e) {
+      console.error("pin failed", e);
+    }
+  }
+
+  // Fare üzerindeyken bildirim kaybolmaz; çıkınca kısa süre sonra gizlenir.
+  function hover(hovering: boolean) {
+    invoke("toast_hover", { hovering }).catch(() => {});
+  }
+
   onMount(() => {
     const unlisten = listen<ToastInfo>("toast", (e) => {
       info = e.payload;
@@ -38,7 +60,12 @@
 {#if info}
   {#key shown}
     {#if info.kind === "skipped"}
-      <div class="toast skipped" role="alert">
+      <div
+        class="toast skipped"
+        role="alert"
+        onmouseenter={() => hover(true)}
+        onmouseleave={() => hover(false)}
+      >
         <!-- Kilit: şifre algılandı -->
         <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
           <rect x="1" y="1" width="22" height="22" rx="6" fill="#d8430a" />
@@ -49,7 +76,13 @@
         <button onclick={saveAnyway} disabled={saving}>Save anyway</button>
       </div>
     {:else}
-    <div class="toast" style:--accent={info.color}>
+    <div
+      class="toast"
+      role="status"
+      style:--accent={info.color}
+      onmouseenter={() => hover(true)}
+      onmouseleave={() => hover(false)}
+    >
       <!-- Tucklet logosu: kıvrık köşeli pano kâğıdı -->
       <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
@@ -58,6 +91,9 @@
         <path d="M9.2 12h5.6M9.2 14.6h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" />
       </svg>
       <span class="text">Saved · <strong>{info.label}</strong></span>
+      <button class="pin" class:on={info.pinned} onclick={togglePin} aria-pressed={info.pinned}>
+        {info.pinned ? "Pinned" : "Pin"}
+      </button>
     </div>
     {/if}
   {/key}
@@ -105,6 +141,12 @@
     animation-duration: 5000ms;
   }
 
+  /* Fare üzerindeyken solmasın; pencere de bu sürede gizlenmez. */
+  .toast:hover {
+    animation: none;
+    opacity: 1;
+  }
+
   .toast.skipped .logo {
     animation: none;
   }
@@ -123,6 +165,12 @@
 
   button:hover {
     background: rgba(127, 127, 127, 0.15);
+  }
+
+  button.pin.on {
+    background: var(--accent, #0a64d8);
+    border-color: transparent;
+    color: #fff;
   }
 
   button:disabled {

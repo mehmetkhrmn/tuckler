@@ -29,10 +29,12 @@ pub const EVENT_TOAST: &str = "toast";
 /// Bildirimlerin ekranda kalma süresi. "Kaydedilmedi" uyarısında düğmeye
 /// basılabilsin diye daha uzun kalır.
 const TOAST_SAVED_DURATION: std::time::Duration = std::time::Duration::from_millis(1500);
+/// Fare bildirimden çıktıktan sonra kalma süresi.
+const TOAST_LEAVE_DURATION: std::time::Duration = std::time::Duration::from_millis(1000);
 const TOAST_SKIPPED_DURATION: std::time::Duration = std::time::Duration::from_millis(5000);
 
 /// Bildirim penceresinin mantıksal boyutları (CSS pikseli).
-const TOAST_SAVED_SIZE: (f64, f64) = (170.0, 40.0);
+const TOAST_SAVED_SIZE: (f64, f64) = (230.0, 40.0);
 const TOAST_SKIPPED_SIZE: (f64, f64) = (300.0, 40.0);
 
 /// Bir dilimde listelenen en fazla öğe sayısı.
@@ -226,6 +228,10 @@ fn search_items(
 pub struct ToastInfo {
     /// "saved" ya da "skipped" (şifre algılandı, kaydedilmedi).
     pub kind: &'static str,
+    /// Kaydedilen öğe; Pin düğmesi bunu sabitler. "skipped" için yok.
+    pub id: Option<i64>,
+    /// Öğe zaten sabitlenmiş mi (aynı içerik yeniden kopyalandıysa olabilir).
+    pub pinned: bool,
     /// Kopyanın kaydedildiği kategori, ör. "Links" veya "Text".
     pub label: &'static str,
     /// Etkin projenin rengi; logo bu renkte yanıp söner.
@@ -261,7 +267,6 @@ struct ToastState(std::sync::atomic::AtomicU64);
 /// Ana iş parçacığında çağrılmalıdır.
 #[cfg(windows)]
 fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::atomic::Ordering;
     use tauri::{Emitter, Manager};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW};
@@ -288,8 +293,6 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
         (x, y) = radial::place(center, (size.width, size.height), work);
     }
 
-    // "Kaydedildi" tıklamaları alttaki pencereye geçirir; "kaydedilmedi" düğmesine basılabilmeli.
-    window.set_ignore_cursor_events(!skipped)?;
     window.emit(EVENT_TOAST, info)?;
     let hwnd = HWND(window.hwnd()?.0 as *mut _);
     // Tauri'nin show() çağrısı pencereyi etkinleştirebilir; yazılan yerden odak kaçmasın.
@@ -305,20 +308,70 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
         )?
     };
     let duration = if skipped { TOAST_SKIPPED_DURATION } else { TOAST_SAVED_DURATION };
+    schedule_toast_hide(app, duration);
+    Ok(())
+}
 
+/// Bildirimi `after` sonra gizler; arada yeni bir gösterim ya da fare girişi olursa iptal olur.
+#[cfg(windows)]
+fn schedule_toast_hide(app: &tauri::AppHandle, after: std::time::Duration) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
     let generation = app.state::<ToastState>().0.fetch_add(1, Ordering::SeqCst) + 1;
+    let duration = after;
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(duration);
         let app = handle.clone();
         let _ = handle.run_on_main_thread(move || {
             if app.state::<ToastState>().0.load(Ordering::SeqCst) == generation {
-                if let Some(w) = app.get_webview_window(TOAST_WINDOW) {
-                    let _ = w.hide();
-                }
+                hide_toast(&app);
             }
         });
     });
+}
+
+/// Bildirimi gizler. Gösterim SetWindowPos ile yapıldığı için Tauri pencereyi
+/// hâlâ gizli sanır ve kendi hide() çağrısı hiçbir şey yapmaz; bu yüzden
+/// gizleme de doğrudan Win32 ile yapılır.
+#[cfg(windows)]
+fn hide_toast(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    let Some(window) = app.get_webview_window(TOAST_WINDOW) else { return };
+    if let Ok(handle) = window.hwnd() {
+        unsafe {
+            let _ = ShowWindow(HWND(handle.0 as *mut _), SW_HIDE);
+        }
+    }
+}
+
+/// Fare bildirimin üzerindeyken kaybolmasın; çıkınca kısa süre sonra gizlensin.
+#[cfg(windows)]
+#[tauri::command]
+fn toast_hover(app: tauri::AppHandle, hovering: bool) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+    if hovering {
+        // Bekleyen gizleme zamanlayıcısını geçersiz kıl.
+        app.state::<ToastState>().0.fetch_add(1, Ordering::SeqCst);
+    } else {
+        schedule_toast_hide(&app, TOAST_LEAVE_DURATION);
+    }
+}
+
+/// Pencere tıklanınca etkinleşmesin: bildirimdeki düğmeye basmak yazılan
+/// pencereden odağı almaz.
+#[cfg(windows)]
+fn make_no_activate(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE};
+    let hwnd = HWND(window.hwnd()?.0 as *mut _);
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+    }
     Ok(())
 }
 
@@ -394,7 +447,6 @@ fn close_menu(window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 async fn save_anyway(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
     state: tauri::State<'_, StoreState>,
 ) -> Result<(), String> {
     use tauri::Emitter;
@@ -402,8 +454,28 @@ async fn save_anyway(
     let summary = record_decision(&state.0, watcher::decide_with_consent(snapshot))?
         .ok_or("clipboard no longer holds anything to save")?;
     // Başarısızlıkta bildirim açık kalır ve "Could not save" yazar.
-    let _ = window.hide();
+    hide_toast(&app);
     app.emit(EVENT_RECORDED, summary).map_err(|e| e.to_string())
+}
+
+/// Öğeyi geçmişten kalıcı olarak siler (proje etiketleri de gider).
+#[tauri::command]
+fn delete_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    if lock(&state)?.delete(id).map_err(|e| e.to_string())? {
+        Ok(())
+    } else {
+        Err("item not found".into())
+    }
+}
+
+/// Öğeyi sabitler ya da sabitlemeyi kaldırır. Sabitlenmiş öğeler 3 aylık silmeden muaftır.
+#[tauri::command]
+fn set_pinned(id: i64, pinned: bool, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    if lock(&state)?.set_pinned(id, pinned).map_err(|e| e.to_string())? {
+        Ok(())
+    } else {
+        Err("item not found".into())
+    }
 }
 
 /// Bağlantı öğesini varsayılan tarayıcıda açar ve menüyü gizler.
@@ -489,6 +561,8 @@ pub fn run() {
             slice_items,
             search_items,
             open_link,
+            delete_item,
+            set_pinned,
             list_projects,
             create_project,
             rename_project,
@@ -499,7 +573,9 @@ pub fn run() {
             #[cfg(windows)]
             paste_item,
             #[cfg(windows)]
-            save_anyway
+            save_anyway,
+            #[cfg(windows)]
+            toast_hover
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -514,7 +590,13 @@ pub fn run() {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
                             if *reason == SkipReason::PasswordManager {
-                                let info = ToastInfo { kind: "skipped", label: "Password", color: String::new() };
+                                let info = ToastInfo {
+                                    kind: "skipped",
+                                    id: None,
+                                    pinned: false,
+                                    label: "Password",
+                                    color: String::new(),
+                                };
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {
                                     if let Err(e) = show_toast(&app, info) {
@@ -535,7 +617,13 @@ pub fn run() {
                                         .and_then(|s| s.active_project().ok())
                                         .map(|p| p.color)
                                         .unwrap_or_else(|| "#0a64d8".into());
-                                    let info = ToastInfo { kind: "saved", label: toast_label(&summary), color };
+                                    let info = ToastInfo {
+                                        kind: "saved",
+                                        id: Some(summary.id),
+                                        pinned: summary.pinned,
+                                        label: toast_label(&summary),
+                                        color,
+                                    };
                                     let app = handle.clone();
                                     let _ = handle.run_on_main_thread(move || {
                                         if let Err(e) = show_toast(&app, info) {
@@ -561,8 +649,10 @@ pub fn run() {
                 app.manage(MenuState::default());
                 app.manage(ToastState::default());
                 if let Some(toast) = app.get_webview_window(TOAST_WINDOW) {
-                    // Bildirim tıklamaları engellemez, alttaki pencereye geçirir.
-                    toast.set_ignore_cursor_events(true)?;
+                    // Bildirimdeki düğmeler tıklanabilir ama pencere odağı almaz.
+                    if let Err(e) = make_no_activate(&toast) {
+                        eprintln!("tucklet: could not make toast non-activating: {e}");
+                    }
                     if let Err(e) = remove_window_border(&toast) {
                         eprintln!("tucklet: could not remove toast border: {e}");
                     }

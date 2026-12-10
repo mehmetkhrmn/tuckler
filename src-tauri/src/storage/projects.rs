@@ -230,6 +230,16 @@ mod tests {
     }
 
     #[test]
+    fn deleting_an_item_removes_its_project_tags() {
+        let mut s = store();
+        let a = s.record(&text_item("şifre", at(1))).unwrap().id();
+        assert_eq!(s.active_project().unwrap().items, 1);
+        assert!(s.delete(a).unwrap());
+        assert!(s.item_projects(a).unwrap().is_empty());
+        assert_eq!(s.active_project().unwrap().items, 0);
+    }
+
+    #[test]
     fn names_are_trimmed_unique_and_bounded() {
         let s = store();
         assert_eq!(s.create_project("  Tez  ").unwrap().name, "Tez");
