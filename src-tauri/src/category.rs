@@ -1,0 +1,453 @@
+//! Metin kopyaları için akıllı kategori tespiti.
+//!
+//! Kurallar tasarım dokümanındaki "Akıllı kategoriler" tablosundan gelir.
+//! Hepsi yerel ve deterministiktir; ağ ya da model kullanılmaz.
+//! Resim kategorileri (ekran görüntüsü / fotoğraf) burada değil.
+
+/// Bir metnin kategorisi. Hiçbirine uymayan metin düz metindir (`None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Category {
+    Link,
+    Email,
+    Phone,
+    Iban,
+    Color,
+    Json,
+    Path,
+    Number,
+    Date,
+}
+
+impl Category {
+    pub const ALL: [Category; 9] = [
+        Category::Link,
+        Category::Email,
+        Category::Phone,
+        Category::Iban,
+        Category::Color,
+        Category::Json,
+        Category::Path,
+        Category::Number,
+        Category::Date,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Category::Link => "link",
+            Category::Email => "email",
+            Category::Phone => "phone",
+            Category::Iban => "iban",
+            Category::Color => "color",
+            Category::Json => "json",
+            Category::Path => "path",
+            Category::Number => "number",
+            Category::Date => "date",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
+}
+
+/// Metni sınıflandırır. `path_exists` dosya yolu kuralındaki "dosya var mı"
+/// denetimidir; testlerde diske dokunmamak için dışarıdan verilir.
+pub fn classify(text: &str, path_exists: impl Fn(&str) -> bool) -> Option<Category> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // JSON çok satırlı olabilir; diğer kurallar tek satır ister.
+    if is_json(t) {
+        return Some(Category::Json);
+    }
+    if t.contains(['\n', '\r']) {
+        return None;
+    }
+    let checks: [(Category, fn(&str) -> bool); 7] = [
+        (Category::Iban, is_iban),
+        (Category::Link, is_link),
+        (Category::Email, is_email),
+        (Category::Color, is_color),
+        (Category::Date, is_date),
+        (Category::Phone, is_phone),
+        (Category::Number, is_number),
+    ];
+    for (category, check) in checks {
+        if check(t) {
+            return Some(category);
+        }
+    }
+    if looks_like_path(t) && path_exists(t) {
+        return Some(Category::Path);
+    }
+    None
+}
+
+/// Gerçek dosya sistemiyle sınıflandırma (`~` kullanıcı klasörüne açılır).
+pub fn classify_on_disk(text: &str) -> Option<Category> {
+    classify(text, |p| {
+        let expanded = match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+            Some(rest) => match std::env::var_os("USERPROFILE") {
+                Some(home) => std::path::Path::new(&home).join(rest),
+                None => return false,
+            },
+            None => std::path::PathBuf::from(p),
+        };
+        expanded.exists()
+    })
+}
+
+fn is_json(t: &str) -> bool {
+    let starts = t.starts_with('{') || t.starts_with('[');
+    let ends = t.ends_with('}') || t.ends_with(']');
+    starts && ends && serde_json::from_str::<serde_json::Value>(t).is_ok()
+}
+
+fn is_link(t: &str) -> bool {
+    if t.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
+        r
+    } else if lower.starts_with("www.") {
+        &lower[..]
+    } else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    host == "localhost" || is_domain(host) || host.parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// En az iki etiketli, harf ile biten bir alan adı (ör. tucklet.app).
+fn is_domain(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    let label_ok = |l: &str| {
+        !l.is_empty()
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.chars().all(|c| c.is_alphanumeric() || c == '-')
+    };
+    let tld = labels[labels.len() - 1];
+    labels.iter().all(|l| label_ok(l)) && tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic)
+}
+
+fn is_email(t: &str) -> bool {
+    let mut parts = t.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local.chars().all(|c| c.is_alphanumeric() || "._%+-'".contains(c))
+        && is_domain(&domain.to_lowercase())
+}
+
+fn is_iban(t: &str) -> bool {
+    let s: String = t.chars().filter(|c| *c != ' ').collect::<String>().to_ascii_uppercase();
+    if s.len() != 26 || !s.starts_with("TR") || !s[2..].bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    // ISO 13616: ilk 4 karakter sona alınır, harfler sayıya çevrilir, mod 97 == 1.
+    let rearranged = format!("{}{}", &s[4..], &s[..4]);
+    let mut rem: u32 = 0;
+    for c in rearranged.chars() {
+        let v = if c.is_ascii_digit() { c as u32 - '0' as u32 } else { c as u32 - 'A' as u32 + 10 };
+        let digits = if v >= 10 { 100 } else { 10 };
+        rem = (rem * digits + v) % 97;
+    }
+    rem == 1
+}
+
+fn is_color(t: &str) -> bool {
+    let lower = t.to_ascii_lowercase();
+    if let Some(hex) = lower.strip_prefix('#') {
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    for name in ["rgba(", "rgb(", "hsla(", "hsl("] {
+        if let Some(body) = lower.strip_prefix(name).and_then(|r| r.strip_suffix(')')) {
+            let parts: Vec<&str> = body
+                .split([',', ' ', '/'])
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .collect();
+            let numeric = |p: &str| {
+                let p = p.trim_end_matches(['%']).trim_end_matches("deg");
+                !p.is_empty() && p.parse::<f64>().is_ok()
+            };
+            return (parts.len() == 3 || parts.len() == 4) && parts.iter().all(|p| numeric(p));
+        }
+    }
+    false
+}
+
+const TR_MONTHS: [&str; 12] = [
+    "ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık",
+];
+
+fn is_date(t: &str) -> bool {
+    let (date, time) = match t.split_once(['T', ' ']) {
+        // "12 Mart 2024" boşluk içerir; önce onu dene.
+        _ if is_tr_month_date(t) => return true,
+        Some((d, rest)) => (d, Some(rest)),
+        None => (t, None),
+    };
+    let date_ok = is_iso_date(date) || is_tr_numeric_date(date);
+    if !date_ok {
+        // Yalnızca saat: 14:30 veya 14:30:05
+        return time.is_none() && is_time(t);
+    }
+    match time {
+        None => true,
+        Some(time) => {
+            // ISO saat dilimi ekleri: Z, +03:00, -0500
+            let time = time.trim_end_matches('Z');
+            let time = match time.rfind(['+', '-']) {
+                Some(i) if i > 0 => &time[..i],
+                _ => time,
+            };
+            is_time(time.split('.').next().unwrap_or(time))
+        }
+    }
+}
+
+fn digits(s: &str, n: usize) -> Option<u32> {
+    (s.len() == n && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().unwrap())
+}
+
+fn valid_ymd(y: u32, m: u32, d: u32) -> bool {
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1000..=9999).contains(&y) && (1..=days).contains(&d)
+}
+
+fn is_iso_date(s: &str) -> bool {
+    let p: Vec<&str> = s.split('-').collect();
+    matches!(p[..], [y, m, d] if matches!((digits(y, 4), digits(m, 2), digits(d, 2)),
+        (Some(y), Some(m), Some(d)) if valid_ymd(y, m, d)))
+}
+
+fn is_tr_numeric_date(s: &str) -> bool {
+    for sep in ['.', '/'] {
+        let p: Vec<&str> = s.split(sep).collect();
+        if let [d, m, y] = p[..] {
+            let day = (1..=2).contains(&d.len()).then(|| d.parse::<u32>().ok()).flatten();
+            let month = (1..=2).contains(&m.len()).then(|| m.parse::<u32>().ok()).flatten();
+            if let (Some(d), Some(m), Some(y)) = (day, month, digits(y, 4)) {
+                return valid_ymd(y, m, d);
+            }
+        }
+    }
+    false
+}
+
+fn is_tr_month_date(t: &str) -> bool {
+    let p: Vec<&str> = t.split_whitespace().collect();
+    let [d, month, y, rest @ ..] = &p[..] else { return false };
+    let Some(m) = TR_MONTHS.iter().position(|name| *name == month.to_lowercase()) else {
+        return false;
+    };
+    let day = (1..=2).contains(&d.len()).then(|| d.parse::<u32>().ok()).flatten();
+    let ok = matches!((day, digits(y, 4)), (Some(d), Some(y)) if valid_ymd(y, m as u32 + 1, d));
+    ok && match rest {
+        [] => true,
+        [time] => is_time(time),
+        _ => false,
+    }
+}
+
+fn is_time(s: &str) -> bool {
+    let p: Vec<&str> = s.split(':').collect();
+    let hm = |h: &str, m: &str| {
+        let h = (1..=2).contains(&h.len()).then(|| h.parse::<u32>().ok()).flatten();
+        matches!((h, digits(m, 2)), (Some(h), Some(m)) if h < 24 && m < 60)
+    };
+    match p[..] {
+        [h, m] => hm(h, m),
+        [h, m, s] => hm(h, m) && matches!(digits(s, 2), Some(s) if s < 60),
+        _ => false,
+    }
+}
+
+fn is_phone(t: &str) -> bool {
+    if !t.chars().all(|c| c.is_ascii_digit() || " -().+".contains(c)) {
+        return false;
+    }
+    let plus = t.starts_with('+');
+    if t[1..].contains('+') {
+        return false;
+    }
+    let d: String = t.chars().filter(char::is_ascii_digit).collect();
+    let separated = t.chars().any(|c| " -()".contains(c));
+    if plus {
+        return (8..=15).contains(&d.len());
+    }
+    // TR: 0 5xx xxx xx xx (11 hane) veya 5xx xxx xx xx (10 hane, mobil).
+    let tr = (d.len() == 11 && d.starts_with('0')) || (d.len() == 10 && d.starts_with('5'));
+    // Ayraçsız uzun rakam dizileri sayıdır; ayraçlı ise TR biçimi aranır.
+    tr && (separated || d.len() == t.len())
+}
+
+const CURRENCIES: [&str; 11] = ["₺", "$", "€", "£", "tl", "try", "usd", "eur", "gbp", "%", "₸"];
+
+fn is_number(t: &str) -> bool {
+    let mut s = t.to_lowercase();
+    for c in CURRENCIES {
+        if let Some(r) = s.strip_prefix(c) {
+            s = r.trim_start().to_string();
+            break;
+        }
+        if let Some(r) = s.strip_suffix(c) {
+            s = r.trim_end().to_string();
+            break;
+        }
+    }
+    let s = s.strip_prefix(['-', '+']).unwrap_or(&s);
+    let first_digit = s.chars().next().is_some_and(|c| c.is_ascii_digit());
+    let last_digit = s.chars().last().is_some_and(|c| c.is_ascii_digit());
+    first_digit
+        && last_digit
+        && s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',' || c == ' ')
+        && !s.contains("..")
+        && !s.contains(",,")
+}
+
+fn looks_like_path(t: &str) -> bool {
+    let b = t.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    let unc = t.starts_with("\\\\") && t.len() > 2;
+    let home = t.starts_with("~/") || t.starts_with("~\\");
+    (drive || unc || home) && !t.contains(['<', '>', '|', '"', '?', '*'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Category::*;
+
+    fn c(t: &str) -> Option<Category> {
+        classify(t, |_| false)
+    }
+
+    #[test]
+    fn links() {
+        for t in ["https://example.com", "http://localhost:1420/menu", "  www.tucklet.app/a?b=1 ", "HTTPS://Ünlü.com.tr"] {
+            assert_eq!(c(t), Some(Link), "{t}");
+        }
+        for t in ["https://", "https://nodot", "www.", "bkz https://x.com", "ftp://x.com"] {
+            assert_ne!(c(t), Some(Link), "{t}");
+        }
+    }
+
+    #[test]
+    fn emails() {
+        assert_eq!(c("ali.veli+tucklet@ornek.com.tr"), Some(Email));
+        for t in ["a@b", "@x.com", "a@@x.com", "a b@x.com", "a..b@x.com"] {
+            assert_ne!(c(t), Some(Email), "{t}");
+        }
+    }
+
+    #[test]
+    fn ibans_need_a_valid_checksum() {
+        assert_eq!(c("TR33 0006 1005 1978 6457 8413 26"), Some(Iban));
+        assert_eq!(c("tr330006100519786457841326"), Some(Iban));
+        assert_ne!(c("TR34 0006 1005 1978 6457 8413 26"), Some(Iban));
+        assert_ne!(c("DE89 3704 0044 0532 0130 00"), Some(Iban));
+    }
+
+    #[test]
+    fn colors() {
+        for t in ["#fff", "#1E90FF", "#1e90ff80", "rgb(30, 144, 255)", "rgba(0 0 0 / 50%)", "hsl(210deg 100% 56%)"] {
+            assert_eq!(c(t), Some(Color), "{t}");
+        }
+        for t in ["#ggg", "#12345", "rgb(1,2)", "rgb(a,b,c)"] {
+            assert_ne!(c(t), Some(Color), "{t}");
+        }
+    }
+
+    #[test]
+    fn json_objects_and_arrays_only() {
+        assert_eq!(c("{\"a\": 1}"), Some(Json));
+        assert_eq!(c("[\n  1,\n  2\n]"), Some(Json));
+        assert_ne!(c("{not json}"), Some(Json));
+        assert_ne!(c("\"just a string\""), Some(Json));
+    }
+
+    #[test]
+    fn dates_and_times() {
+        for t in [
+            "2026-12-11",
+            "2026-12-11T09:30:00Z",
+            "2026-12-11 09:30",
+            "2026-12-11T09:30:00.123+03:00",
+            "11.12.2026",
+            "1/2/2026",
+            "29.02.2024",
+            "11 Aralık 2026",
+            "3 mart 2025 14:05",
+            "23:59",
+            "07:05:09",
+        ] {
+            assert_eq!(c(t), Some(Date), "{t}");
+        }
+        for t in ["2026-13-01", "31.04.2026", "29.02.2025", "24:00", "12 Smarch 2025"] {
+            assert_ne!(c(t), Some(Date), "{t}");
+        }
+    }
+
+    #[test]
+    fn phones() {
+        for t in ["0532 123 45 67", "+90 532 123 45 67", "(0212) 555-12-12", "5321234567", "+44 20 7946 0958"] {
+            assert_eq!(c(t), Some(Phone), "{t}");
+        }
+        for t in ["1234567890", "053", "+12"] {
+            assert_ne!(c(t), Some(Phone), "{t}");
+        }
+    }
+
+    #[test]
+    fn numbers_and_amounts() {
+        for t in ["42", "-3,5", "1.250,00 ₺", "$19.99", "1 250 TL", "%18", "1234567890"] {
+            assert_eq!(c(t), Some(Number), "{t}");
+        }
+        for t in ["1.2.3a", "12..3", "₺", "abc"] {
+            assert_ne!(c(t), Some(Number), "{t}");
+        }
+    }
+
+    #[test]
+    fn paths_must_exist() {
+        let exists = |p: &str| p == r"C:\Windows\notepad.exe" || p == r"\\nas\paylasim";
+        assert_eq!(classify(r"C:\Windows\notepad.exe", exists), Some(Path));
+        assert_eq!(classify(r"\\nas\paylasim", exists), Some(Path));
+        assert_eq!(classify(r"C:\yok\dosya.txt", exists), None);
+        assert_eq!(classify("relative/path.txt", |_| true), None);
+    }
+
+    #[test]
+    fn plain_text_and_multiline_have_no_category() {
+        assert_eq!(c("merhaba dünya"), None);
+        assert_eq!(c("https://a.com\nhttps://b.com"), None);
+        assert_eq!(c("   "), None);
+    }
+
+    #[test]
+    fn ids_round_trip() {
+        for cat in Category::ALL {
+            assert_eq!(Category::from_id(cat.id()), Some(cat));
+        }
+    }
+}

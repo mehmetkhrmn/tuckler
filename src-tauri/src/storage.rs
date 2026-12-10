@@ -9,13 +9,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::category::{self, Category};
 use crate::watcher::{ClipContent, ClipItem};
 
 /// Saklama süresi: 3 ay (90 gün). Sabitlenmiş öğeler silinmez.
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -80,6 +81,8 @@ pub struct Row {
     pub created_at_ms: u64,
     pub last_used_at_ms: u64,
     pub pinned: bool,
+    /// Metnin akıllı kategorisi; düz metin, resim ve dosyalarda yok.
+    pub category: Option<Category>,
 }
 
 pub struct Store {
@@ -169,6 +172,23 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if from < 3 {
+            // Akıllı kategori sütunu; mevcut metinler bir kez sınıflandırılır.
+            let tx = self.conn.unchecked_transaction()?;
+            tx.execute_batch("ALTER TABLE items ADD COLUMN category TEXT;")?;
+            let texts: Vec<(i64, String)> = {
+                let mut stmt = tx.prepare("SELECT id, plain FROM items WHERE kind = 'text' AND plain IS NOT NULL")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for (id, plain) in texts {
+                if let Some(cat) = category::classify_on_disk(&plain) {
+                    tx.execute("UPDATE items SET category = ?2 WHERE id = ?1", params![id, cat.id()])?;
+                }
+            }
+            tx.execute_batch("PRAGMA user_version = 3;")?;
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -190,10 +210,11 @@ impl Store {
             Recorded::Bumped(id)
         } else {
             let (kind, plain, html, rtf, files, image) = columns(&item.content);
+            let category = plain.and_then(|p| category::classify_on_disk(p)).map(Category::id);
             tx.execute(
                 "INSERT INTO items (hash, kind, plain, html, rtf, files, image, size_bytes,
-                                    source_app, created_at_ms, last_used_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                                    source_app, created_at_ms, last_used_at_ms, category)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
                 params![
                     &item.hash[..],
                     kind,
@@ -205,6 +226,7 @@ impl Store {
                     item.content.size_bytes() as i64,
                     item.source_app,
                     at,
+                    category,
                 ],
             )?;
             Recorded::Inserted(tx.last_insert_rowid())
@@ -290,8 +312,9 @@ impl Store {
         Ok(())
     }
 
-    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk, gerisi
-    /// en çok kullanılandan aza; eşitlikte varsayılan sıra korunur.
+    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk; sonra dolu
+    /// dilimler en çok kullanılandan aza, boş dilimler en sonda. Eşitlikte
+    /// varsayılan sıra korunur. Çember bunu 8'lik sayfalar halinde gösterir.
     pub fn slice_order(&self) -> Result<Vec<Slice>> {
         let mut uses = std::collections::HashMap::new();
         let mut stmt = self.conn.prepare("SELECT slice, uses FROM slice_usage")?;
@@ -300,9 +323,13 @@ impl Store {
             let (slice, n) = row?;
             uses.insert(slice, n);
         }
+        let counts: std::collections::HashMap<_, _> = self.slice_counts()?.into_iter().collect();
         let mut rest: Vec<Slice> = Slice::ALL.iter().copied().filter(|s| *s != Slice::Recent).collect();
-        // sort_by_key kararlıdır: eşit kullanımda ALL sırası kalır.
-        rest.sort_by_key(|s| std::cmp::Reverse(uses.get(s.id()).copied().unwrap_or(0)));
+        // sort_by_key kararlıdır: eşit anahtarda ALL sırası kalır.
+        rest.sort_by_key(|s| {
+            let empty = counts.get(s).copied().unwrap_or(0) == 0;
+            (empty, std::cmp::Reverse(uses.get(s.id()).copied().unwrap_or(0)))
+        });
         let mut order = vec![Slice::Recent];
         order.extend(rest);
         Ok(order)
@@ -360,35 +387,44 @@ impl Store {
     }
 }
 
-/// Dairesel menünün dilimleri. Kategori modülü gelince Kod, E-posta gibi
-/// dilimler ve kullanıcı kategorileri buraya eklenecek.
+/// Dairesel menünün dilimleri: sabit dilimler ve her akıllı kategori için bir dilim.
+/// Kullanıcı kategorileri ileride buraya eklenecek.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slice {
     Recent,
     Pinned,
+    /// Hiçbir kategoriye uymayan düz metin.
     Text,
-    Link,
+    Category(Category),
     Image,
     Files,
 }
 
-/// Tek satırlık, boşluksuz ve http(s):// ya da www. ile başlayan metin.
-const LINK_SQL: &str = "(kind = 'text'
-    AND (lower(trim(plain)) LIKE 'http://%' OR lower(trim(plain)) LIKE 'https://%'
-         OR lower(trim(plain)) LIKE 'www.%')
-    AND instr(trim(plain), ' ') = 0
-    AND instr(trim(plain), char(10)) = 0
-    AND instr(trim(plain), char(9)) = 0)";
-
 impl Slice {
-    pub const ALL: [Slice; 6] = [Slice::Recent, Slice::Pinned, Slice::Text, Slice::Link, Slice::Image, Slice::Files];
+    /// Varsayılan sıra; kullanım ve doluluk bu sırayı değiştirir.
+    pub const ALL: [Slice; 14] = [
+        Slice::Recent,
+        Slice::Pinned,
+        Slice::Text,
+        Slice::Category(Category::Link),
+        Slice::Image,
+        Slice::Files,
+        Slice::Category(Category::Email),
+        Slice::Category(Category::Phone),
+        Slice::Category(Category::Iban),
+        Slice::Category(Category::Color),
+        Slice::Category(Category::Json),
+        Slice::Category(Category::Path),
+        Slice::Category(Category::Number),
+        Slice::Category(Category::Date),
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Slice::Recent => "recent",
             Slice::Pinned => "pinned",
             Slice::Text => "text",
-            Slice::Link => "link",
+            Slice::Category(c) => c.id(),
             Slice::Image => "image",
             Slice::Files => "files",
         }
@@ -402,8 +438,9 @@ impl Slice {
         match self {
             Slice::Recent => "1".into(),
             Slice::Pinned => "pinned = 1".into(),
-            Slice::Text => format!("kind = 'text' AND NOT {LINK_SQL}"),
-            Slice::Link => LINK_SQL.into(),
+            Slice::Text => "kind = 'text' AND category IS NULL".into(),
+            // Kimlikler sabit dizgelerdir; kullanıcı girdisi değildir.
+            Slice::Category(c) => format!("category = '{}'", c.id()),
             Slice::Image => "kind = 'image'".into(),
             Slice::Files => "kind = 'files'".into(),
         }
@@ -411,7 +448,7 @@ impl Slice {
 }
 
 const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
-                           created_at_ms, last_used_at_ms, pinned";
+                           created_at_ms, last_used_at_ms, pinned, category";
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let kind: String = r.get(1)?;
@@ -427,6 +464,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         created_at_ms: r.get::<_, i64>(6)? as u64,
         last_used_at_ms: r.get::<_, i64>(7)? as u64,
         pinned: r.get::<_, i64>(8)? != 0,
+        category: r.get::<_, Option<String>>(9)?.as_deref().and_then(Category::from_id),
     })
 }
 
@@ -651,7 +689,7 @@ mod tests {
         s.record(&ClipItem { hash: img.content_hash(), content: img, source_app: None, captured_at: at(10) }).unwrap();
 
         assert_eq!(
-            ids(&s.by_slice(Slice::Link, 10).unwrap()),
+            ids(&s.by_slice(Slice::Category(Category::Link), 10).unwrap()),
             ["HTTP://UPPER.COM", "www.tucklet.app", "https://example.com/a"]
         );
         assert_eq!(ids(&s.by_slice(Slice::Text, 10).unwrap()), ["düz metin", "bkz https://x.com"]);
@@ -660,7 +698,7 @@ mod tests {
         assert_eq!(s.by_slice(Slice::Recent, 10).unwrap().len(), 6);
 
         let counts: std::collections::HashMap<_, _> = s.slice_counts().unwrap().into_iter().collect();
-        assert_eq!(counts[&Slice::Link], 3);
+        assert_eq!(counts[&Slice::Category(Category::Link)], 3);
         assert_eq!(counts[&Slice::Text], 2);
         assert_eq!(counts[&Slice::Pinned], 0);
     }
@@ -678,15 +716,26 @@ mod tests {
     fn slice_order_follows_usage_but_recent_stays_first() {
         let s = store();
         assert_eq!(s.slice_order().unwrap(), Slice::ALL.to_vec());
+        let link = Slice::Category(Category::Link);
         for _ in 0..3 {
             s.note_slice_use(Slice::Files).unwrap();
         }
-        s.note_slice_use(Slice::Link).unwrap();
+        s.note_slice_use(link).unwrap();
         s.note_slice_use(Slice::Recent).unwrap();
-        assert_eq!(
-            s.slice_order().unwrap(),
-            [Slice::Recent, Slice::Files, Slice::Link, Slice::Pinned, Slice::Text, Slice::Image]
-        );
+        // Hepsi boşken yalnızca kullanım sayısı belirler.
+        assert_eq!(s.slice_order().unwrap()[..4], [Slice::Recent, Slice::Files, link, Slice::Pinned]);
+    }
+
+    #[test]
+    fn empty_slices_go_last_even_if_used_before() {
+        let mut s = store();
+        s.note_slice_use(Slice::Files).unwrap();
+        s.record(&text_item("info@tucklet.app", at(1))).unwrap();
+        s.record(&text_item("selam", at(2))).unwrap();
+        let order = s.slice_order().unwrap();
+        // Dolu olanlar: Recent, Text, Email. Kullanılmış ama boş Files onlardan sonra.
+        assert_eq!(order[..4], [Slice::Recent, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
+        assert_eq!(order.len(), Slice::ALL.len());
     }
 
     #[test]
@@ -698,6 +747,33 @@ mod tests {
         assert_eq!(ids(&s.search("notlar", 10).unwrap()), ["Toplantı Notları"]);
         assert_eq!(ids(&s.search("%5", 10).unwrap()), ["indirim %50"]);
         assert!(s.search("   ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn text_items_get_a_category() {
+        let mut s = store();
+        let a = s.record(&text_item("info@tucklet.app", at(1))).unwrap().id();
+        let b = s.record(&text_item("selam", at(2))).unwrap().id();
+        assert_eq!(s.row(a).unwrap().unwrap().category, Some(Category::Email));
+        assert_eq!(s.row(b).unwrap().unwrap().category, None);
+    }
+
+    #[test]
+    fn upgrading_from_v2_classifies_existing_text() {
+        let s = store();
+        // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
+        s.conn
+            .execute_batch(
+                "ALTER TABLE items DROP COLUMN category;
+                 INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
+                 VALUES (x'01', 'text', 'https://tucklet.app', 19, 1, 1);
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        s.migrate(2).unwrap();
+        let rows = s.by_slice(Slice::Category(Category::Link), 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].category, Some(Category::Link));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+pub mod category;
 pub mod hotkey;
 pub mod keystore;
 pub mod paste;
@@ -41,6 +42,8 @@ pub struct ClipSummary {
     pub source_app: Option<String>,
     pub last_used_at_ms: u64,
     pub pinned: bool,
+    /// Akıllı kategori kimliği (ör. "email"); düz metinde yok.
+    pub category: Option<&'static str>,
 }
 
 impl From<Row> for ClipSummary {
@@ -53,6 +56,7 @@ impl From<Row> for ClipSummary {
             source_app: r.source_app,
             last_used_at_ms: r.last_used_at_ms,
             pinned: r.pinned,
+            category: r.category.map(category::Category::id),
         }
     }
 }
@@ -380,7 +384,7 @@ mod tests {
         record_decision(&s, text("https://tucklet.app", 1)).unwrap();
         record_decision(&s, text("not", 2)).unwrap();
         let store = s.lock().unwrap();
-        store.note_slice_use(Slice::Link).unwrap();
+        store.note_slice_use(Slice::Category(category::Category::Link)).unwrap();
         let slices = slices_in_order(&store).unwrap();
         assert_eq!(slices[0], SliceInfo { id: "recent", count: 2 });
         assert_eq!(slices[1], SliceInfo { id: "link", count: 1 });

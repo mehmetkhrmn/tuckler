@@ -13,6 +13,7 @@
     sourceApp: string | null;
     lastUsedAtMs: number;
     pinned: boolean;
+    category: string | null;
   };
 
   const LABELS: Record<string, string> = {
@@ -22,6 +23,26 @@
     link: "Links",
     image: "Images",
     files: "Files",
+    email: "Email",
+    phone: "Phones",
+    iban: "IBAN",
+    color: "Colors",
+    json: "JSON",
+    path: "Paths",
+    number: "Numbers",
+    date: "Dates",
+  };
+
+  const CATEGORY_LABELS: Record<string, string> = {
+    link: "Link",
+    email: "Email",
+    phone: "Phone",
+    iban: "IBAN",
+    color: "Color",
+    json: "JSON",
+    path: "Path",
+    number: "Number",
+    date: "Date",
   };
 
   // Geometri: 420 px pencere, merkez 210.
@@ -39,6 +60,35 @@
   let error = $state<string | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Çember bir seferde en fazla 8 dilim gösterir; tekerlek sayfayı değiştirir.
+  // Boş dilimler sırada en sondadır, ilk sayfaya ancak yer kalırsa girer.
+  const PAGE = 8;
+  let pageCount = $derived(Math.max(1, Math.ceil(slices.length / PAGE)));
+  let page = $derived(Math.floor(selected / PAGE));
+  let visible = $derived(slices.slice(page * PAGE, page * PAGE + PAGE));
+  let wheelDelta = 0;
+  let wheelLockedUntil = 0;
+
+  function goToPage(next: number) {
+    if (pageCount < 2) return;
+    const p = (next + pageCount) % pageCount;
+    selected = p * PAGE;
+  }
+
+  function onWheel(e: WheelEvent) {
+    // Svelte'de wheel dinleyicisi pasiftir; sayfa zaten kaymadığı için preventDefault gerekmez.
+    if (view !== "ring") return;
+    // Dokunmatik yüzeyler çok sayıda küçük olay gönderir; biriktir ve kısa süre kilitle.
+    const now = performance.now();
+    if (now < wheelLockedUntil) return;
+    wheelDelta += e.deltaY;
+    if (Math.abs(wheelDelta) >= 40) {
+      goToPage(page + Math.sign(wheelDelta));
+      wheelDelta = 0;
+      wheelLockedUntil = now + 180;
+    }
+  }
 
   const win = getCurrentWindow();
 
@@ -136,12 +186,18 @@
       } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
         e.preventDefault();
         selected = (selected - 1 + n) % n;
+      } else if (e.key === "PageDown") {
+        e.preventDefault();
+        goToPage(page + 1);
+      } else if (e.key === "PageUp") {
+        e.preventDefault();
+        goToPage(page - 1);
       } else if (e.key === "Enter") {
         e.preventDefault();
         openAt(selected);
       } else if (/^[1-8]$/.test(e.key)) {
         e.preventDefault();
-        openAt(Number(e.key) - 1);
+        openAt(page * PAGE + Number(e.key) - 1);
       } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.trim()) {
         e.preventDefault();
         startSearch(e.key);
@@ -210,30 +266,42 @@
 
 <svelte:window onkeydown={onKey} />
 
-<main>
+<main onwheel={onWheel}>
   {#if view === "ring"}
     <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label="Tucklet menu">
-      {#each slices as slice, i (slice.id)}
-        {@const pos = labelPos(i, slices.length)}
+      {#each visible as slice, i (slice.id)}
+        {@const pos = labelPos(i, visible.length)}
+        {@const index = page * PAGE + i}
         <g
           class="slice"
-          class:selected={i === selected}
+          class:selected={index === selected}
           class:empty={slice.count === 0}
           role="menuitem"
           tabindex="-1"
           aria-disabled={slice.count === 0}
-          onclick={() => openAt(i)}
+          onclick={() => openAt(index)}
           onkeydown={() => {}}
-          onmouseenter={() => (selected = i)}
+          onmouseenter={() => (selected = index)}
         >
-          <path d={sector(i, slices.length)} />
+          <path d={sector(i, visible.length)} />
           <text x={pos.x} y={pos.y - 6} class="label">{LABELS[slice.id] ?? slice.id}</text>
-          <text x={pos.x} y={pos.y + 12} class="meta">{i < 8 ? `${i + 1} · ` : ""}{slice.count}</text>
+          <text x={pos.x} y={pos.y + 12} class="meta">{i + 1} · {slice.count}</text>
         </g>
       {/each}
       <g class="center" role="button" tabindex="-1" aria-label="Close" onclick={close} onkeydown={() => {}}>
         <circle cx={C} cy={C} r={INNER - 8} />
-        <text x={C} y={C + 5}>{error ? "Error" : "Esc"}</text>
+        <text x={C} y={pageCount > 1 ? C - 2 : C + 5}>{error ? "Error" : "Esc"}</text>
+        {#if pageCount > 1}
+          {#each Array(pageCount) as _, p}
+            <circle
+              class="dot"
+              class:current={p === page}
+              cx={C + (p - (pageCount - 1) / 2) * 10}
+              cy={C + 16}
+              r="3"
+            />
+          {/each}
+        {/if}
       </g>
     </svg>
   {:else}
@@ -258,6 +326,9 @@
             <button class:active={i === cursor} onclick={() => paste(item)} onmouseenter={() => (cursor = i)}>
               {#if view === "list" && i < 9}<span class="num">{i + 1}</span>{/if}
               <span class="preview">{item.preview}</span>
+              {#if item.category && item.category !== openSlice}
+                <span class="tag">{CATEGORY_LABELS[item.category] ?? item.category}</span>
+              {/if}
               {#if item.pinned}<span class="pin" aria-label="Pinned">●</span>{/if}
             </button>
           </li>
@@ -347,6 +418,14 @@
     stroke: var(--line);
     cursor: pointer;
   }
+  .center .dot {
+    fill: var(--line);
+    stroke: none;
+    pointer-events: none;
+  }
+  .center .dot.current {
+    fill: var(--muted);
+  }
   .center text {
     text-anchor: middle;
     font-size: 13px;
@@ -432,6 +511,17 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  li button.active .tag {
+    color: inherit;
+    border-color: rgba(255, 255, 255, 0.5);
   }
   .pin {
     font-size: 8px;
