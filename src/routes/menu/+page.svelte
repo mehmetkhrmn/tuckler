@@ -5,6 +5,15 @@
   import { onMount, tick } from "svelte";
 
   type SliceInfo = { id: string; count: number };
+  type ProjectInfo = {
+    id: number;
+    name: string;
+    color: string;
+    isDefault: boolean;
+    items: number;
+    active: boolean;
+  };
+  type MenuInfo = { slices: SliceInfo[]; project: ProjectInfo };
   type ClipSummary = {
     id: number;
     kind: "text" | "files" | "image";
@@ -50,7 +59,15 @@
   const OUTER = 200;
   const INNER = 68;
 
-  let view = $state<"ring" | "list" | "search">("ring");
+  let view = $state<"ring" | "list" | "search" | "projects">("ring");
+  let project = $state<ProjectInfo | null>(null);
+  let projects = $state<ProjectInfo[]>([]);
+  let newName = $state("");
+  let editingId = $state<number | null>(null);
+  let editName = $state("");
+  let confirmDeleteId = $state<number | null>(null);
+  let projectError = $state<string | null>(null);
+  let accent = $derived(project?.color ?? "#0a64d8");
   let slices = $state<SliceInfo[]>([]);
   let selected = $state(0);
   let openSlice = $state<string | null>(null);
@@ -100,11 +117,17 @@
     cursor = 0;
     query = "";
     error = null;
+    newName = "";
+    editingId = null;
+    confirmDeleteId = null;
+    projectError = null;
   }
 
   async function loadSlices() {
     try {
-      slices = await invoke<SliceInfo[]>("menu_slices");
+      const info = await invoke<MenuInfo>("menu_slices");
+      slices = info.slices;
+      project = info.project;
     } catch (e) {
       error = String(e);
     }
@@ -131,12 +154,24 @@
 
   async function paste(item: ClipSummary | undefined) {
     if (!item) return;
-    const slice = view === "list" && openSlice ? openSlice : "recent";
+    const slice = openSlice ?? "recent";
     reset();
     try {
       await invoke("paste_item", { id: item.id, slice });
     } catch (e) {
       console.error("paste failed", e);
+    }
+  }
+
+  // Links dilimindeki öğeye tıklamak bağlantıyı tarayıcıda açar; Enter ve 1–9 yine yapıştırır.
+  let clickOpensLinks = $derived(openSlice === "link");
+
+  async function openLink(item: ClipSummary) {
+    reset();
+    try {
+      await invoke("open_link", { id: item.id });
+    } catch (e) {
+      console.error("open link failed", e);
     }
   }
 
@@ -153,7 +188,12 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => {
       try {
-        items = await invoke<ClipSummary[]>("search_items", { query });
+        // Bir dilimin içindeysek arama o dilimle sınırlıdır; kutu boşalınca dilim geri gelir.
+        if (openSlice && !query.trim()) {
+          items = await invoke<ClipSummary[]>("slice_items", { slice: openSlice });
+        } else {
+          items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice });
+        }
         cursor = 0;
       } catch (e) {
         error = String(e);
@@ -161,10 +201,117 @@
     }, 120);
   }
 
+  // --- Projeler ---
+
+  async function openProjects() {
+    try {
+      projects = await invoke<ProjectInfo[]>("list_projects");
+      cursor = Math.max(0, projects.findIndex((p) => p.active));
+      projectError = null;
+      editingId = null;
+      confirmDeleteId = null;
+      view = "projects";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  // Orta tık (tekerleğe basma) menü açıkken proje ekranını açar.
+  function onMouseDown(e: MouseEvent) {
+    if (e.button !== 1) return;
+    // Tarayıcının otomatik kaydırmasını engelle.
+    e.preventDefault();
+    if (view === "projects") back();
+    else openProjects();
+  }
+
+  async function projectCall(cmd: string, args: Record<string, unknown>): Promise<boolean> {
+    try {
+      projects = await invoke<ProjectInfo[]>(cmd, args);
+      project = projects.find((p) => p.active) ?? project;
+      projectError = null;
+      return true;
+    } catch (e) {
+      projectError = String(e);
+      return false;
+    }
+  }
+
+  async function chooseProject(p: ProjectInfo | undefined) {
+    if (!p) return;
+    if (await projectCall("set_active_project", { id: p.id })) {
+      view = "ring";
+      selected = 0;
+      await loadSlices();
+    }
+  }
+
+  async function createProject() {
+    if (!newName.trim()) return;
+    if (await projectCall("create_project", { name: newName })) {
+      newName = "";
+      view = "ring";
+      selected = 0;
+      await loadSlices();
+    }
+  }
+
+  function startRename(p: ProjectInfo) {
+    editingId = p.id;
+    editName = p.name;
+    confirmDeleteId = null;
+  }
+
+  async function saveRename() {
+    if (editingId === null) return;
+    if (await projectCall("rename_project", { id: editingId, name: editName })) editingId = null;
+  }
+
+  async function deleteProject(p: ProjectInfo) {
+    if (confirmDeleteId !== p.id) {
+      confirmDeleteId = p.id;
+      return;
+    }
+    confirmDeleteId = null;
+    await projectCall("delete_project", { id: p.id });
+    await loadSlices();
+  }
+
+  function focusOnMount(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  function isTyping(e: KeyboardEvent): boolean {
+    return e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.trim() !== "";
+  }
+
+  /// Esc ve sağ tık: önce açık düzenlemeyi iptal eder, yoksa bir adım geri gider.
+  function stepBack() {
+    if (view === "projects" && (editingId !== null || confirmDeleteId !== null)) {
+      editingId = null;
+      confirmDeleteId = null;
+    } else {
+      back();
+    }
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    // Tarayıcının sağ tık menüsü yerine bir adım geri.
+    e.preventDefault();
+    stepBack();
+  }
+
   function back() {
     if (view === "ring") {
       close();
+    } else if (view === "search" && openSlice) {
+      // Dilim içi aramadan dilimin listesine dön.
+      query = "";
+      view = "list";
+      runSearch();
     } else {
+      openSlice = null;
       view = "ring";
       items = [];
       query = "";
@@ -174,7 +321,23 @@
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
-      back();
+      stepBack();
+      return;
+    }
+
+    if (view === "projects") {
+      // Ad yazılırken tuşlar kutunun kendisine aittir.
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        cursor = Math.min(cursor + 1, projects.length - 1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        cursor = Math.max(cursor - 1, 0);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        chooseProject(projects[cursor]);
+      }
       return;
     }
 
@@ -198,7 +361,7 @@
       } else if (/^[1-8]$/.test(e.key)) {
         e.preventDefault();
         openAt(page * PAGE + Number(e.key) - 1);
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.trim()) {
+      } else if (isTyping(e)) {
         e.preventDefault();
         startSearch(e.key);
       }
@@ -218,6 +381,10 @@
     } else if (view === "list" && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
       paste(items[Number(e.key) - 1]);
+    } else if (view === "list" && isTyping(e)) {
+      // Dilimin içinde yazmaya başlamak o dilimde arar.
+      e.preventDefault();
+      startSearch(e.key);
     }
   }
 
@@ -243,9 +410,14 @@
     return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
   }
 
+  function label(id: string): string {
+    if (id === "project") return project?.name ?? "Project";
+    return LABELS[id] ?? id;
+  }
+
   function title(): string {
     if (view === "search") return "Search";
-    return openSlice ? LABELS[openSlice] ?? openSlice : "";
+    return openSlice ? label(openSlice) : "";
   }
 
   onMount(() => {
@@ -264,9 +436,9 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onmousedown={onMouseDown} oncontextmenu={onContextMenu} />
 
-<main onwheel={onWheel}>
+<main onwheel={onWheel} style:--hover={accent}>
   {#if view === "ring"}
     <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label="Tucklet menu">
       {#each visible as slice, i (slice.id)}
@@ -284,7 +456,7 @@
           onmouseenter={() => (selected = index)}
         >
           <path d={sector(i, visible.length)} />
-          <text x={pos.x} y={pos.y - 6} class="label">{LABELS[slice.id] ?? slice.id}</text>
+          <text x={pos.x} y={pos.y - 6} class="label">{label(slice.id)}</text>
           <text x={pos.x} y={pos.y + 12} class="meta">{i + 1} · {slice.count}</text>
         </g>
       {/each}
@@ -304,6 +476,68 @@
         {/if}
       </g>
     </svg>
+  {:else if view === "projects"}
+    <section class="panel">
+      <header>
+        <button class="back" onclick={back} aria-label="Back">‹</button>
+        <h1>Projects</h1>
+        <span class="hint">Middle click to close</span>
+      </header>
+      <ul>
+        {#each projects as p, i (p.id)}
+          <li class="project">
+            {#if editingId === p.id}
+              <div class="row editing">
+                <span class="dot" style:background={p.color}></span>
+                <input
+                  use:focusOnMount
+                  bind:value={editName}
+                  maxlength="40"
+                  spellcheck="false"
+                  onkeydown={(e) => {
+                    if (e.key === "Enter") saveRename();
+                  }}
+                />
+                <button class="small" onclick={saveRename}>Save</button>
+              </div>
+            {:else}
+              <div class="row" class:active={i === cursor}>
+                <button class="choose" onclick={() => chooseProject(p)} onmouseenter={() => (cursor = i)}>
+                  <span class="dot" style:background={p.color}></span>
+                  <span class="preview">{p.name}</span>
+                  <span class="count">{p.items}</span>
+                  {#if p.active}<span class="check" aria-label="Active">✓</span>{/if}
+                </button>
+                <button class="icon" onclick={() => startRename(p)} aria-label="Rename {p.name}">✎</button>
+                {#if !p.isDefault}
+                  <button
+                    class="icon"
+                    class:danger={confirmDeleteId === p.id}
+                    onclick={() => deleteProject(p)}
+                    aria-label="Delete {p.name}"
+                  >
+                    {confirmDeleteId === p.id ? "Delete?" : "×"}
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if projectError}<p class="error">{projectError}</p>{/if}
+      <footer>
+        <input
+          bind:value={newName}
+          maxlength="40"
+          placeholder="New project"
+          spellcheck="false"
+          onkeydown={(e) => {
+            if (e.key === "Enter") createProject();
+          }}
+        />
+        <button class="small" onclick={createProject} disabled={!newName.trim()}>Create</button>
+      </footer>
+    </section>
   {:else}
     <section class="panel">
       <header>
@@ -313,7 +547,7 @@
             bind:this={searchInput}
             bind:value={query}
             oninput={runSearch}
-            placeholder="Search history"
+            placeholder={openSlice ? `Search in ${label(openSlice)}` : "Search history"}
             spellcheck="false"
           />
         {:else}
@@ -323,13 +557,19 @@
       <ul>
         {#each items as item, i (item.id)}
           <li>
-            <button class:active={i === cursor} onclick={() => paste(item)} onmouseenter={() => (cursor = i)}>
+            <button
+              class:active={i === cursor}
+              onclick={() => (clickOpensLinks ? openLink(item) : paste(item))}
+              onmouseenter={() => (cursor = i)}
+              title={clickOpensLinks ? "Click to open · Enter to paste" : undefined}
+            >
               {#if view === "list" && i < 9}<span class="num">{i + 1}</span>{/if}
               <span class="preview">{item.preview}</span>
               {#if item.category && item.category !== openSlice}
                 <span class="tag">{CATEGORY_LABELS[item.category] ?? item.category}</span>
               {/if}
               {#if item.pinned}<span class="pin" aria-label="Pinned">●</span>{/if}
+              {#if clickOpensLinks}<span class="open" aria-label="Opens in browser">↗</span>{/if}
             </button>
           </li>
         {:else}
@@ -523,9 +763,96 @@
     color: inherit;
     border-color: rgba(255, 255, 255, 0.5);
   }
+  .open {
+    font-size: 12px;
+    opacity: 0.6;
+  }
   .pin {
     font-size: 8px;
     color: var(--muted);
+  }
+  .hint {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .project .row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border-radius: 8px;
+  }
+  .project .row.active {
+    background: var(--hover);
+    color: #fff;
+  }
+  .project .row.editing {
+    padding: 4px 8px;
+    gap: 8px;
+  }
+  .project .choose {
+    flex: 1;
+    min-width: 0;
+  }
+  li .icon {
+    width: auto;
+    flex: none;
+    padding: 6px 8px;
+    color: inherit;
+    opacity: 0.7;
+  }
+  li .icon:hover {
+    opacity: 1;
+  }
+  li .icon.danger {
+    opacity: 1;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .count {
+    font-size: 11px;
+    opacity: 0.7;
+  }
+  .check {
+    font-size: 12px;
+  }
+  .small {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  .small:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  footer {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--line);
+  }
+  footer input,
+  .editing input {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .error {
+    margin: 0;
+    padding: 0 14px 6px;
+    font-size: 12px;
+    color: #d8430a;
   }
   .none {
     padding: 20px;

@@ -9,6 +9,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+mod projects;
+pub use projects::{Project, DEFAULT_PROJECT_ID};
+
 use crate::category::{self, Category};
 use crate::watcher::{ClipContent, ClipItem};
 
@@ -16,7 +19,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -29,6 +32,13 @@ pub enum StoreError {
     CipherUnavailable,
     /// Dosya bu sürümün bilmediği daha yeni bir şemayla yazılmış.
     SchemaTooNew { found: i32 },
+    /// Proje adı boş ya da çok uzun.
+    InvalidProjectName,
+    /// Bu adda bir proje zaten var.
+    ProjectNameTaken,
+    /// Varsayılan proje silinemez.
+    DefaultProjectLocked,
+    ProjectNotFound,
     Sql(rusqlite::Error),
 }
 
@@ -38,6 +48,10 @@ impl std::fmt::Display for StoreError {
             Self::WrongKeyOrNotADatabase => write!(f, "wrong key or not a Tucklet database"),
             Self::CipherUnavailable => write!(f, "SQLite was built without SQLCipher"),
             Self::SchemaTooNew { found } => write!(f, "database schema {found} is newer than supported"),
+            Self::InvalidProjectName => write!(f, "project name must be 1-40 characters"),
+            Self::ProjectNameTaken => write!(f, "a project with this name already exists"),
+            Self::DefaultProjectLocked => write!(f, "the default project cannot be deleted"),
+            Self::ProjectNotFound => write!(f, "project not found"),
             Self::Sql(e) => write!(f, "sqlite: {e}"),
         }
     }
@@ -189,6 +203,9 @@ impl Store {
             tx.execute_batch("PRAGMA user_version = 3;")?;
             tx.commit()?;
         }
+        if from < 4 {
+            projects::migrate_v4(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -231,6 +248,11 @@ impl Store {
             )?;
             Recorded::Inserted(tx.last_insert_rowid())
         };
+        // Etkin projenin etiketi; aynı içerik başka projede kopyalanırsa o da eklenir.
+        tx.execute(
+            &format!("INSERT OR IGNORE INTO item_projects (item_id, project_id) VALUES (?1, {})", projects::ACTIVE_SQL),
+            [outcome.id()],
+        )?;
 
         tx.commit()?;
         Ok(outcome)
@@ -265,7 +287,8 @@ impl Store {
     }
 
     /// Metin ve dosya adlarında büyük/küçük harf duyarsız arama, en son kullanılan önce.
-    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Row>> {
+    /// `within` verilirse yalnızca o dilimin içinde aranır.
+    pub fn search(&self, query: &str, within: Option<Slice>, limit: usize) -> Result<Vec<Row>> {
         let query = query.trim();
         if query.is_empty() {
             return Ok(Vec::new());
@@ -278,9 +301,10 @@ impl Store {
             })
             .collect();
         let pattern = format!("%{escaped}%");
+        let scope = within.unwrap_or(Slice::Recent).sql_filter();
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ROW_COLUMNS} FROM items
-             WHERE plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\'
+             WHERE (plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\') AND ({scope})
              ORDER BY last_used_at_ms DESC, id DESC LIMIT ?2"
         ))?;
         let rows = stmt.query_map(params![pattern, limit as i64], read_row)?;
@@ -312,7 +336,7 @@ impl Store {
         Ok(())
     }
 
-    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk; sonra dolu
+    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk, etkin proje ikinci; sonra dolu
     /// dilimler en çok kullanılandan aza, boş dilimler en sonda. Eşitlikte
     /// varsayılan sıra korunur. Çember bunu 8'lik sayfalar halinde gösterir.
     pub fn slice_order(&self) -> Result<Vec<Slice>> {
@@ -324,13 +348,18 @@ impl Store {
             uses.insert(slice, n);
         }
         let counts: std::collections::HashMap<_, _> = self.slice_counts()?.into_iter().collect();
-        let mut rest: Vec<Slice> = Slice::ALL.iter().copied().filter(|s| *s != Slice::Recent).collect();
+        let mut rest: Vec<Slice> = Slice::ALL
+            .iter()
+            .copied()
+            .filter(|s| !matches!(s, Slice::Recent | Slice::Project))
+            .collect();
         // sort_by_key kararlıdır: eşit anahtarda ALL sırası kalır.
         rest.sort_by_key(|s| {
             let empty = counts.get(s).copied().unwrap_or(0) == 0;
             (empty, std::cmp::Reverse(uses.get(s.id()).copied().unwrap_or(0)))
         });
-        let mut order = vec![Slice::Recent];
+        // Etkin projenin dilimi hep ikinci sıradadır.
+        let mut order = vec![Slice::Recent, Slice::Project];
         order.extend(rest);
         Ok(order)
     }
@@ -398,12 +427,15 @@ pub enum Slice {
     Category(Category),
     Image,
     Files,
+    /// Etkin projenin kopyaları; çemberde projenin adıyla görünür.
+    Project,
 }
 
 impl Slice {
     /// Varsayılan sıra; kullanım ve doluluk bu sırayı değiştirir.
-    pub const ALL: [Slice; 14] = [
+    pub const ALL: [Slice; 15] = [
         Slice::Recent,
+        Slice::Project,
         Slice::Pinned,
         Slice::Text,
         Slice::Category(Category::Link),
@@ -427,6 +459,7 @@ impl Slice {
             Slice::Category(c) => c.id(),
             Slice::Image => "image",
             Slice::Files => "files",
+            Slice::Project => "project",
         }
     }
 
@@ -443,6 +476,10 @@ impl Slice {
             Slice::Category(c) => format!("category = '{}'", c.id()),
             Slice::Image => "kind = 'image'".into(),
             Slice::Files => "kind = 'files'".into(),
+            Slice::Project => format!(
+                "id IN (SELECT item_id FROM item_projects WHERE project_id = {})",
+                projects::ACTIVE_SQL
+            ),
         }
     }
 }
@@ -541,16 +578,16 @@ mod tests {
     const KEY: Key = [7; 32];
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-    fn at(ms: u64) -> SystemTime {
+    pub(super) fn at(ms: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_millis(ms)
     }
 
-    fn text_item(s: &str, when: SystemTime) -> ClipItem {
+    pub(super) fn text_item(s: &str, when: SystemTime) -> ClipItem {
         let content = ClipContent::Text { plain: s.into(), html: None, rtf: None };
         ClipItem { hash: content.content_hash(), content, source_app: Some("notepad.exe".into()), captured_at: when }
     }
 
-    fn store() -> Store {
+    pub(super) fn store() -> Store {
         Store::open_in_memory(&KEY).unwrap()
     }
 
@@ -723,7 +760,7 @@ mod tests {
         s.note_slice_use(link).unwrap();
         s.note_slice_use(Slice::Recent).unwrap();
         // Hepsi boşken yalnızca kullanım sayısı belirler.
-        assert_eq!(s.slice_order().unwrap()[..4], [Slice::Recent, Slice::Files, link, Slice::Pinned]);
+        assert_eq!(s.slice_order().unwrap()[..5], [Slice::Recent, Slice::Project, Slice::Files, link, Slice::Pinned]);
     }
 
     #[test]
@@ -733,8 +770,8 @@ mod tests {
         s.record(&text_item("info@tucklet.app", at(1))).unwrap();
         s.record(&text_item("selam", at(2))).unwrap();
         let order = s.slice_order().unwrap();
-        // Dolu olanlar: Recent, Text, Email. Kullanılmış ama boş Files onlardan sonra.
-        assert_eq!(order[..4], [Slice::Recent, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
+        // Recent ve proje sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
+        assert_eq!(order[..5], [Slice::Recent, Slice::Project, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
         assert_eq!(order.len(), Slice::ALL.len());
     }
 
@@ -744,9 +781,9 @@ mod tests {
         s.record(&text_item("Toplantı Notları", at(1))).unwrap();
         s.record(&text_item("indirim %50", at(2))).unwrap();
         s.record(&text_item("indirim 500", at(3))).unwrap();
-        assert_eq!(ids(&s.search("notlar", 10).unwrap()), ["Toplantı Notları"]);
-        assert_eq!(ids(&s.search("%5", 10).unwrap()), ["indirim %50"]);
-        assert!(s.search("   ", 10).unwrap().is_empty());
+        assert_eq!(ids(&s.search("notlar", None, 10).unwrap()), ["Toplantı Notları"]);
+        assert_eq!(ids(&s.search("%5", None, 10).unwrap()), ["indirim %50"]);
+        assert!(s.search("   ", None, 10).unwrap().is_empty());
     }
 
     #[test]
@@ -764,7 +801,8 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "ALTER TABLE items DROP COLUMN category;
+                "DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
+                 ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
                  VALUES (x'01', 'text', 'https://tucklet.app', 19, 1, 1);
                  PRAGMA user_version = 2;",
@@ -774,6 +812,17 @@ mod tests {
         let rows = s.by_slice(Slice::Category(Category::Link), 10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].category, Some(Category::Link));
+    }
+
+    #[test]
+    fn search_can_stay_inside_a_slice() {
+        let mut s = store();
+        s.record(&text_item("https://tucklet.app/docs", at(1))).unwrap();
+        s.record(&text_item("tucklet notları", at(2))).unwrap();
+        let link = Slice::Category(Category::Link);
+        assert_eq!(s.search("tucklet", None, 10).unwrap().len(), 2);
+        assert_eq!(ids(&s.search("tucklet", Some(link), 10).unwrap()), ["https://tucklet.app/docs"]);
+        assert_eq!(ids(&s.search("tucklet", Some(Slice::Text), 10).unwrap()), ["tucklet notları"]);
     }
 
     #[test]

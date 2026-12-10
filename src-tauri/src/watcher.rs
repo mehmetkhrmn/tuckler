@@ -198,6 +198,16 @@ pub fn decide(snapshot: Snapshot) -> Decision {
     })
 }
 
+/// Kullanıcı "Yine de kaydet" dediğinde verilen karar: şifre yöneticisi
+/// işaretleri yok sayılır, diğer kurallar (kendi yazımımız, boş, boyut) aynen geçerlidir.
+/// Yalnızca kullanıcının açık isteğiyle çağrılmalıdır.
+pub fn decide_with_consent(mut snapshot: Snapshot) -> Decision {
+    snapshot.markers.exclude_from_monitor = false;
+    snapshot.markers.history_disallowed = false;
+    snapshot.markers.viewer_ignore = false;
+    decide(snapshot)
+}
+
 /// `CanIncludeInClipboardHistory` formatının ham verisini yorumlar.
 /// Değer 0 olan bir DWORD ise geçmişe alınmamalıdır.
 pub fn history_disallowed(raw: &[u8]) -> bool {
@@ -469,6 +479,15 @@ mod tests {
             html: None,
             rtf: None,
         }
+    }
+
+    #[test]
+    fn consent_records_a_password_but_keeps_other_rules() {
+        let marked = Markers { exclude_from_monitor: true, ..Markers::default() };
+        assert!(matches!(decide_with_consent(snapshot(Some(text("s3cret")), marked)), Decision::Record(_)));
+        let own = Markers { exclude_from_monitor: true, own_write: true, ..Markers::default() };
+        assert_eq!(decide_with_consent(snapshot(Some(text("x")), own)), Decision::Skip(SkipReason::OwnWrite));
+        assert_eq!(decide_with_consent(snapshot(None, marked)), Decision::Skip(SkipReason::Empty));
     }
 
     fn snapshot(content: Option<ClipContent>, markers: Markers) -> Snapshot {

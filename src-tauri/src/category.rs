@@ -98,6 +98,20 @@ pub fn classify_on_disk(text: &str) -> Option<Category> {
     })
 }
 
+/// Bağlantı kuralına uyan metni tarayıcıda açılacak adrese çevirir.
+/// `www.` ile başlayanlara `https://` eklenir; uymayan metin `None` döner.
+pub fn link_url(text: &str) -> Option<String> {
+    let t = text.trim();
+    if !is_link(t) {
+        return None;
+    }
+    if t.to_ascii_lowercase().starts_with("www.") {
+        Some(format!("https://{t}"))
+    } else {
+        Some(t.to_string())
+    }
+}
+
 fn is_json(t: &str) -> bool {
     let starts = t.starts_with('{') || t.starts_with('[');
     let ends = t.ends_with('}') || t.ends_with(']');
@@ -442,6 +456,15 @@ mod tests {
         assert_eq!(c("merhaba dünya"), None);
         assert_eq!(c("https://a.com\nhttps://b.com"), None);
         assert_eq!(c("   "), None);
+    }
+
+    #[test]
+    fn link_urls_open_only_web_addresses() {
+        assert_eq!(link_url(" www.tucklet.app/a ").as_deref(), Some("https://www.tucklet.app/a"));
+        assert_eq!(link_url("http://localhost:1420").as_deref(), Some("http://localhost:1420"));
+        assert_eq!(link_url("file:///C:/Windows/notepad.exe"), None);
+        assert_eq!(link_url("javascript:alert(1)"), None);
+        assert_eq!(link_url("not a link"), None);
     }
 
     #[test]

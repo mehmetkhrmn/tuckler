@@ -1,0 +1,292 @@
+//! Projeler: kopyalar, kaydedildikleri sırada etkin olan projenin etiketini alır.
+//!
+//! "Genel" varsayılan projedir ve silinemez. Bir öğe birden fazla projede
+//! olabilir. Proje silinince kopyalar kalır, yalnızca etiketleri kalkar.
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::{Result, Store, StoreError};
+
+/// Varsayılan projenin kimliği ("Genel").
+pub const DEFAULT_PROJECT_ID: i64 = 1;
+
+const DEFAULT_PROJECT_NAME: &str = "Genel";
+
+/// Proje adının en fazla karakter sayısı.
+const MAX_NAME_CHARS: usize = 40;
+
+/// Etkin projenin kimliğini veren SQL ifadesi; ayar yoksa varsayılan proje.
+pub(super) const ACTIVE_SQL: &str =
+    "(SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'active_project'), 1))";
+
+/// Projelere sırayla verilen renkler; varsayılan proje ilk rengi alır.
+const PALETTE: [&str; 8] = ["#0a64d8", "#d8430a", "#0a8f5c", "#8e44d8", "#c9177e", "#b88a00", "#0a8fa8", "#5b6b7f"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub is_default: bool,
+    /// Bu projede etiketli öğe sayısı.
+    pub items: usize,
+}
+
+pub(super) fn migrate_v4(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE projects (
+             id            INTEGER PRIMARY KEY,
+             name          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+             color         TEXT    NOT NULL,
+             created_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE item_projects (
+             item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+             PRIMARY KEY (item_id, project_id)
+         ) WITHOUT ROWID;
+         CREATE INDEX item_projects_by_project ON item_projects (project_id, item_id);
+         CREATE TABLE settings (
+             key   TEXT PRIMARY KEY,
+             value TEXT NOT NULL
+         );",
+    )?;
+    tx.execute(
+        "INSERT INTO projects (id, name, color, created_at_ms) VALUES (?1, ?2, ?3, 0)",
+        params![DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, PALETTE[0]],
+    )?;
+    // Eski kopyaların hepsi varsayılan projeye girer.
+    tx.execute(
+        "INSERT INTO item_projects (item_id, project_id) SELECT id, ?1 FROM items",
+        [DEFAULT_PROJECT_ID],
+    )?;
+    tx.execute_batch("PRAGMA user_version = 4;")?;
+    tx.commit()
+}
+
+fn clean_name(name: &str) -> Result<String> {
+    let name = name.trim();
+    let chars = name.chars().count();
+    if chars == 0 || chars > MAX_NAME_CHARS || name.contains(['\n', '\r', '\t']) {
+        return Err(StoreError::InvalidProjectName);
+    }
+    Ok(name.to_string())
+}
+
+fn name_taken(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+impl Store {
+    /// Tüm projeler: önce varsayılan, sonra oluşturulma sırasıyla.
+    pub fn projects(&self) -> Result<Vec<Project>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.color,
+                    (SELECT COUNT(*) FROM item_projects ip WHERE ip.project_id = p.id)
+             FROM projects p
+             ORDER BY p.id = ?1 DESC, p.created_at_ms, p.id",
+        )?;
+        let rows = stmt.query_map([DEFAULT_PROJECT_ID], |r| {
+            let id: i64 = r.get(0)?;
+            Ok(Project {
+                id,
+                name: r.get(1)?,
+                color: r.get(2)?,
+                is_default: id == DEFAULT_PROJECT_ID,
+                items: r.get::<_, i64>(3)? as usize,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn project(&self, id: i64) -> Result<Option<Project>> {
+        Ok(self.projects()?.into_iter().find(|p| p.id == id))
+    }
+
+    /// Yeni proje oluşturur; renk sırayla atanır.
+    pub fn create_project(&self, name: &str) -> Result<Project> {
+        let name = clean_name(name)?;
+        let used: i64 = self.conn.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?;
+        let color = PALETTE[used as usize % PALETTE.len()];
+        self.conn
+            .execute(
+                "INSERT INTO projects (name, color, created_at_ms) VALUES (?1, ?2, ?3)",
+                params![name, color, now_ms()],
+            )
+            .map_err(|e| if name_taken(&e) { StoreError::ProjectNameTaken } else { e.into() })?;
+        let id = self.conn.last_insert_rowid();
+        self.project(id)?.ok_or(StoreError::ProjectNotFound)
+    }
+
+    pub fn rename_project(&self, id: i64, name: &str) -> Result<()> {
+        let name = clean_name(name)?;
+        let changed = self
+            .conn
+            .execute("UPDATE projects SET name = ?2 WHERE id = ?1", params![id, name])
+            .map_err(|e| if name_taken(&e) { StoreError::ProjectNameTaken } else { e.into() })?;
+        if changed == 0 {
+            return Err(StoreError::ProjectNotFound);
+        }
+        Ok(())
+    }
+
+    /// Projeyi siler; kopyalar kalır. Etkin proje silinirse varsayılana dönülür.
+    pub fn delete_project(&self, id: i64) -> Result<()> {
+        if id == DEFAULT_PROJECT_ID {
+            return Err(StoreError::DefaultProjectLocked);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        if self.active_project_id()? == id {
+            tx.execute("DELETE FROM settings WHERE key = 'active_project'", [])?;
+        }
+        if tx.execute("DELETE FROM projects WHERE id = ?1", [id])? == 0 {
+            return Err(StoreError::ProjectNotFound);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn active_project_id(&self) -> Result<i64> {
+        Ok(self.conn.query_row(&format!("SELECT {ACTIVE_SQL}"), [], |r| r.get(0))?)
+    }
+
+    /// Etkin proje. Ayar bozuksa (silinmiş proje) varsayılan proje döner.
+    pub fn active_project(&self) -> Result<Project> {
+        let id = self.active_project_id()?;
+        match self.project(id)? {
+            Some(p) => Ok(p),
+            None => self.project(DEFAULT_PROJECT_ID)?.ok_or(StoreError::ProjectNotFound),
+        }
+    }
+
+    /// Etkin projeyi değiştirir; seçim yeniden açılışta da korunur.
+    pub fn set_active_project(&self, id: i64) -> Result<()> {
+        let exists = self
+            .conn
+            .query_row("SELECT 1 FROM projects WHERE id = ?1", [id], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(StoreError::ProjectNotFound);
+        }
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('active_project', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Bir öğenin etiketli olduğu projelerin kimlikleri.
+    pub fn item_projects(&self, item_id: i64) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT project_id FROM item_projects WHERE item_id = ?1 ORDER BY project_id")?;
+        let rows = stmt.query_map([item_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{at, store, text_item};
+    use super::super::Slice;
+    use super::*;
+
+    #[test]
+    fn default_project_exists_and_is_active() {
+        let s = store();
+        let active = s.active_project().unwrap();
+        assert_eq!(active.id, DEFAULT_PROJECT_ID);
+        assert_eq!(active.name, "Genel");
+        assert!(active.is_default);
+        assert_eq!(s.projects().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn copies_are_tagged_with_every_project_they_were_copied_in() {
+        let mut s = store();
+        let tez = s.create_project("Tez").unwrap();
+        let a = s.record(&text_item("ortak", at(1))).unwrap().id();
+        s.set_active_project(tez.id).unwrap();
+        s.record(&text_item("ortak", at(2))).unwrap();
+        let b = s.record(&text_item("yalnız tez", at(3))).unwrap().id();
+
+        assert_eq!(s.item_projects(a).unwrap(), [DEFAULT_PROJECT_ID, tez.id]);
+        assert_eq!(s.item_projects(b).unwrap(), [tez.id]);
+        let in_tez: Vec<_> = s.by_slice(Slice::Project, 10).unwrap().into_iter().map(|r| r.id).collect();
+        assert_eq!(in_tez, [b, a]);
+        // Genel'e dönünce proje dilimi Genel'i gösterir.
+        s.set_active_project(DEFAULT_PROJECT_ID).unwrap();
+        assert_eq!(s.by_slice(Slice::Project, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn names_are_trimmed_unique_and_bounded() {
+        let s = store();
+        assert_eq!(s.create_project("  Tez  ").unwrap().name, "Tez");
+        assert!(matches!(s.create_project("tez"), Err(StoreError::ProjectNameTaken)));
+        assert!(matches!(s.create_project("   "), Err(StoreError::InvalidProjectName)));
+        assert!(matches!(s.create_project(&"x".repeat(41)), Err(StoreError::InvalidProjectName)));
+        assert!(matches!(s.rename_project(DEFAULT_PROJECT_ID, "TEZ"), Err(StoreError::ProjectNameTaken)));
+        s.rename_project(DEFAULT_PROJECT_ID, "Kişisel").unwrap();
+        assert_eq!(s.active_project().unwrap().name, "Kişisel");
+    }
+
+    #[test]
+    fn projects_get_different_colors() {
+        let s = store();
+        let a = s.create_project("A").unwrap();
+        let b = s.create_project("B").unwrap();
+        let default = s.active_project().unwrap();
+        assert_ne!(a.color, default.color);
+        assert_ne!(a.color, b.color);
+    }
+
+    #[test]
+    fn deleting_a_project_keeps_its_copies_and_falls_back_to_default() {
+        let mut s = store();
+        let tez = s.create_project("Tez").unwrap();
+        s.set_active_project(tez.id).unwrap();
+        let a = s.record(&text_item("not", at(1))).unwrap().id();
+        s.delete_project(tez.id).unwrap();
+
+        assert_eq!(s.count().unwrap(), 1);
+        assert!(s.item_projects(a).unwrap().is_empty());
+        assert_eq!(s.active_project().unwrap().id, DEFAULT_PROJECT_ID);
+        assert!(matches!(s.delete_project(DEFAULT_PROJECT_ID), Err(StoreError::DefaultProjectLocked)));
+        assert!(matches!(s.delete_project(tez.id), Err(StoreError::ProjectNotFound)));
+        assert!(matches!(s.set_active_project(tez.id), Err(StoreError::ProjectNotFound)));
+    }
+
+    #[test]
+    fn deleting_an_item_removes_its_tags() {
+        let mut s = store();
+        let a = s.record(&text_item("x", at(1))).unwrap().id();
+        s.delete(a).unwrap();
+        assert_eq!(s.projects().unwrap()[0].items, 0);
+    }
+
+    #[test]
+    fn upgrading_from_v3_puts_old_copies_in_the_default_project() {
+        let s = store();
+        s.conn
+            .execute_batch(
+                "DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
+                 INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
+                 VALUES (x'01', 'text', 'eski', 4, 1, 1);
+                 PRAGMA user_version = 3;",
+            )
+            .unwrap();
+        s.migrate(3).unwrap();
+        assert_eq!(s.projects().unwrap()[0].items, 1);
+    }
+}

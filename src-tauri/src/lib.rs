@@ -9,7 +9,7 @@ pub mod watcher;
 use std::sync::Mutex;
 
 use serde::Serialize;
-use storage::{Row, Slice, Store};
+use storage::{Project, Row, Slice, Store};
 use watcher::{Decision, SkipReason};
 
 /// Arayüze gönderilen olayların adları.
@@ -21,6 +21,19 @@ pub const EVENT_MENU_OPENED: &str = "menu-opened";
 
 /// Dairesel menü penceresinin etiketi (tauri.conf.json).
 pub const MENU_WINDOW: &str = "menu";
+
+/// "Kaydedildi" bildirim penceresinin etiketi ve ona giden olay.
+pub const TOAST_WINDOW: &str = "toast";
+pub const EVENT_TOAST: &str = "toast";
+
+/// Bildirimlerin ekranda kalma süresi. "Kaydedilmedi" uyarısında düğmeye
+/// basılabilsin diye daha uzun kalır.
+const TOAST_SAVED_DURATION: std::time::Duration = std::time::Duration::from_millis(1500);
+const TOAST_SKIPPED_DURATION: std::time::Duration = std::time::Duration::from_millis(5000);
+
+/// Bildirim penceresinin mantıksal boyutları (CSS pikseli).
+const TOAST_SAVED_SIZE: (f64, f64) = (170.0, 40.0);
+const TOAST_SKIPPED_SIZE: (f64, f64) = (300.0, 40.0);
 
 /// Bir dilimde listelenen en fazla öğe sayısı.
 const SLICE_ITEMS: usize = 50;
@@ -112,10 +125,80 @@ fn parse_slice(id: &str) -> Result<Slice, String> {
     Slice::from_id(id).ok_or_else(|| format!("unknown slice: {id}"))
 }
 
+/// Arayüze giden proje bilgisi.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub is_default: bool,
+    pub items: usize,
+    pub active: bool,
+}
+
+fn project_info(p: Project, active_id: i64) -> ProjectInfo {
+    ProjectInfo { active: p.id == active_id, id: p.id, name: p.name, color: p.color, is_default: p.is_default, items: p.items }
+}
+
+/// Menü açılırken gereken her şey: dilimler ve etkin proje.
+#[derive(Debug, Clone, Serialize)]
+pub struct MenuInfo {
+    pub slices: Vec<SliceInfo>,
+    pub project: ProjectInfo,
+}
+
+fn lock(state: &StoreState) -> Result<std::sync::MutexGuard<'_, Store>, String> {
+    state.0.lock().map_err(|_| "store lock poisoned".to_string())
+}
+
 #[tauri::command]
-fn menu_slices(state: tauri::State<'_, StoreState>) -> Result<Vec<SliceInfo>, String> {
-    let store = state.0.lock().map_err(|_| "store lock poisoned".to_string())?;
-    slices_in_order(&store)
+fn menu_slices(state: tauri::State<'_, StoreState>) -> Result<MenuInfo, String> {
+    let store = lock(&state)?;
+    let active = store.active_project().map_err(|e| e.to_string())?;
+    let id = active.id;
+    Ok(MenuInfo { slices: slices_in_order(&store)?, project: project_info(active, id) })
+}
+
+fn projects_with_active(store: &Store) -> Result<Vec<ProjectInfo>, String> {
+    let active = store.active_project().map_err(|e| e.to_string())?.id;
+    let projects = store.projects().map_err(|e| e.to_string())?;
+    Ok(projects.into_iter().map(|p| project_info(p, active)).collect())
+}
+
+#[tauri::command]
+fn list_projects(state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+    projects_with_active(&*lock(&state)?)
+}
+
+/// Yeni projeyi oluşturur ve etkin yapar.
+#[tauri::command]
+fn create_project(name: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+    let store = lock(&state)?;
+    let project = store.create_project(&name).map_err(|e| e.to_string())?;
+    store.set_active_project(project.id).map_err(|e| e.to_string())?;
+    projects_with_active(&store)
+}
+
+#[tauri::command]
+fn rename_project(id: i64, name: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+    let store = lock(&state)?;
+    store.rename_project(id, &name).map_err(|e| e.to_string())?;
+    projects_with_active(&store)
+}
+
+#[tauri::command]
+fn delete_project(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+    let store = lock(&state)?;
+    store.delete_project(id).map_err(|e| e.to_string())?;
+    projects_with_active(&store)
+}
+
+#[tauri::command]
+fn set_active_project(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+    let store = lock(&state)?;
+    store.set_active_project(id).map_err(|e| e.to_string())?;
+    projects_with_active(&store)
 }
 
 #[tauri::command]
@@ -127,10 +210,116 @@ fn slice_items(slice: String, state: tauri::State<'_, StoreState>) -> Result<Vec
 }
 
 #[tauri::command]
-fn search_items(query: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>, String> {
-    let store = state.0.lock().map_err(|_| "store lock poisoned".to_string())?;
-    let rows = store.search(&query, SLICE_ITEMS).map_err(|e| e.to_string())?;
+fn search_items(
+    query: String,
+    slice: Option<String>,
+    state: tauri::State<'_, StoreState>,
+) -> Result<Vec<ClipSummary>, String> {
+    let within = slice.as_deref().map(parse_slice).transpose()?;
+    let store = lock(&state)?;
+    let rows = store.search(&query, within, SLICE_ITEMS).map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(ClipSummary::from).collect())
+}
+
+/// İmlecin yanındaki bildirimde gösterilen bilgi.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ToastInfo {
+    /// "saved" ya da "skipped" (şifre algılandı, kaydedilmedi).
+    pub kind: &'static str,
+    /// Kopyanın kaydedildiği kategori, ör. "Links" veya "Text".
+    pub label: &'static str,
+    /// Etkin projenin rengi; logo bu renkte yanıp söner.
+    pub color: String,
+}
+
+/// Bildirimde gösterilecek kategori adı: akıllı kategori varsa o, yoksa tür.
+pub fn toast_label(summary: &ClipSummary) -> &'static str {
+    match summary.category {
+        Some("link") => "Links",
+        Some("email") => "Email",
+        Some("phone") => "Phones",
+        Some("iban") => "IBAN",
+        Some("color") => "Colors",
+        Some("json") => "JSON",
+        Some("path") => "Paths",
+        Some("number") => "Numbers",
+        Some("date") => "Dates",
+        _ => match summary.kind.as_str() {
+            "image" => "Images",
+            "files" => "Files",
+            _ => "Text",
+        },
+    }
+}
+
+/// Bildirimin son gösterimi; eski zamanlayıcılar yeni bildirimi gizlemesin diye.
+#[cfg(windows)]
+#[derive(Default)]
+struct ToastState(std::sync::atomic::AtomicU64);
+
+/// Bildirimi imlecin sağ altında, odağı almadan gösterir ve süre dolunca gizler.
+/// Ana iş parçacığında çağrılmalıdır.
+#[cfg(windows)]
+fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::Ordering;
+    use tauri::{Emitter, Manager};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW};
+
+    let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
+    let skipped = info.kind == "skipped";
+    // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
+    if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
+        return Ok(());
+    }
+
+    const OFFSET: i32 = 18;
+    let cursor = app.cursor_position()?;
+    let (lw, lh) = if skipped { TOAST_SKIPPED_SIZE } else { TOAST_SAVED_SIZE };
+    let scale = window.scale_factor()?;
+    let size = tauri::PhysicalSize::new((lw * scale).round() as u32, (lh * scale).round() as u32);
+    let (cx, cy) = (cursor.x as i32, cursor.y as i32);
+    let (mut x, mut y) = (cx + OFFSET, cy + OFFSET);
+    if let Some(monitor) = app.monitor_from_point(cursor.x, cursor.y)? {
+        let a = monitor.work_area();
+        let work = radial::Rect { x: a.position.x, y: a.position.y, width: a.size.width, height: a.size.height };
+        // place() ortalar; sol üst köşe imlecin sağ altına gelsin diye merkezi kaydır.
+        let center = (x + size.width as i32 / 2, y + size.height as i32 / 2);
+        (x, y) = radial::place(center, (size.width, size.height), work);
+    }
+
+    // "Kaydedildi" tıklamaları alttaki pencereye geçirir; "kaydedilmedi" düğmesine basılabilmeli.
+    window.set_ignore_cursor_events(!skipped)?;
+    window.emit(EVENT_TOAST, info)?;
+    let hwnd = HWND(window.hwnd()?.0 as *mut _);
+    // Tauri'nin show() çağrısı pencereyi etkinleştirebilir; yazılan yerden odak kaçmasın.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            size.width as i32,
+            size.height as i32,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )?
+    };
+    let duration = if skipped { TOAST_SKIPPED_DURATION } else { TOAST_SAVED_DURATION };
+
+    let generation = app.state::<ToastState>().0.fetch_add(1, Ordering::SeqCst) + 1;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(duration);
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            if app.state::<ToastState>().0.load(Ordering::SeqCst) == generation {
+                if let Some(w) = app.get_webview_window(TOAST_WINDOW) {
+                    let _ = w.hide();
+                }
+            }
+        });
+    });
+    Ok(())
 }
 
 /// Menü açılmadan önce öndeki pencere; yapıştırma oraya yapılır.
@@ -199,6 +388,46 @@ fn close_menu(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
+/// "Yine de kaydet": panoyu şimdi yeniden okur ve şifre işaretini yok sayarak kaydeder.
+/// Şifre, kullanıcı bu düğmeye basmadıkça Tucklet'in belleğinde de tutulmaz.
+#[cfg(windows)]
+#[tauri::command]
+async fn save_anyway(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, StoreState>,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    let snapshot = watcher::read_snapshot().map_err(|e| e.to_string())?;
+    let summary = record_decision(&state.0, watcher::decide_with_consent(snapshot))?
+        .ok_or("clipboard no longer holds anything to save")?;
+    // Başarısızlıkta bildirim açık kalır ve "Could not save" yazar.
+    let _ = window.hide();
+    app.emit(EVENT_RECORDED, summary).map_err(|e| e.to_string())
+}
+
+/// Bağlantı öğesini varsayılan tarayıcıda açar ve menüyü gizler.
+/// Adres içerikten yeniden okunup denetlenir; yalnızca http(s) açılır.
+#[tauri::command]
+fn open_link(
+    id: i64,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, StoreState>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let content = lock(&state)?.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
+    let watcher::ClipContent::Text { plain, .. } = content else {
+        return Err("item is not a link".into());
+    };
+    let url = category::link_url(&plain).ok_or("item is not a link")?;
+    {
+        let store = lock(&state)?;
+        let _ = store.note_slice_use(Slice::Category(category::Category::Link));
+    }
+    window.hide().map_err(|e| e.to_string())?;
+    window.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Öğeyi panoya yazar, menüyü gizler ve önceki pencereye yapıştırır.
 #[cfg(windows)]
 #[tauri::command]
@@ -259,10 +488,18 @@ pub fn run() {
             menu_slices,
             slice_items,
             search_items,
+            open_link,
+            list_projects,
+            create_project,
+            rename_project,
+            delete_project,
+            set_active_project,
             #[cfg(windows)]
             close_menu,
             #[cfg(windows)]
-            paste_item
+            paste_item,
+            #[cfg(windows)]
+            save_anyway
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -275,11 +512,38 @@ pub fn run() {
                 let watcher = watcher::spawn(move |decision| {
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
-                        Decision::Skip(reason) => handle.emit(EVENT_SKIPPED, skip_reason_code(reason)),
+                        Decision::Skip(reason) => {
+                            if *reason == SkipReason::PasswordManager {
+                                let info = ToastInfo { kind: "skipped", label: "Password", color: String::new() };
+                                let app = handle.clone();
+                                let _ = handle.run_on_main_thread(move || {
+                                    if let Err(e) = show_toast(&app, info) {
+                                        eprintln!("tucklet: could not show toast: {e}");
+                                    }
+                                });
+                            }
+                            handle.emit(EVENT_SKIPPED, skip_reason_code(reason))
+                        }
                         Decision::Record(_) => {
                             let state = handle.state::<StoreState>();
                             match record_decision(&state.0, decision) {
-                                Ok(Some(summary)) => handle.emit(EVENT_RECORDED, summary),
+                                Ok(Some(summary)) => {
+                                    let color = state
+                                        .0
+                                        .lock()
+                                        .ok()
+                                        .and_then(|s| s.active_project().ok())
+                                        .map(|p| p.color)
+                                        .unwrap_or_else(|| "#0a64d8".into());
+                                    let info = ToastInfo { kind: "saved", label: toast_label(&summary), color };
+                                    let app = handle.clone();
+                                    let _ = handle.run_on_main_thread(move || {
+                                        if let Err(e) = show_toast(&app, info) {
+                                            eprintln!("tucklet: could not show toast: {e}");
+                                        }
+                                    });
+                                    handle.emit(EVENT_RECORDED, summary)
+                                }
                                 Ok(None) => Ok(()),
                                 Err(e) => {
                                     eprintln!("tucklet: could not save item: {e}");
@@ -295,6 +559,14 @@ pub fn run() {
                 app.manage(WatcherState(Mutex::new(Some(watcher))));
 
                 app.manage(MenuState::default());
+                app.manage(ToastState::default());
+                if let Some(toast) = app.get_webview_window(TOAST_WINDOW) {
+                    // Bildirim tıklamaları engellemez, alttaki pencereye geçirir.
+                    toast.set_ignore_cursor_events(true)?;
+                    if let Err(e) = remove_window_border(&toast) {
+                        eprintln!("tucklet: could not remove toast border: {e}");
+                    }
+                }
                 if let Some(menu) = app.get_webview_window(MENU_WINDOW) {
                     if let Err(e) = remove_window_border(&menu) {
                         eprintln!("tucklet: could not remove menu border: {e}");
@@ -387,9 +659,35 @@ mod tests {
         store.note_slice_use(Slice::Category(category::Category::Link)).unwrap();
         let slices = slices_in_order(&store).unwrap();
         assert_eq!(slices[0], SliceInfo { id: "recent", count: 2 });
-        assert_eq!(slices[1], SliceInfo { id: "link", count: 1 });
+        assert_eq!(slices[1], SliceInfo { id: "project", count: 2 });
+        assert_eq!(slices[2], SliceInfo { id: "link", count: 1 });
         assert!(slices.iter().any(|s| *s == SliceInfo { id: "files", count: 0 }));
         assert!(parse_slice("nope").is_err());
+    }
+
+    #[test]
+    fn new_project_becomes_active_and_only_one_is_marked() {
+        let s = store();
+        let store = s.lock().unwrap();
+        let p = store.create_project("Tez").unwrap();
+        store.set_active_project(p.id).unwrap();
+        let list = projects_with_active(&store).unwrap();
+        assert_eq!(list.iter().filter(|p| p.active).count(), 1);
+        assert!(list.iter().any(|x| x.active && x.name == "Tez"));
+        let json = serde_json::to_value(&list[0]).unwrap();
+        assert!(json.get("isDefault").is_some());
+    }
+
+    #[test]
+    fn toast_label_prefers_category_then_kind() {
+        let s = store();
+        let link = record_decision(&s, text("https://tucklet.app", 1)).unwrap().unwrap();
+        let plain = record_decision(&s, text("merhaba", 2)).unwrap().unwrap();
+        assert_eq!(toast_label(&link), "Links");
+        assert_eq!(toast_label(&plain), "Text");
+        let mut image = plain.clone();
+        image.kind = "image".into();
+        assert_eq!(toast_label(&image), "Images");
     }
 
     #[test]
