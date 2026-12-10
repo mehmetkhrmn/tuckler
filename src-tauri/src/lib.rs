@@ -1,63 +1,46 @@
+pub mod keystore;
+pub mod storage;
 pub mod watcher;
 
-use std::time::UNIX_EPOCH;
+use std::sync::Mutex;
 
 use serde::Serialize;
-use watcher::{ClipContent, ClipItem, Decision, SkipReason};
+use storage::{Row, Store};
+use watcher::{Decision, SkipReason};
 
 /// Arayüze gönderilen olayların adları.
 pub const EVENT_RECORDED: &str = "clip-recorded";
 pub const EVENT_SKIPPED: &str = "clip-skipped";
 
-/// Önizleme metninin en fazla kaç karakter olacağı.
-const PREVIEW_CHARS: usize = 200;
+/// Açılışta arayüze gönderilen en fazla öğe sayısı.
+const INITIAL_ITEMS: usize = 200;
 
-/// Kaydedilen bir öğenin arayüze giden özeti. Tam içerik depolama
-/// modülü gelene kadar Rust tarafında kalır; arayüz yalnızca önizleme görür.
+/// Veritabanı dosyasının adı (uygulamanın yerel veri klasöründe).
+const DB_FILE: &str = "history.db";
+
+/// Bir öğenin arayüze giden özeti. Tam içerik Rust tarafında kalır.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipSummary {
-    pub id: String,
-    pub kind: &'static str,
+    pub id: i64,
+    pub kind: String,
     pub preview: String,
     pub size_bytes: usize,
     pub source_app: Option<String>,
-    pub captured_at_ms: u64,
+    pub last_used_at_ms: u64,
+    pub pinned: bool,
 }
 
-impl ClipSummary {
-    pub fn from_item(item: &ClipItem) -> Self {
-        let preview = match &item.content {
-            ClipContent::Text { plain, .. } => truncate_chars(plain.trim(), PREVIEW_CHARS),
-            ClipContent::Files(paths) => {
-                let names: Vec<String> = paths
-                    .iter()
-                    .map(|p| {
-                        p.file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| p.display().to_string())
-                    })
-                    .collect();
-                truncate_chars(&names.join(", "), PREVIEW_CHARS)
-            }
-            ClipContent::Image { bmp } => format!("Image ({} KB)", bmp.len().div_ceil(1024)),
-        };
-        let kind = match &item.content {
-            ClipContent::Text { .. } => "text",
-            ClipContent::Files(_) => "files",
-            ClipContent::Image { .. } => "image",
-        };
+impl From<Row> for ClipSummary {
+    fn from(r: Row) -> Self {
         Self {
-            id: item.hash.iter().map(|b| format!("{b:02x}")).collect(),
-            kind,
-            preview,
-            size_bytes: item.content.size_bytes(),
-            source_app: item.source_app.clone(),
-            captured_at_ms: item
-                .captured_at
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
+            id: r.id,
+            kind: r.kind,
+            preview: r.preview,
+            size_bytes: r.size_bytes,
+            source_app: r.source_app,
+            last_used_at_ms: r.last_used_at_ms,
+            pinned: r.pinned,
         }
     }
 }
@@ -72,43 +55,80 @@ pub fn skip_reason_code(reason: &SkipReason) -> &'static str {
     }
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((idx, _)) => format!("{}…", &s[..idx]),
-        None => s.to_string(),
-    }
+/// Uygulama boyunca paylaşılan depo.
+struct StoreState(Mutex<Store>);
+
+/// Kaydı depoya yazar ve arayüze bildirilecek özeti döndürür.
+fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<ClipSummary>, String> {
+    let Decision::Record(item) = decision else {
+        return Ok(None);
+    };
+    let mut store = store.lock().map_err(|_| "store lock poisoned".to_string())?;
+    let id = store.record(&item).map_err(|e| e.to_string())?.id();
+    Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
 }
 
-/// İzleyicinin verdiği kararı arayüze olay olarak iletir.
+#[tauri::command]
+fn recent_items(state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>, String> {
+    let store = state.0.lock().map_err(|_| "store lock poisoned".to_string())?;
+    let rows = store.recent(INITIAL_ITEMS).map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(ClipSummary::from).collect())
+}
+
+/// Depoyu açar: anahtar Credential Manager'dan, dosya yerel veri klasöründen.
+/// Açılışta saklama süresi dolan öğeler silinir.
 #[cfg(windows)]
-fn forward_decision(app: &tauri::AppHandle, decision: Decision) {
-    use tauri::Emitter;
-    let result = match &decision {
-        Decision::Record(item) => app.emit(EVENT_RECORDED, ClipSummary::from_item(item)),
-        // Kendi yazdığımız kopyalar sessizce atlanır.
-        Decision::Skip(SkipReason::OwnWrite) => Ok(()),
-        Decision::Skip(reason) => app.emit(EVENT_SKIPPED, skip_reason_code(reason)),
-    };
-    if let Err(e) = result {
-        eprintln!("tucklet: olay gönderilemedi: {e}");
+fn open_store(app: &tauri::App) -> Result<Store, Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    let dir = app.path().app_local_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let (key, _created) = keystore::load_or_create(keystore::DEFAULT_TARGET)?;
+    let store = Store::open(&dir.join(DB_FILE), &key)?;
+    let purged = store.purge_expired(std::time::SystemTime::now())?;
+    if purged > 0 {
+        eprintln!("tucklet: {purged} expired items removed");
     }
+    Ok(store)
 }
 
 /// Uygulama açık kaldığı sürece izleyiciyi yaşatır; kapanınca Drop durdurur.
 #[cfg(windows)]
-struct WatcherState(#[allow(dead_code)] std::sync::Mutex<Option<watcher::WatcherHandle>>);
+struct WatcherState(#[allow(dead_code)] Mutex<Option<watcher::WatcherHandle>>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![recent_items])
         .setup(|app| {
             #[cfg(windows)]
             {
-                use tauri::Manager;
+                use tauri::{Emitter, Manager};
+
+                app.manage(StoreState(Mutex::new(open_store(app)?)));
+
                 let handle = app.handle().clone();
-                let watcher = watcher::spawn(move |decision| forward_decision(&handle, decision))?;
-                app.manage(WatcherState(std::sync::Mutex::new(Some(watcher))));
+                let watcher = watcher::spawn(move |decision| {
+                    let result = match &decision {
+                        Decision::Skip(SkipReason::OwnWrite) => Ok(()),
+                        Decision::Skip(reason) => handle.emit(EVENT_SKIPPED, skip_reason_code(reason)),
+                        Decision::Record(_) => {
+                            let state = handle.state::<StoreState>();
+                            match record_decision(&state.0, decision) {
+                                Ok(Some(summary)) => handle.emit(EVENT_RECORDED, summary),
+                                Ok(None) => Ok(()),
+                                Err(e) => {
+                                    eprintln!("tucklet: could not save item: {e}");
+                                    Ok(())
+                                }
+                            }
+                        }
+                    };
+                    if let Err(e) = result {
+                        eprintln!("tucklet: could not emit event: {e}");
+                    }
+                })?;
+                app.manage(WatcherState(Mutex::new(Some(watcher))));
             }
             #[cfg(not(windows))]
             let _ = app;
@@ -121,69 +141,59 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
+    use std::time::{Duration, UNIX_EPOCH};
+    use watcher::{ClipContent, ClipItem};
 
-    fn item(content: ClipContent) -> ClipItem {
-        ClipItem {
+    fn text(s: &str, ms: u64) -> Decision {
+        let content = ClipContent::Text { plain: s.into(), html: None, rtf: None };
+        Decision::Record(ClipItem {
             hash: content.content_hash(),
             content,
             source_app: Some("notepad.exe".into()),
-            captured_at: UNIX_EPOCH + Duration::from_millis(1_700_000_000_123),
-        }
+            captured_at: UNIX_EPOCH + Duration::from_millis(ms),
+        })
+    }
+
+    fn store() -> Mutex<Store> {
+        Mutex::new(Store::open_in_memory(&[1; 32]).unwrap())
     }
 
     #[test]
-    fn text_summary_has_trimmed_preview_and_hex_id() {
-        let s = ClipSummary::from_item(&item(ClipContent::Text {
-            plain: "  merhaba  ".into(),
-            html: None,
-            rtf: None,
-        }));
-        assert_eq!(s.kind, "text");
-        assert_eq!(s.preview, "merhaba");
-        assert_eq!(s.id.len(), 64);
-        assert!(s.id.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_eq!(s.source_app.as_deref(), Some("notepad.exe"));
-        assert_eq!(s.captured_at_ms, 1_700_000_000_123);
+    fn recorded_copy_becomes_a_summary_with_db_id() {
+        let s = store();
+        let summary = record_decision(&s, text("  merhaba ", 1_234)).unwrap().unwrap();
+        assert!(summary.id > 0);
+        assert_eq!(summary.kind, "text");
+        assert_eq!(summary.preview, "merhaba");
+        assert_eq!(summary.last_used_at_ms, 1_234);
+        assert!(!summary.pinned);
     }
 
     #[test]
-    fn long_text_preview_is_cut_on_char_boundary() {
-        let s = ClipSummary::from_item(&item(ClipContent::Text {
-            plain: "ğ".repeat(500),
-            html: None,
-            rtf: None,
-        }));
-        assert_eq!(s.preview.chars().count(), PREVIEW_CHARS + 1);
-        assert!(s.preview.ends_with('…'));
+    fn repeated_copy_keeps_its_id() {
+        let s = store();
+        let a = record_decision(&s, text("x", 1)).unwrap().unwrap();
+        let b = record_decision(&s, text("x", 2)).unwrap().unwrap();
+        assert_eq!(a.id, b.id);
+        assert_eq!(b.last_used_at_ms, 2);
     }
 
     #[test]
-    fn files_preview_lists_names() {
-        let s = ClipSummary::from_item(&item(ClipContent::Files(vec![
-            PathBuf::from(r"C:\a\rapor.pdf"),
-            PathBuf::from(r"C:\b\foto.png"),
-        ])));
-        assert_eq!(s.kind, "files");
-        assert_eq!(s.preview, "rapor.pdf, foto.png");
-    }
-
-    #[test]
-    fn image_preview_shows_size() {
-        let s = ClipSummary::from_item(&item(ClipContent::Image { bmp: vec![0; 2048] }));
-        assert_eq!(s.kind, "image");
-        assert_eq!(s.preview, "Image (2 KB)");
+    fn skipped_copy_is_not_stored() {
+        let s = store();
+        let r = record_decision(&s, Decision::Skip(SkipReason::PasswordManager)).unwrap();
+        assert_eq!(r, None);
+        assert_eq!(s.lock().unwrap().count().unwrap(), 0);
     }
 
     #[test]
     fn summary_serializes_camel_case() {
-        let mut it = item(ClipContent::Text { plain: "x".into(), html: None, rtf: None });
-        it.captured_at = SystemTime::UNIX_EPOCH;
-        let json = serde_json::to_value(ClipSummary::from_item(&it)).unwrap();
-        assert!(json.get("sourceApp").is_some());
-        assert!(json.get("capturedAtMs").is_some());
-        assert!(json.get("sizeBytes").is_some());
+        let s = store();
+        let summary = record_decision(&s, text("x", 1)).unwrap().unwrap();
+        let json = serde_json::to_value(summary).unwrap();
+        for key in ["sourceApp", "lastUsedAtMs", "sizeBytes", "pinned"] {
+            assert!(json.get(key).is_some(), "missing {key}");
+        }
     }
 
     #[test]

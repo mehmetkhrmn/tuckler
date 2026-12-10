@@ -1,20 +1,23 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { onDestroy, onMount } from "svelte";
 
   type ClipSummary = {
-    id: string;
+    id: number;
     kind: "text" | "files" | "image";
     preview: string;
     sizeBytes: number;
     sourceApp: string | null;
-    capturedAtMs: number;
+    lastUsedAtMs: number;
+    pinned: boolean;
   };
 
   const MAX_ITEMS = 200;
 
   let items = $state<ClipSummary[]>([]);
   let skipped = $state(0);
+  let error = $state<string | null>(null);
   let unlisten: UnlistenFn[] = [];
 
   onMount(async () => {
@@ -27,6 +30,14 @@
         skipped += 1;
       }),
     );
+    try {
+      const stored = await invoke<ClipSummary[]>("recent_items");
+      // Keep anything that arrived live while the history was loading.
+      const live = new Set(items.map((i) => i.id));
+      items = [...items, ...stored.filter((i) => !live.has(i.id))].slice(0, MAX_ITEMS);
+    } catch (e) {
+      error = String(e);
+    }
   });
 
   onDestroy(() => unlisten.forEach((u) => u()));
@@ -34,7 +45,11 @@
   const kindLabel = { text: "Text", files: "Files", image: "Image" } as const;
 
   function timeOf(ms: number) {
-    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const d = new Date(ms);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString([], { day: "numeric", month: "short" });
   }
 </script>
 
@@ -44,7 +59,9 @@
     <span class="meta">{items.length} items{skipped ? ` · ${skipped} skipped` : ""}</span>
   </header>
 
-  {#if items.length === 0}
+  {#if error}
+    <p class="empty">Could not open history: {error}</p>
+  {:else if items.length === 0}
     <p class="empty">Copy something and it will show up here.</p>
   {:else}
     <ul>
@@ -52,7 +69,7 @@
         <li>
           <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
           <span class="preview">{item.preview}</span>
-          <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.capturedAtMs)}</span>
+          <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
         </li>
       {/each}
     </ul>

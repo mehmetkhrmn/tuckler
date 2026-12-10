@@ -1,0 +1,506 @@
+//! Şifreli geçmiş deposu (SQLCipher).
+//!
+//! Her kopya tek satırdır; aynı içerik (aynı özet) yeniden kopyalanınca yeni
+//! satır açılmaz, mevcut satırın `last_used_at_ms` değeri güncellenir ve
+//! öğe listenin en üstüne çıkar. Sabitlenmiş öğeler saklama süresinden muaftır.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::watcher::{ClipContent, ClipItem};
+
+/// Saklama süresi: 3 ay (90 gün). Sabitlenmiş öğeler silinmez.
+pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+
+/// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
+const SCHEMA_VERSION: i32 = 1;
+
+/// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
+pub type Key = [u8; 32];
+
+#[derive(Debug)]
+pub enum StoreError {
+    /// Anahtar yanlış ya da dosya bir Tucklet veritabanı değil.
+    WrongKeyOrNotADatabase,
+    /// SQLCipher olmadan derlenmiş SQLite; şifreleme yok, açmayı reddederiz.
+    CipherUnavailable,
+    /// Dosya bu sürümün bilmediği daha yeni bir şemayla yazılmış.
+    SchemaTooNew { found: i32 },
+    Sql(rusqlite::Error),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WrongKeyOrNotADatabase => write!(f, "wrong key or not a Tucklet database"),
+            Self::CipherUnavailable => write!(f, "SQLite was built without SQLCipher"),
+            Self::SchemaTooNew { found } => write!(f, "database schema {found} is newer than supported"),
+            Self::Sql(e) => write!(f, "sqlite: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sql(e)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// `record` çağrısının sonucu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded {
+    /// Yeni satır açıldı.
+    Inserted(i64),
+    /// Aynı içerik zaten vardı; en üste taşındı.
+    Bumped(i64),
+}
+
+impl Recorded {
+    pub fn id(self) -> i64 {
+        match self {
+            Self::Inserted(id) | Self::Bumped(id) => id,
+        }
+    }
+}
+
+/// Listeleme için içeriksiz satır özeti.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub id: i64,
+    pub kind: String,
+    pub preview: String,
+    pub size_bytes: usize,
+    pub source_app: Option<String>,
+    pub created_at_ms: u64,
+    pub last_used_at_ms: u64,
+    pub pinned: bool,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Dosyayı açar (yoksa oluşturur), anahtarı uygular ve şemayı hazırlar.
+    pub fn open(path: &Path, key: &Key) -> Result<Self> {
+        Self::init(Connection::open(path)?, key)
+    }
+
+    /// Testler için bellek içi, yine şifreli veritabanı.
+    pub fn open_in_memory(key: &Key) -> Result<Self> {
+        Self::init(Connection::open_in_memory()?, key)
+    }
+
+    fn init(conn: Connection, key: &Key) -> Result<Self> {
+        // Anahtar ilk komut olmalı. Ham anahtar biçimi: x'<64 hex>'.
+        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", hex(key)))?;
+
+        let cipher: Option<String> = conn
+            .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+            .optional()?;
+        if cipher.is_none_or(|v| v.is_empty()) {
+            return Err(StoreError::CipherUnavailable);
+        }
+
+        // Yanlış anahtar ilk okumada ortaya çıkar.
+        let version: i32 = match conn.query_row("PRAGMA user_version", [], |r| r.get(0)) {
+            Ok(v) => v,
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::NotADatabase =>
+            {
+                return Err(StoreError::WrongKeyOrNotADatabase);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if version > SCHEMA_VERSION {
+            return Err(StoreError::SchemaTooNew { found: version });
+        }
+
+        // Silinen veri dosyada iz bırakmasın.
+        conn.execute_batch(
+            "PRAGMA secure_delete = ON;
+             PRAGMA foreign_keys = ON;",
+        )?;
+
+        let store = Self { conn };
+        store.migrate(version)?;
+        Ok(store)
+    }
+
+    fn migrate(&self, from: i32) -> Result<()> {
+        if from < 1 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE items (
+                     id              INTEGER PRIMARY KEY,
+                     hash            BLOB    NOT NULL UNIQUE,
+                     kind            TEXT    NOT NULL CHECK (kind IN ('text', 'files', 'image')),
+                     plain           TEXT,
+                     html            TEXT,
+                     rtf             TEXT,
+                     files           TEXT,
+                     image           BLOB,
+                     size_bytes      INTEGER NOT NULL,
+                     source_app      TEXT,
+                     created_at_ms   INTEGER NOT NULL,
+                     last_used_at_ms INTEGER NOT NULL,
+                     pinned          INTEGER NOT NULL DEFAULT 0
+                 );
+                 CREATE INDEX items_recent ON items (last_used_at_ms DESC);
+                 PRAGMA user_version = 1;
+                 COMMIT;",
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Kopyayı kaydeder; aynı içerik varsa en üste taşır.
+    pub fn record(&mut self, item: &ClipItem) -> Result<Recorded> {
+        let at = to_ms(item.captured_at);
+        let tx = self.conn.transaction()?;
+
+        let existing: Option<i64> = tx
+            .query_row("SELECT id FROM items WHERE hash = ?1", [&item.hash[..]], |r| r.get(0))
+            .optional()?;
+
+        let outcome = if let Some(id) = existing {
+            // Kaynak uygulama en son kopyalayan olur; içerik aynı kalır.
+            tx.execute(
+                "UPDATE items SET last_used_at_ms = ?2, source_app = ?3 WHERE id = ?1",
+                params![id, at, item.source_app],
+            )?;
+            Recorded::Bumped(id)
+        } else {
+            let (kind, plain, html, rtf, files, image) = columns(&item.content);
+            tx.execute(
+                "INSERT INTO items (hash, kind, plain, html, rtf, files, image, size_bytes,
+                                    source_app, created_at_ms, last_used_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                params![
+                    &item.hash[..],
+                    kind,
+                    plain,
+                    html,
+                    rtf,
+                    files,
+                    image,
+                    item.content.size_bytes() as i64,
+                    item.source_app,
+                    at,
+                ],
+            )?;
+            Recorded::Inserted(tx.last_insert_rowid())
+        };
+
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    /// En son kullanılandan başlayarak en fazla `limit` satır.
+    pub fn recent(&self, limit: usize) -> Result<Vec<Row>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ROW_COLUMNS} FROM items ORDER BY last_used_at_ms DESC, id DESC LIMIT ?1"
+        ))?;
+        let rows = stmt.query_map([limit as i64], read_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Tek bir satırın özeti.
+    pub fn row(&self, id: i64) -> Result<Option<Row>> {
+        self.conn
+            .query_row(&format!("SELECT {ROW_COLUMNS} FROM items WHERE id = ?1"), [id], read_row)
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Bir öğenin tam içeriği (yapıştırma için).
+    pub fn content(&self, id: i64) -> Result<Option<ClipContent>> {
+        self.conn
+            .query_row(
+                "SELECT kind, plain, html, rtf, files, image FROM items WHERE id = ?1",
+                [id],
+                |r| {
+                    let kind: String = r.get(0)?;
+                    Ok(match kind.as_str() {
+                        "files" => {
+                            let joined: String = r.get::<_, Option<String>>(4)?.unwrap_or_default();
+                            ClipContent::Files(split_files(&joined))
+                        }
+                        "image" => ClipContent::Image { bmp: r.get::<_, Option<Vec<u8>>>(5)?.unwrap_or_default() },
+                        _ => ClipContent::Text {
+                            plain: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                            html: r.get(2)?,
+                            rtf: r.get(3)?,
+                        },
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn set_pinned(&self, id: i64, pinned: bool) -> Result<bool> {
+        let n = self
+            .conn
+            .execute("UPDATE items SET pinned = ?2 WHERE id = ?1", params![id, pinned as i64])?;
+        Ok(n == 1)
+    }
+
+    pub fn delete(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM items WHERE id = ?1", [id])? == 1)
+    }
+
+    /// `now - RETENTION` öncesinde son kez kullanılmış, sabitlenmemiş öğeleri siler.
+    /// Açılışta çağrılır. Silinen satır sayısını döndürür.
+    pub fn purge_expired(&self, now: SystemTime) -> Result<usize> {
+        let cutoff = to_ms(now.checked_sub(RETENTION).unwrap_or(UNIX_EPOCH));
+        Ok(self.conn.execute(
+            "DELETE FROM items WHERE pinned = 0 AND last_used_at_ms < ?1",
+            [cutoff],
+        )?)
+    }
+
+    pub fn count(&self) -> Result<usize> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get::<_, i64>(0))? as usize)
+    }
+}
+
+const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
+                           created_at_ms, last_used_at_ms, pinned";
+
+fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    let kind: String = r.get(1)?;
+    let plain: Option<String> = r.get(2)?;
+    let files: Option<String> = r.get(3)?;
+    let size = r.get::<_, i64>(4)? as usize;
+    Ok(Row {
+        id: r.get(0)?,
+        preview: preview(&kind, plain.as_deref(), files.as_deref(), size),
+        kind,
+        size_bytes: size,
+        source_app: r.get(5)?,
+        created_at_ms: r.get::<_, i64>(6)? as u64,
+        last_used_at_ms: r.get::<_, i64>(7)? as u64,
+        pinned: r.get::<_, i64>(8)? != 0,
+    })
+}
+
+type Columns<'a> = (
+    &'static str,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<String>,
+    Option<&'a [u8]>,
+);
+
+fn columns(content: &ClipContent) -> Columns<'_> {
+    match content {
+        ClipContent::Text { plain, html, rtf } => {
+            ("text", Some(plain), html.as_deref(), rtf.as_deref(), None, None)
+        }
+        ClipContent::Files(paths) => ("files", None, None, None, Some(join_files(paths)), None),
+        ClipContent::Image { bmp } => ("image", None, None, None, None, Some(bmp)),
+    }
+}
+
+/// Windows yolları satır sonu içeremez; satır başına bir yol yeterli.
+fn join_files(paths: &[PathBuf]) -> String {
+    paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n")
+}
+
+fn split_files(joined: &str) -> Vec<PathBuf> {
+    joined.lines().filter(|l| !l.is_empty()).map(PathBuf::from).collect()
+}
+
+const PREVIEW_CHARS: usize = 200;
+
+fn preview(kind: &str, plain: Option<&str>, files: Option<&str>, size: usize) -> String {
+    match kind {
+        "files" => files_preview(&split_files(files.unwrap_or_default())),
+        "image" => format!("Image ({} KB)", size.div_ceil(1024)),
+        _ => truncate_chars(plain.unwrap_or_default().trim(), PREVIEW_CHARS),
+    }
+}
+
+/// Dosya listesinin önizlemesi: yalnızca dosya adları, virgülle.
+pub(crate) fn files_preview(paths: &[PathBuf]) -> String {
+    let names: Vec<String> = paths
+        .iter()
+        .map(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string())
+        })
+        .collect();
+    truncate_chars(&names.join(", "), PREVIEW_CHARS)
+}
+
+fn truncate_chars(s: &str, max: usize) -> String {
+    match s.char_indices().nth(max) {
+        Some((idx, _)) => format!("{}…", &s[..idx]),
+        None => s.to_string(),
+    }
+}
+
+fn to_ms(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: Key = [7; 32];
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    fn at(ms: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_millis(ms)
+    }
+
+    fn text_item(s: &str, when: SystemTime) -> ClipItem {
+        let content = ClipContent::Text { plain: s.into(), html: None, rtf: None };
+        ClipItem { hash: content.content_hash(), content, source_app: Some("notepad.exe".into()), captured_at: when }
+    }
+
+    fn store() -> Store {
+        Store::open_in_memory(&KEY).unwrap()
+    }
+
+    #[test]
+    fn new_text_is_inserted_and_listed() {
+        let mut s = store();
+        let r = s.record(&text_item("merhaba", at(1_000))).unwrap();
+        assert!(matches!(r, Recorded::Inserted(_)));
+        let rows = s.recent(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].preview, "merhaba");
+        assert_eq!(rows[0].kind, "text");
+        assert_eq!(rows[0].source_app.as_deref(), Some("notepad.exe"));
+        assert_eq!(rows[0].created_at_ms, 1_000);
+    }
+
+    #[test]
+    fn same_content_moves_to_top_without_duplicate() {
+        let mut s = store();
+        let first = s.record(&text_item("a", at(1_000))).unwrap();
+        s.record(&text_item("b", at(2_000))).unwrap();
+
+        let mut again = text_item("a", at(3_000));
+        again.source_app = Some("code.exe".into());
+        let bumped = s.record(&again).unwrap();
+
+        assert_eq!(bumped, Recorded::Bumped(first.id()));
+        assert_eq!(s.count().unwrap(), 2);
+        let rows = s.recent(10).unwrap();
+        assert_eq!(rows[0].preview, "a");
+        assert_eq!(rows[0].last_used_at_ms, 3_000);
+        assert_eq!(rows[0].created_at_ms, 1_000);
+        assert_eq!(rows[0].source_app.as_deref(), Some("code.exe"));
+    }
+
+    #[test]
+    fn content_round_trips_for_every_kind() {
+        let mut s = store();
+        let contents = [
+            ClipContent::Text { plain: "p".into(), html: Some("<b>p</b>".into()), rtf: Some("{\\rtf1 p}".into()) },
+            ClipContent::Files(vec![PathBuf::from(r"C:\a b\rapor.pdf"), PathBuf::from(r"D:\x.png")]),
+            ClipContent::Image { bmp: vec![1, 2, 3, 4] },
+        ];
+        for c in contents {
+            let item = ClipItem { hash: c.content_hash(), content: c.clone(), source_app: None, captured_at: at(5) };
+            let id = s.record(&item).unwrap().id();
+            assert_eq!(s.content(id).unwrap(), Some(c));
+        }
+        assert_eq!(s.content(9_999).unwrap(), None);
+        assert_eq!(s.row(9_999).unwrap(), None);
+    }
+
+    #[test]
+    fn recent_respects_limit_and_order() {
+        let mut s = store();
+        for i in 0..5 {
+            s.record(&text_item(&format!("t{i}"), at(i * 10))).unwrap();
+        }
+        let rows = s.recent(3).unwrap();
+        let previews: Vec<_> = rows.iter().map(|r| r.preview.as_str()).collect();
+        assert_eq!(previews, ["t4", "t3", "t2"]);
+    }
+
+    #[test]
+    fn purge_removes_only_old_unpinned_items() {
+        let mut s = store();
+        let now = at(0) + 200 * DAY;
+        let old = s.record(&text_item("eski", now - 91 * DAY)).unwrap().id();
+        let pinned = s.record(&text_item("sabit", now - 120 * DAY)).unwrap().id();
+        let fresh = s.record(&text_item("yeni", now - 89 * DAY)).unwrap().id();
+        assert!(s.set_pinned(pinned, true).unwrap());
+
+        assert_eq!(s.purge_expired(now).unwrap(), 1);
+        assert_eq!(s.content(old).unwrap(), None);
+        assert!(s.content(pinned).unwrap().is_some());
+        assert!(s.content(fresh).unwrap().is_some());
+    }
+
+    #[test]
+    fn bump_resets_the_retention_clock() {
+        let mut s = store();
+        let now = at(0) + 200 * DAY;
+        s.record(&text_item("tekrar", now - 100 * DAY)).unwrap();
+        s.record(&text_item("tekrar", now - DAY)).unwrap();
+        assert_eq!(s.purge_expired(now).unwrap(), 0);
+    }
+
+    #[test]
+    fn delete_and_pin_report_missing_rows() {
+        let mut s = store();
+        let id = s.record(&text_item("x", at(1))).unwrap().id();
+        assert!(s.delete(id).unwrap());
+        assert!(!s.delete(id).unwrap());
+        assert!(!s.set_pinned(id, true).unwrap());
+    }
+
+    #[test]
+    fn file_on_disk_is_encrypted_and_needs_the_key() {
+        let dir = std::env::temp_dir().join(format!("tucklet-store-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("history.db");
+        let _ = std::fs::remove_file(&path);
+
+        {
+            let mut s = Store::open(&path, &KEY).unwrap();
+            s.record(&text_item("gizli-metin-12345", at(1))).unwrap();
+        }
+
+        let raw = std::fs::read(&path).unwrap();
+        assert!(!raw.starts_with(b"SQLite format 3"), "header must not be plaintext");
+        assert!(!raw.windows(17).any(|w| w == b"gizli-metin-12345"), "content must not be plaintext");
+
+        assert!(matches!(Store::open(&path, &[8; 32]), Err(StoreError::WrongKeyOrNotADatabase)));
+
+        let s = Store::open(&path, &KEY).unwrap();
+        assert_eq!(s.recent(1).unwrap()[0].preview, "gizli-metin-12345");
+
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn previews_are_short_and_kind_aware() {
+        assert_eq!(preview("text", Some("  hi  "), None, 0), "hi");
+        assert_eq!(preview("image", None, None, 2048), "Image (2 KB)");
+        assert_eq!(preview("files", None, Some("C:\\a\\x.txt\nC:\\b\\y.txt"), 0), "x.txt, y.txt");
+        let long = "ğ".repeat(300);
+        assert_eq!(preview("text", Some(&long), None, 0).chars().count(), PREVIEW_CHARS + 1);
+    }
+}

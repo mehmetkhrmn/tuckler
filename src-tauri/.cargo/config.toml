@@ -1,0 +1,4 @@
+# OpenSSL kaynaktan derlenirken Git'in Perl'ü yetmiyor (Locale::Maketext::Simple eksik).
+# Strawberry Perl'ün varsayılan yolu; ortamda OPENSSL_SRC_PERL varsa o kullanılır.
+[env]
+OPENSSL_SRC_PERL = { value = "C:/Strawberry/perl/bin/perl.exe", force = false }
