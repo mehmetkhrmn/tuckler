@@ -13,7 +13,7 @@
     items: number;
     active: boolean;
   };
-  type MenuInfo = { slices: SliceInfo[]; project: ProjectInfo };
+  type MenuInfo = { slices: SliceInfo[]; project: ProjectInfo; view: "ring" | "list" };
   type ClipSummary = {
     id: number;
     kind: "text" | "files" | "image";
@@ -77,6 +77,8 @@
   let error = $state<string | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  // Ayarlarda "List" seçiliyse kısayol çember yerine son kopyaları açar (OQ-78).
+  let listMode = $state(false);
 
   // Çember bir seferde en fazla 8 dilim gösterir; tekerlek sayfayı değiştirir.
   // Boş dilimler sırada en sondadır, ilk sayfaya ancak yer kalırsa girer.
@@ -129,6 +131,7 @@
       const info = await invoke<MenuInfo>("menu_slices");
       slices = info.slices;
       project = info.project;
+      listMode = info.view === "list";
     } catch (e) {
       error = String(e);
     }
@@ -208,6 +211,45 @@
     }
   }
 
+  /// Liste görünümünün başlangıcı: son kopyalar, üstte arama kutusu, kategoriler çip olarak.
+  function startList() {
+    view = "search";
+    openSlice = null;
+    query = "";
+    items = [];
+    shortcuts = [];
+    cursor = 0;
+    runSearch();
+    tick().then(() => searchInput?.focus());
+  }
+
+  /// Liste görünümünde bir kategori çipi; `null` hepsini gösterir.
+  function chooseChip(id: string | null) {
+    openSlice = id;
+    cursor = 0;
+    runSearch();
+    searchInput?.focus();
+  }
+
+  /// Ana ekran: ayara göre çember ya da liste.
+  function home() {
+    if (listMode) {
+      startList();
+    } else {
+      view = "ring";
+      selected = 0;
+    }
+  }
+
+  async function openSettings() {
+    reset();
+    try {
+      await invoke("open_settings");
+    } catch (e) {
+      console.error("open settings failed", e);
+    }
+  }
+
   function startSearch(first: string) {
     view = "search";
     query = first;
@@ -251,8 +293,8 @@
     searchTimer = setTimeout(async () => {
       try {
         // Bir dilimin içindeysek arama o dilimle sınırlıdır; kutu boşalınca dilim geri gelir.
-        if (openSlice && !query.trim()) {
-          items = await invoke<ClipSummary[]>("slice_items", { slice: openSlice });
+        if ((openSlice || listMode) && !query.trim()) {
+          items = await invoke<ClipSummary[]>("slice_items", { slice: openSlice ?? "recent" });
         } else {
           items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice });
         }
@@ -317,9 +359,8 @@
   async function chooseProject(p: ProjectInfo | undefined) {
     if (!p) return;
     if (await projectCall("set_active_project", { id: p.id })) {
-      view = "ring";
-      selected = 0;
       await loadSlices();
+      home();
     }
   }
 
@@ -327,9 +368,8 @@
     if (!newName.trim()) return;
     if (await projectCall("create_project", { name: newName })) {
       newName = "";
-      view = "ring";
-      selected = 0;
       await loadSlices();
+      home();
     }
   }
 
@@ -380,7 +420,11 @@
   }
 
   function back() {
-    if (view === "ring") {
+    if (listMode) {
+      // Liste görünümünde geri: proje ekranından listeye, listeden kapat.
+      if (view === "projects") startList();
+      else close();
+    } else if (view === "ring") {
       close();
     } else if (view === "search" && openSlice) {
       // Dilim içi aramadan dilimin listesine dön.
@@ -400,6 +444,13 @@
     if (e.key === "Escape") {
       e.preventDefault();
       stepBack();
+      return;
+    }
+
+    // Tab: ayarları açar (OQ-76). Proje ekranında Tab kutular arasında gezer.
+    if (e.key === "Tab" && view !== "projects") {
+      e.preventDefault();
+      openSettings();
       return;
     }
 
@@ -512,9 +563,10 @@
   onMount(() => {
     loadSlices();
     const unlisteners = [
-      listen("menu-opened", () => {
+      listen("menu-opened", async () => {
         reset();
-        loadSlices();
+        await loadSlices();
+        if (listMode) startList();
       }),
       // Menü dışına tıklanınca kapanır.
       win.onFocusChanged(({ payload: focused }) => {
@@ -643,6 +695,16 @@
           <h1>{title()}</h1>
         {/if}
       </header>
+      {#if listMode && view === "search"}
+        <div class="chips" role="toolbar" aria-label="Categories">
+          <button class="chip" class:current={openSlice === null} onclick={() => chooseChip(null)}>All</button>
+          {#each slices.filter((s) => s.count > 0 && s.id !== "recent") as s (s.id)}
+            <button class="chip" class:current={openSlice === s.id} onclick={() => chooseChip(s.id)}
+              >{label(s.id)}</button
+            >
+          {/each}
+        </div>
+      {/if}
       <ul>
         {#each shortcuts as sc, i (sc.name)}
           <li class="row">
@@ -822,6 +884,27 @@
   h1 {
     margin: 0;
     font-size: 15px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chip {
+    font: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 1px 8px;
+    cursor: pointer;
+  }
+  .chip.current {
+    background: var(--line);
+    font-weight: 600;
   }
   .back {
     border: 0;

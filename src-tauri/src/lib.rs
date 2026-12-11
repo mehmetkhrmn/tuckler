@@ -3,6 +3,7 @@ pub mod hotkey;
 pub mod keystore;
 pub mod paste;
 pub mod radial;
+pub mod settings;
 pub mod shortcuts;
 pub mod storage;
 pub mod watcher;
@@ -149,6 +150,8 @@ fn project_info(p: Project, active_id: i64) -> ProjectInfo {
 pub struct MenuInfo {
     pub slices: Vec<SliceInfo>,
     pub project: ProjectInfo,
+    /// Çember mi, son kopyalar listesi mi (OQ-78).
+    pub view: settings::MenuView,
 }
 
 fn lock(state: &StoreState) -> Result<std::sync::MutexGuard<'_, Store>, String> {
@@ -160,7 +163,8 @@ fn menu_slices(state: tauri::State<'_, StoreState>) -> Result<MenuInfo, String> 
     let store = lock(&state)?;
     let active = store.active_project().map_err(|e| e.to_string())?;
     let id = active.id;
-    Ok(MenuInfo { slices: slices_in_order(&store)?, project: project_info(active, id) })
+    let view = settings::load(&store).map_err(|e| e.to_string())?.menu_view;
+    Ok(MenuInfo { slices: slices_in_order(&store)?, project: project_info(active, id), view })
 }
 
 fn projects_with_active(store: &Store) -> Result<Vec<ProjectInfo>, String> {
@@ -228,32 +232,28 @@ fn search_items(
     Ok(rows.into_iter().map(ClipSummary::from).collect())
 }
 
-/// Menü listesinde gösterilen kısayol.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ShortcutInfo {
-    pub name: &'static str,
-    pub title: &'static str,
-}
-
-/// Arama yazısına uyan kısayollar; dilim içi aramada çağrılmaz.
+/// Arama yazısına uyan açık kısayollar; dilim içi aramada çağrılmaz.
 #[tauri::command]
-fn find_shortcuts(query: String) -> Vec<ShortcutInfo> {
-    shortcuts::matching(&query)
-        .into_iter()
-        .map(|s| ShortcutInfo { name: s.name, title: s.title })
-        .collect()
+fn find_shortcuts(query: String, state: tauri::State<'_, StoreState>) -> Result<Vec<shortcuts::Shortcut>, String> {
+    let all = settings::shortcuts(&*lock(&state)?).map_err(|e| e.to_string())?;
+    Ok(shortcuts::matching(&all, &query))
 }
 
 /// Kısayolu açar ve menüyü gizler. Hedefler sırayla denenir (ör. Windows
 /// Terminal yoksa cmd). Yalnızca açar; komut satırı çalıştırmaz.
 #[tauri::command]
-fn run_shortcut(name: String, window: tauri::WebviewWindow) -> Result<(), String> {
+fn run_shortcut(
+    name: String,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, StoreState>,
+) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let shortcut = shortcuts::find(&name).ok_or("unknown shortcut")?;
+    let all = settings::shortcuts(&*lock(&state)?).map_err(|e| e.to_string())?;
+    let shortcut = shortcuts::find(&all, &name).ok_or("unknown shortcut")?;
     window.hide().map_err(|e| e.to_string())?;
     let mut last = String::new();
-    for target in shortcut.targets {
-        match window.opener().open_url(*target, None::<&str>) {
+    for target in &shortcut.targets {
+        match window.opener().open_url(target, None::<&str>) {
             Ok(()) => return Ok(()),
             Err(e) => last = e.to_string(),
         }
@@ -273,6 +273,145 @@ fn toast_switch_project(
     let p = store.switch_project_for(item_id, project_id).map_err(|e| e.to_string())?;
     let id = p.id;
     Ok(project_info(p, id))
+}
+
+/// Ana pencerenin etiketi; ayarlar burada açılır (OQ-76).
+pub const MAIN_WINDOW: &str = "main";
+/// Ana pencereye "ayarları göster" olayı.
+pub const EVENT_SHOW_SETTINGS: &str = "show-settings";
+
+/// Ayarlar ekranının bütün durumu.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsInfo {
+    #[serde(flatten)]
+    pub settings: settings::Settings,
+    /// Windows açılışında başlat; kayıt defterindeki autostart girdisinden okunur.
+    pub autostart: bool,
+    pub shortcuts: Vec<shortcuts::Shortcut>,
+}
+
+fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    Ok(SettingsInfo {
+        settings: settings::load(store).map_err(|e| e.to_string())?,
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
+    })
+}
+
+#[tauri::command]
+fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<SettingsInfo, String> {
+    settings_info(&app, &*lock(&state)?)
+}
+
+/// Tek bir ayarı hemen uygular; Kaydet düğmesi yok (OQ-81).
+#[tauri::command]
+fn change_setting(
+    change: settings::Change,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreState>,
+) -> Result<SettingsInfo, String> {
+    let store = lock(&state)?;
+    settings::apply(&store, change).map_err(|e| e.to_string())?;
+    settings_info(&app, &store)
+}
+
+#[tauri::command]
+fn set_autostart(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreState>,
+) -> Result<SettingsInfo, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())?;
+    settings_info(&app, &*lock(&state)?)
+}
+
+/// Kısayol listesini denetleyip kaydeder; bir hata varsa hiçbir şey değişmez.
+#[tauri::command]
+fn save_shortcuts(
+    config: shortcuts::Config,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreState>,
+) -> Result<SettingsInfo, String> {
+    let clean = shortcuts::validate(config, |p| std::path::Path::new(p).exists()).map_err(|e| e.to_string())?;
+    let store = lock(&state)?;
+    settings::save_shortcut_config(&store, &clean).map_err(|e| e.to_string())?;
+    settings_info(&app, &store)
+}
+
+/// Ana pencereyi öne getirir ve ayarları gösterir.
+fn show_settings(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    if let Some(menu) = app.get_webview_window(MENU_WINDOW) {
+        let _ = menu.hide();
+    }
+    let main = app.get_webview_window(MAIN_WINDOW).ok_or("main window missing")?;
+    main.emit(EVENT_SHOW_SETTINGS, ()).map_err(|e| e.to_string())?;
+    main.show().map_err(|e| e.to_string())?;
+    main.unminimize().map_err(|e| e.to_string())?;
+    main.set_focus().map_err(|e| e.to_string())
+}
+
+/// Çember açıkken Tab (OQ-76).
+#[tauri::command]
+fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+    show_settings(&app)
+}
+
+/// Gizli mod: açıkken hiçbir kopya kaydedilmez.
+#[derive(Default)]
+struct IncognitoState(std::sync::atomic::AtomicBool);
+
+/// Sistem tepsisi simgesi ve menüsü: Settings, Incognito mode, Quit (OQ-76).
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use std::sync::atomic::Ordering;
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::Manager;
+
+    let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let incognito = CheckMenuItem::with_id(app, "incognito", "Incognito mode", true, false, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Tucklet", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let incognito_item = incognito.clone();
+
+    let mut tray = TrayIconBuilder::with_id("tucklet")
+        .tooltip("Tucklet")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "settings" => {
+                if let Err(e) = show_settings(app) {
+                    eprintln!("tucklet: could not open settings: {e}");
+                }
+            }
+            "incognito" => {
+                let on = incognito_item.is_checked().unwrap_or(false);
+                app.state::<IncognitoState>().0.store(on, Ordering::SeqCst);
+                let tip = if on { "Tucklet (incognito: not saving)" } else { "Tucklet" };
+                if let Some(tray) = app.tray_by_id("tucklet") {
+                    let _ = tray.set_tooltip(Some(tip));
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            // Sol tık da ayarları açar.
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
+                && let Err(e) = show_settings(tray.app_handle())
+            {
+                eprintln!("tucklet: could not open settings: {e}");
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 
 /// İmlecin yanındaki bildirimde gösterilen bilgi.
@@ -637,7 +776,15 @@ struct HotkeyState(#[allow(dead_code)] Mutex<Option<hotkey::HotkeyHandle>>);
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .manage(IncognitoState::default())
         .invoke_handler(tauri::generate_handler![
+            get_settings,
+            change_setting,
+            set_autostart,
+            save_shortcuts,
+            open_settings,
             recent_items,
             menu_slices,
             slice_items,
@@ -673,10 +820,21 @@ pub fn run() {
 
                 let handle = app.handle().clone();
                 let watcher = watcher::spawn(move |decision| {
+                    // Gizli modda hiçbir kopya kaydedilmez ve bildirim çıkmaz.
+                    if handle.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    let toasts = handle
+                        .state::<StoreState>()
+                        .0
+                        .lock()
+                        .ok()
+                        .and_then(|s| settings::load(&s).ok())
+                        .map_or((true, true), |s| (s.saved_toast, s.skipped_toast));
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
-                            if *reason == SkipReason::PasswordManager {
+                            if *reason == SkipReason::PasswordManager && toasts.1 {
                                 let info = ToastInfo {
                                     kind: "skipped",
                                     id: None,
@@ -697,6 +855,7 @@ pub fn run() {
                         Decision::Record(_) => {
                             let state = handle.state::<StoreState>();
                             match record_decision(&state.0, decision) {
+                                Ok(Some(summary)) if !toasts.0 => handle.emit(EVENT_RECORDED, summary),
                                 Ok(Some(summary)) => {
                                     let (color, project) = state
                                         .0
@@ -734,6 +893,18 @@ pub fn run() {
                     }
                 })?;
                 app.manage(WatcherState(Mutex::new(Some(watcher))));
+
+                build_tray(app)?;
+                if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                    // Kapatma düğmesi pencereyi gizler; uygulama tepside çalışmaya devam eder.
+                    let w = main.clone();
+                    main.on_window_event(move |event| {
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            let _ = w.hide();
+                        }
+                    });
+                }
 
                 app.manage(MenuState::default());
                 app.manage(ToastState::default());

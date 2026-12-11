@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
+mod settings;
 pub use projects::{Project, DEFAULT_PROJECT_ID};
 
 use crate::category::{self, Category};

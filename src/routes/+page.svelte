@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { onDestroy, onMount } from "svelte";
 
   type ClipSummary = {
@@ -13,12 +14,123 @@
     pinned: boolean;
   };
 
+  type Shortcut = {
+    name: string;
+    title: string;
+    builtin: string | null;
+    enabled: boolean;
+    target: string | null;
+  };
+
+  type SettingsInfo = {
+    savedToast: boolean;
+    skippedToast: boolean;
+    menuView: "ring" | "list";
+    autostart: boolean;
+    shortcuts: Shortcut[];
+  };
+
   const MAX_ITEMS = 200;
+
+  let tab = $state<"settings" | "history">("settings");
+  let info = $state<SettingsInfo | null>(null);
+  let settingsError = $state<string | null>(null);
+  let shortcutError = $state<string | null>(null);
+  // Ad kutuları: yazarken burada durur, kutudan çıkınca (ya da Enter) kaydedilir.
+  let names = $state<string[]>([]);
+  let newName = $state("");
+  let newTarget = $state("");
 
   let items = $state<ClipSummary[]>([]);
   let skipped = $state(0);
   let error = $state<string | null>(null);
   let unlisten: UnlistenFn[] = [];
+
+  function take(next: SettingsInfo) {
+    info = next;
+    names = next.shortcuts.map((s) => s.name);
+  }
+
+  async function loadSettings() {
+    try {
+      take(await invoke<SettingsInfo>("get_settings"));
+      settingsError = null;
+    } catch (e) {
+      settingsError = String(e);
+    }
+  }
+
+  // Değişiklik hemen uygulanır; Kaydet düğmesi yok (OQ-81).
+  async function change(key: string, value: unknown) {
+    try {
+      take(await invoke<SettingsInfo>("change_setting", { change: { key, value } }));
+      settingsError = null;
+    } catch (e) {
+      settingsError = String(e);
+    }
+  }
+
+  async function setAutostart(enabled: boolean) {
+    try {
+      take(await invoke<SettingsInfo>("set_autostart", { enabled }));
+      settingsError = null;
+    } catch (e) {
+      settingsError = String(e);
+      await loadSettings();
+    }
+  }
+
+  /// Kısayol listesini bütün olarak kaydeder; hata olursa hiçbir şey değişmez.
+  async function saveShortcuts(list: { name: string; enabled: boolean; builtin: string | null; target: string | null }[]) {
+    try {
+      const config = {
+        builtins: list.filter((s) => s.builtin).map((s) => ({ id: s.builtin, name: s.name, enabled: s.enabled })),
+        custom: list.filter((s) => !s.builtin).map((s) => ({ name: s.name, target: s.target })),
+      };
+      take(await invoke<SettingsInfo>("save_shortcuts", { config }));
+      shortcutError = null;
+      return true;
+    } catch (e) {
+      shortcutError = String(e);
+      // Kutulardaki geçersiz adlar kayıtlı adlara döner.
+      if (info) names = info.shortcuts.map((s) => s.name);
+      return false;
+    }
+  }
+
+  function current() {
+    return info?.shortcuts.map((s, i) => ({ ...s, name: names[i] ?? s.name })) ?? [];
+  }
+
+  function rename(i: number) {
+    if (!info || names[i] === info.shortcuts[i].name) return;
+    saveShortcuts(current());
+  }
+
+  function toggleShortcut(i: number) {
+    saveShortcuts(current().map((s, j) => (j === i ? { ...s, enabled: !s.enabled } : s)));
+  }
+
+  function removeShortcut(i: number) {
+    saveShortcuts(current().filter((_, j) => j !== i));
+  }
+
+  async function addShortcut() {
+    if (!newName.trim() || !newTarget.trim()) return;
+    const ok = await saveShortcuts([
+      ...current(),
+      { name: newName, target: newTarget, builtin: null, enabled: true },
+    ]);
+    if (ok) {
+      newName = "";
+      newTarget = "";
+    }
+  }
+
+  async function browse(directory: boolean) {
+    const picked = await open({ directory, multiple: false, title: directory ? "Choose a folder" : "Choose a program or file" });
+    if (typeof picked === "string") newTarget = picked;
+  }
 
   onMount(async () => {
     unlisten.push(
@@ -29,7 +141,12 @@
       await listen<string>("clip-skipped", () => {
         skipped += 1;
       }),
+      await listen("show-settings", () => {
+        tab = "settings";
+        loadSettings();
+      }),
     );
+    loadSettings();
     try {
       const stored = await invoke<ClipSummary[]>("recent_items");
       // Keep anything that arrived live while the history was loading.
@@ -51,28 +168,181 @@
       ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       : d.toLocaleDateString([], { day: "numeric", month: "short" });
   }
+
+  // Henüz olmayan özelliklerin ayarları gri ve "Coming soon" yazılı görünür (OQ-77).
+  type Soon = { label: string; value: string };
+  const SOON: Record<string, Soon[]> = {
+    General: [{ label: "Interface language", value: "English" }],
+    Shortcuts: [
+      { label: "Menu shortcut", value: "Ctrl+Alt (left keys, on their own)" },
+      { label: "Incognito mode shortcut", value: "Ctrl+Alt+Z" },
+    ],
+    Menu: [
+      { label: "Position", value: "Next to the cursor" },
+      { label: "Paste automatically on choice", value: "On" },
+      { label: "Default paste format", value: "Formatted" },
+    ],
+    Privacy: [
+      { label: "Secret detector sensitivity", value: "Normal" },
+      { label: "Count credit card / Turkish ID numbers as secret", value: "On" },
+      { label: "Excluded apps", value: "None" },
+      { label: "Lifetime of sensitive items", value: "2 days" },
+    ],
+    "Password vault": [
+      { label: "Enable the vault", value: "Off" },
+      { label: "Storage form", value: "Encrypted" },
+    ],
+    Storage: [{ label: "Total disk quota", value: "Unlimited" }],
+    Categories: [{ label: "User categories", value: "None" }],
+  };
 </script>
+
+{#snippet soon(group: string)}
+  {#each SOON[group] ?? [] as s (s.label)}
+    <div class="setting disabled" title="Coming soon">
+      <span class="label">{s.label}</span>
+      <span class="value">{s.value}</span>
+      <span class="badge">Coming soon</span>
+    </div>
+  {/each}
+{/snippet}
+
+{#snippet toggle(checked: boolean, onchange: (v: boolean) => void, label: string)}
+  <label class="switch">
+    <input type="checkbox" {checked} onchange={(e) => onchange(e.currentTarget.checked)} aria-label={label} />
+    <span class="track"></span>
+  </label>
+{/snippet}
 
 <main>
   <header>
     <h1>Tucklet</h1>
-    <span class="meta">{items.length} items{skipped ? ` · ${skipped} skipped` : ""}</span>
+    <nav>
+      <button class:current={tab === "settings"} onclick={() => (tab = "settings")}>Settings</button>
+      <button class:current={tab === "history"} onclick={() => (tab = "history")}>History</button>
+    </nav>
   </header>
 
-  {#if error}
-    <p class="empty">Could not open history: {error}</p>
-  {:else if items.length === 0}
-    <p class="empty">Copy something and it will show up here.</p>
-  {:else}
-    <ul>
-      {#each items as item (item.id)}
-        <li>
-          <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
-          <span class="preview">{item.preview}</span>
-          <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
-        </li>
+  {#if tab === "settings"}
+    {#if settingsError}<p class="error">{settingsError}</p>{/if}
+    {#if info}
+      <section>
+        <h2>General</h2>
+        {@render soon("General")}
+        <div class="setting">
+          <span class="label">Start with Windows</span>
+          {@render toggle(info.autostart, setAutostart, "Start with Windows")}
+        </div>
+      </section>
+
+      <section>
+        <h2>Shortcuts</h2>
+        {@render soon("Shortcuts")}
+        <p class="note">Incognito mode can be turned on from the Tucklet icon in the system tray.</p>
+      </section>
+
+      <section>
+        <h2>Menu</h2>
+        <div class="setting">
+          <span class="label">View</span>
+          <div class="segmented" role="radiogroup" aria-label="Menu view">
+            <button
+              role="radio"
+              aria-checked={info.menuView === "ring"}
+              class:current={info.menuView === "ring"}
+              onclick={() => change("menuView", "ring")}>Ring</button
+            >
+            <button
+              role="radio"
+              aria-checked={info.menuView === "list"}
+              class:current={info.menuView === "list"}
+              onclick={() => change("menuView", "list")}>List</button
+            >
+          </div>
+        </div>
+        {@render soon("Menu")}
+      </section>
+
+      <section>
+        <h2>Notifications</h2>
+        <div class="setting">
+          <span class="label">"Saved" toast next to the cursor</span>
+          {@render toggle(info.savedToast, (v) => change("savedToast", v), "Saved toast")}
+        </div>
+        <div class="setting">
+          <span class="label">"Password not saved" warning</span>
+          {@render toggle(info.skippedToast, (v) => change("skippedToast", v), "Password not saved warning")}
+        </div>
+      </section>
+
+      <section>
+        <h2>App shortcuts</h2>
+        <p class="note">Type a name in the menu search and press Enter to open it. Start with ">" to list them all.</p>
+        <ul class="shortcuts">
+          {#each info.shortcuts as s, i (s.builtin ?? `custom:${s.name}`)}
+            <li class:off={!s.enabled}>
+              <input
+                class="name"
+                bind:value={names[i]}
+                maxlength="20"
+                spellcheck="false"
+                aria-label="Name for {s.title}"
+                onblur={() => rename(i)}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+              />
+              <span class="what" title={s.target ?? s.title}>{s.title}</span>
+              {#if s.builtin}
+                {@render toggle(s.enabled, () => toggleShortcut(i), `Turn ${s.title} on or off`)}
+              {:else}
+                <button class="icon" onclick={() => removeShortcut(i)} aria-label="Remove {s.name}">×</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <div class="add">
+          <input bind:value={newName} maxlength="20" placeholder="Name" spellcheck="false" aria-label="New shortcut name" />
+          <input
+            bind:value={newTarget}
+            placeholder="Program, folder, file or https:// address"
+            spellcheck="false"
+            aria-label="New shortcut target"
+            onkeydown={(e) => {
+              if (e.key === "Enter") addShortcut();
+            }}
+          />
+          <button onclick={() => browse(false)}>File…</button>
+          <button onclick={() => browse(true)}>Folder…</button>
+          <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>Add</button>
+        </div>
+        {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
+      </section>
+
+      {#each ["Privacy", "Password vault", "Storage", "Categories"] as group (group)}
+        <section>
+          <h2>{group}</h2>
+          {@render soon(group)}
+        </section>
       {/each}
-    </ul>
+    {/if}
+  {:else}
+    <p class="meta">{items.length} items{skipped ? ` · ${skipped} skipped` : ""}</p>
+    {#if error}
+      <p class="empty">Could not open history: {error}</p>
+    {:else if items.length === 0}
+      <p class="empty">Copy something and it will show up here.</p>
+    {:else}
+      <ul class="history">
+        {#each items as item (item.id)}
+          <li>
+            <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
+            <span class="preview">{item.preview}</span>
+            <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </main>
 
@@ -82,17 +352,23 @@
     font-size: 14px;
     color: #1b1b1b;
     background: #f7f7f7;
+    --card: #fff;
+    --line: #e5e5e5;
+    --muted: #6b6b6b;
+    --accent: #0a64d8;
   }
 
   main {
-    padding: 16px 20px;
+    padding: 16px 20px 32px;
+    max-width: 680px;
+    margin: 0 auto;
   }
 
   header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: 16px;
   }
 
   h1 {
@@ -101,23 +377,211 @@
     font-weight: 600;
   }
 
+  nav {
+    display: flex;
+    gap: 4px;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button.current,
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 4px 14px 8px;
+    margin-bottom: 12px;
+  }
+
+  h2 {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 10px 0 4px;
+  }
+
+  .setting {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    border-top: 1px solid var(--line);
+  }
+  h2 + .setting {
+    border-top: none;
+  }
+  .setting .label {
+    flex: 1;
+  }
+  .setting.disabled {
+    color: var(--muted);
+  }
+  .value {
+    font-size: 13px;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--line);
+  }
+
+  .note {
+    margin: 4px 0 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .segmented {
+    display: flex;
+  }
+  .segmented button {
+    border-radius: 0;
+  }
+  .segmented button:first-child {
+    border-radius: 6px 0 0 6px;
+  }
+  .segmented button:last-child {
+    border-radius: 0 6px 6px 0;
+    border-left: none;
+  }
+
+  .switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    flex: none;
+  }
+  .switch input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .track {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: #b9b9b9;
+    pointer-events: none;
+    transition: background 120ms;
+  }
+  .track::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 120ms;
+  }
+  .switch input:checked + .track {
+    background: var(--accent);
+  }
+  .switch input:checked + .track::after {
+    transform: translateX(16px);
+  }
+  .switch input:focus-visible + .track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  input:not([type]) {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 8px;
+    min-width: 0;
+  }
+
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+
+  .shortcuts li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+    border-top: 1px solid var(--line);
+  }
+  .shortcuts li.off .name,
+  .shortcuts li.off .what {
+    opacity: 0.5;
+  }
+  .shortcuts .name {
+    width: 110px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  .shortcuts .what {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .icon {
+    border: none;
+    background: transparent;
+    font-size: 16px;
+    padding: 0 6px;
+  }
+
+  .add {
+    display: flex;
+    gap: 6px;
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--line);
+  }
+  .add input:first-child {
+    width: 90px;
+  }
+  .add input:nth-child(2) {
+    flex: 1;
+  }
+
+  .error {
+    color: #c42b1c;
+    font-size: 13px;
+    margin: 6px 0;
+  }
+
+  .history {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
 
-  li {
+  .history li {
     display: grid;
     grid-template-columns: auto 1fr;
     gap: 2px 10px;
     padding: 8px 12px;
     border-radius: 8px;
-    background: #fff;
-    border: 1px solid #e5e5e5;
+    background: var(--card);
+    border: 1px solid var(--line);
   }
 
   .kind {
@@ -141,19 +605,26 @@
 
   .meta {
     font-size: 12px;
-    color: #6b6b6b;
+    color: var(--muted);
   }
 
   .empty {
-    color: #6b6b6b;
+    color: var(--muted);
     margin-top: 40px;
     text-align: center;
   }
 
   @media (prefers-color-scheme: dark) {
-    :root { color: #f0f0f0; background: #202020; }
-    li { background: #2b2b2b; border-color: #3a3a3a; }
-    .meta, .empty { color: #a0a0a0; }
+    :root {
+      color: #f0f0f0;
+      background: #202020;
+      --card: #2b2b2b;
+      --line: #3a3a3a;
+      --muted: #a0a0a0;
+      --accent: #4c9aff;
+    }
+    .track { background: #5a5a5a; }
+    .error { color: #ff99a4; }
     .kind { background: #24324f; color: #a9c1ff; }
     .kind.files { background: #233b2b; color: #9fdcb1; }
     .kind.image { background: #3b2741; color: #e3b5ee; }
