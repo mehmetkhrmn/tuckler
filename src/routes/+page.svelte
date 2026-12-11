@@ -38,6 +38,9 @@
     target: string | null;
   };
 
+  type HotkeyInfo = { code: string; label: string };
+  type HotkeyKey = "menuHotkey" | "incognitoHotkey";
+
   type SettingsInfo = {
     savedToast: boolean;
     skippedToast: boolean;
@@ -55,6 +58,8 @@
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     hideFromCapture: boolean;
     language: string;
+    menuHotkey: HotkeyInfo;
+    incognitoHotkey: HotkeyInfo;
     usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
@@ -116,6 +121,73 @@
     } catch (e) {
       settingsError = String(e);
     }
+  }
+
+  // Kısayollar (OQ-98): menü için hazır seçenekler + "Özel…" kaydı; gizli mod için kayıt.
+  // Kodlar hotkey.rs Binding::encode ile aynı (Ctrl=1, Alt=2, Shift=4).
+  const MENU_HOTKEYS = [
+    ["mods:3", "Ctrl+Alt"],
+    ["mods:5", "Ctrl+Shift"],
+    ["mods:6", "Alt+Shift"],
+    ["double:1", "Ctrl ×2"],
+  ] as const;
+  // Windows bunları klavye düzenini değiştirmek için de kullanabilir.
+  const LAYOUT_SWITCH = ["mods:5", "mods:6"];
+  // Kopyalar sekmesinde açılmış satırların tam metni (önizleme 200 karakterde kesilir).
+  let fullText = $state<Record<number, string>>({});
+
+  async function toggleFull(item: ClipSummary) {
+    if (item.kind === "image" || item.vault) return;
+    if (item.id in fullText) {
+      delete fullText[item.id];
+      return;
+    }
+    try {
+      const text = await invoke<string | null>("item_text", { id: item.id });
+      if (text !== null) fullText[item.id] = text;
+    } catch {
+      // Silinmiş olabilir; liste yenilenince düzelir.
+    }
+  }
+
+  let recordingFor = $state<HotkeyKey | null>(null);
+  let hotkeyError = $state<{ key: HotkeyKey; text: string } | null>(null);
+  const menuHotkeyCustom = $derived(info !== null && !MENU_HOTKEYS.some(([c]) => c === info!.menuHotkey.code));
+
+  async function setHotkey(key: HotkeyKey, code: string) {
+    hotkeyError = null;
+    try {
+      take(await invoke<SettingsInfo>("change_setting", { change: { key, value: code } }));
+    } catch (e) {
+      hotkeyError = { key, text: String(e) };
+    }
+  }
+
+  async function startRecording(key: HotkeyKey) {
+    hotkeyError = null;
+    recordingFor = key;
+    try {
+      await invoke("record_hotkey", { on: true });
+    } catch (e) {
+      recordingFor = null;
+      hotkeyError = { key, text: String(e) };
+    }
+  }
+
+  function stopRecording() {
+    if (recordingFor === null) return;
+    recordingFor = null;
+    invoke("record_hotkey", { on: false }).catch(() => {});
+  }
+
+  type RecordedHotkey = { cancelled: boolean; hotkey: HotkeyInfo | null; error: string | null };
+
+  function onRecorded(r: RecordedHotkey) {
+    const key = recordingFor;
+    recordingFor = null;
+    if (key === null || r.cancelled || !r.hotkey) return;
+    if (r.error) hotkeyError = { key, text: r.error };
+    else setHotkey(key, r.hotkey.code);
   }
 
   // Değişiklik hemen uygulanır; Kaydet düğmesi yok (OQ-81).
@@ -569,17 +641,24 @@
       await listen<string>("clip-skipped", () => {
         skipped += 1;
       }),
+      await listen<RecordedHotkey>("hotkey-recorded", ({ payload }) => onRecorded(payload)),
       await listen<"history" | "settings">("show-tab", ({ payload }) => {
         tab = payload;
         if (payload === "settings") loadSettings();
         else loadHistory();
       }),
     );
+    // Pencere odağı kaybedince kayıt bırakılır; yoksa kısayollar kapalı kalırdı.
+    window.addEventListener("blur", stopRecording);
     loadSettings();
     loadHistory();
   });
 
-  onDestroy(() => unlisten.forEach((u) => u()));
+  onDestroy(() => {
+    unlisten.forEach((u) => u());
+    window.removeEventListener("blur", stopRecording);
+    stopRecording();
+  });
 
   const kindLabel = { text: "Text", files: "Files", image: "Image" } as const;
 
@@ -614,9 +693,7 @@
   type Soon = { label: string; value: string };
   const SOON: Record<string, Soon[]> = {
     General: [],
-    Shortcuts: [
-      { label: "Menu shortcut", value: "Ctrl+Alt (left keys, on their own)" },
-    ],
+    Shortcuts: [],
     Menu: [
     ],
     Privacy: [
@@ -696,11 +773,52 @@
 
       <section>
         <h2>{t("Shortcuts")}</h2>
-        {@render soon("Shortcuts")}
+        <div class="setting">
+          <span class="label">{t("Menu shortcut")}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Menu shortcut")}>
+            {#each MENU_HOTKEYS as [code, label] (code)}
+              <button
+                role="radio"
+                aria-checked={info.menuHotkey.code === code}
+                class:current={recordingFor !== "menuHotkey" && info.menuHotkey.code === code}
+                onclick={() => {
+                  stopRecording();
+                  setHotkey("menuHotkey", code);
+                }}>{label}</button
+              >
+            {/each}
+            <button
+              role="radio"
+              aria-checked={menuHotkeyCustom}
+              class:current={recordingFor === "menuHotkey" || (recordingFor === null && menuHotkeyCustom)}
+              onclick={() => startRecording("menuHotkey")}
+              >{recordingFor === "menuHotkey" ? t("Press the keys…") : menuHotkeyCustom ? info.menuHotkey.label : t("Custom…")}</button
+            >
+          </div>
+        </div>
+        {#if recordingFor === "menuHotkey"}
+          <p class="note">{t("Press the new shortcut. Esc cancels.")}</p>
+        {:else if hotkeyError?.key === "menuHotkey"}
+          <p class="error">{t(hotkeyError.text)}</p>
+        {:else if LAYOUT_SWITCH.includes(info.menuHotkey.code)}
+          <p class="note">{t("Windows may also use this to switch the keyboard layout.")}</p>
+        {/if}
         <div class="setting">
           <span class="label">{t(`Incognito mode on / off`)}</span>
-          <span class="value">Ctrl+Alt+Z</span>
+          <div class="hotkey-pick">
+            <span class="value">{info.incognitoHotkey.label}</span>
+            <button
+              class:current={recordingFor === "incognitoHotkey"}
+              onclick={() => (recordingFor === "incognitoHotkey" ? stopRecording() : startRecording("incognitoHotkey"))}
+              >{recordingFor === "incognitoHotkey" ? t("Press the keys…") : t("Change…")}</button
+            >
+          </div>
         </div>
+        {#if recordingFor === "incognitoHotkey"}
+          <p class="note">{t("Press the new shortcut. Esc cancels.")}</p>
+        {:else if hotkeyError?.key === "incognitoHotkey"}
+          <p class="error">{t(hotkeyError.text)}</p>
+        {/if}
         <p class="note">{t("While incognito mode is on nothing is saved. It can also be turned on from the Tucklet icon in the system tray.")}</p>
       </section>
 
@@ -1211,9 +1329,18 @@
                       title={t("Saved with Save anyway; deleted after the time set in Privacy")}>🔒</span
                     >{/if}</span
                 >
-                <span class="preview" title={item.preview}>
-                  {#if item.kind === "image"}<Thumb id={item.id} height={48} />{:else}{item.preview}{/if}
-                </span>
+                {#if item.kind === "image"}
+                  <span class="preview"><Thumb id={item.id} height={48} /></span>
+                {:else if item.id in fullText}
+                  <pre class="preview full">{fullText[item.id]}</pre>
+                {:else}
+                  <button
+                    class="preview expand"
+                    disabled={item.vault}
+                    title={item.vault ? undefined : t("Click to show all")}
+                    onclick={() => toggleFull(item)}>{item.preview}</button
+                  >
+                {/if}
                 <span class="actions">
                   <button onclick={() => copy(item.id)}>{copiedId === item.id ? t("Copied") : t("Copy")}</button>
                   <button
@@ -1226,7 +1353,10 @@
                     >×</button
                   >
                 </span>
-                <span class="meta">{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}</span>
+                <span class="meta"
+                  >{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}{#if item.id in fullText}
+                    · <button class="link" onclick={() => toggleFull(item)}>{t("Show less")}</button>{/if}</span
+                >
                 {#if related[item.id]?.length}
                   <div class="related">
                     <span class="group">{t("Related")}</span>
@@ -1647,6 +1777,12 @@
     border-left: none;
   }
 
+  .hotkey-pick {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
   .custom-quota-fields {
     display: flex;
     gap: 6px;
@@ -1847,6 +1983,40 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
+  }
+  button.preview.expand {
+    all: unset;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    cursor: pointer;
+  }
+  button.preview.expand:disabled {
+    cursor: default;
+  }
+  button.preview.expand:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  pre.preview.full {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 360px;
+    overflow: auto;
+    user-select: text;
+    cursor: text;
+  }
+  button.link {
+    all: unset;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  button.link:hover {
+    text-decoration: underline;
   }
 
   .meta {

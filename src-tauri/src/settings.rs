@@ -19,6 +19,8 @@ const SECRET_SENSITIVITY: &str = "secret_sensitivity";
 const PERSONAL_SECRETS: &str = "personal_secrets";
 const HIDE_FROM_CAPTURE: &str = "hide_from_capture";
 const LANGUAGE: &str = "language";
+const MENU_HOTKEY: &str = "menu_hotkey";
+const INCOGNITO_HOTKEY: &str = "incognito_hotkey";
 const EXCLUDED_APPS: &str = "excluded_apps";
 const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
@@ -182,6 +184,9 @@ pub struct Settings {
     pub hide_from_capture: bool,
     /// Interface language: "auto" (Windows display language) or a code from `i18n::LANGUAGES`.
     pub language: String,
+    /// Menu and incognito shortcuts (OQ-98); sent to the UI as labels by lib.rs.
+    #[serde(skip)]
+    pub hotkeys: crate::hotkey::Bindings,
 }
 
 impl Default for Settings {
@@ -203,6 +208,7 @@ impl Default for Settings {
             vault_unlock: crate::vault::UnlockFor::default(),
             hide_from_capture: true,
             language: crate::i18n::AUTO.into(),
+            hotkeys: crate::hotkey::Bindings::default(),
         }
     }
 }
@@ -227,6 +233,9 @@ pub enum Change {
     VaultUnlock(crate::vault::UnlockFor),
     HideFromCapture(bool),
     Language(String),
+    /// Encoded `hotkey::Binding` ("mods:3", "double:1", "combo:3:90").
+    MenuHotkey(String),
+    IncognitoHotkey(String),
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -263,7 +272,44 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         vault_unlock: store.setting(VAULT_UNLOCK)?.as_deref().and_then(crate::vault::UnlockFor::parse).unwrap_or_default(),
         hide_from_capture: flag(store, HIDE_FROM_CAPTURE, true)?,
         language: crate::i18n::normalize(store.setting(LANGUAGE)?.as_deref().unwrap_or("")).into(),
+        hotkeys: load_hotkeys(store)?,
     })
+}
+
+fn stored_binding(store: &Store, key: &str) -> StoreResult<Option<crate::hotkey::Binding>> {
+    Ok(store
+        .setting(key)?
+        .as_deref()
+        .and_then(crate::hotkey::Binding::parse)
+        .filter(|b| b.check().is_ok()))
+}
+
+fn load_hotkeys(store: &Store) -> StoreResult<crate::hotkey::Bindings> {
+    let default = crate::hotkey::Bindings::default();
+    let menu = stored_binding(store, MENU_HOTKEY)?.unwrap_or(default.menu);
+    let mut incognito = stored_binding(store, INCOGNITO_HOTKEY)?.unwrap_or(default.incognito);
+    if incognito == menu {
+        // Bozuk bir kayıt iki kısayolu aynı yaptıysa menü kazanır.
+        incognito = if menu == default.incognito { default.menu } else { default.incognito };
+    }
+    Ok(crate::hotkey::Bindings { menu, incognito })
+}
+
+/// Checks a shortcut change before it is applied. The error is English text
+/// the UI translates.
+pub fn check_change(store: &Store, change: &Change) -> Result<(), String> {
+    let current = load_hotkeys(store).map_err(|e| e.to_string())?;
+    let (code, other) = match change {
+        Change::MenuHotkey(c) => (c, current.incognito),
+        Change::IncognitoHotkey(c) => (c, current.menu),
+        _ => return Ok(()),
+    };
+    let binding = crate::hotkey::Binding::parse(code).ok_or("This key cannot be used")?;
+    binding.check()?;
+    if binding == other {
+        return Err("The menu and incognito shortcuts must be different".into());
+    }
+    Ok(())
 }
 
 /// Applies one change at once; there is no Save button (OQ-81).
@@ -289,6 +335,16 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::VaultUnlock(u) => store.set_setting(VAULT_UNLOCK, u.as_str()),
         Change::HideFromCapture(b) => store.set_setting(HIDE_FROM_CAPTURE, on(b)),
         Change::Language(l) => store.set_setting(LANGUAGE, crate::i18n::normalize(&l)),
+        Change::MenuHotkey(c) => set_hotkey(store, MENU_HOTKEY, &c),
+        Change::IncognitoHotkey(c) => set_hotkey(store, INCOGNITO_HOTKEY, &c),
+    }
+}
+
+/// Stores a shortcut; an unusable one is ignored (`check_change` reports why).
+fn set_hotkey(store: &Store, key: &str, code: &str) -> StoreResult<()> {
+    match crate::hotkey::Binding::parse(code).filter(|b| b.check().is_ok()) {
+        Some(b) => store.set_setting(key, &b.encode()),
+        None => Ok(()),
     }
 }
 
@@ -313,6 +369,28 @@ pub fn shortcuts(store: &Store) -> StoreResult<Vec<shortcuts::Shortcut>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_are_checked_and_must_differ() {
+        use crate::hotkey::{Binding, Bindings, CTRL, SHIFT};
+        let s = store();
+        assert_eq!(load(&s).unwrap().hotkeys, Bindings::default());
+        let combo = Binding::Combo { mods: CTRL | SHIFT, vk: 0x56 }.encode();
+        let change = Change::MenuHotkey(combo.clone());
+        assert_eq!(check_change(&s, &change), Ok(()));
+        apply(&s, change).unwrap();
+        assert_eq!(load(&s).unwrap().hotkeys.menu, Binding::Combo { mods: CTRL | SHIFT, vk: 0x56 });
+        // Gizli mod menüyle aynı olamaz.
+        assert!(check_change(&s, &Change::IncognitoHotkey(combo)).is_err());
+        // Ctrl+V gibi ayrılmış ya da bozuk kısayollar reddedilir ve kaydedilmez.
+        let ctrl_v = Binding::Combo { mods: CTRL, vk: 0x56 }.encode();
+        assert!(check_change(&s, &Change::IncognitoHotkey(ctrl_v.clone())).is_err());
+        apply(&s, Change::IncognitoHotkey(ctrl_v)).unwrap();
+        apply(&s, Change::IncognitoHotkey("garbage".into())).unwrap();
+        assert_eq!(load(&s).unwrap().hotkeys.incognito, Binding::INCOGNITO_DEFAULT);
+        apply(&s, Change::IncognitoHotkey(Binding::DoubleTap(CTRL).encode())).unwrap();
+        assert_eq!(load(&s).unwrap().hotkeys.incognito, Binding::DoubleTap(CTRL));
+    }
 
     #[test]
     fn custom_quotas_stay_within_bounds() {
@@ -352,6 +430,7 @@ mod tests {
                 vault_unlock: crate::vault::UnlockFor::EveryTime,
                 hide_from_capture: true,
                 language: "auto".into(),
+                hotkeys: crate::hotkey::Bindings::default(),
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();

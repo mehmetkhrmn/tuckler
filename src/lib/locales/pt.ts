@@ -237,6 +237,19 @@ const dict: Record<string, string> = {
   "Custom quota": "Cota personalizada",
   "Unit": "Unidade",
   "Between 10 MB and 1024 GB.": "Entre 10 MB e 1024 GB.",
+  "Custom…": "Personalizado…",
+  "Change…": "Alterar…",
+  "Press the keys…": "Pressione as teclas…",
+  "Press the new shortcut. Esc cancels.": "Pressione o novo atalho. Esc cancela.",
+  "Windows may also use this to switch the keyboard layout.": "O Windows também pode usar isto para trocar o layout do teclado.",
+  "Use at least two of Ctrl, Alt and Shift": "Use pelo menos dois entre Ctrl, Alt e Shift",
+  "Choose one key to press twice": "Escolha uma tecla para pressionar duas vezes",
+  "This key cannot be used": "Esta tecla não pode ser usada",
+  "Add Ctrl or Alt to the key": "Adicione Ctrl ou Alt à tecla",
+  "Windows or other apps already use this shortcut": "O Windows ou outros aplicativos já usam este atalho",
+  "The menu and incognito shortcuts must be different": "Os atalhos do menu e do modo anônimo devem ser diferentes",
+  "Click to show all": "Clique para ver tudo",
+  "Show less": "Mostrar menos",
 };
 
 export default dict;

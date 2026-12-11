@@ -237,6 +237,19 @@ const dict: Record<string, string> = {
   "Custom quota": "حصة مخصصة",
   "Unit": "الوحدة",
   "Between 10 MB and 1024 GB.": "بين 10 ميغابايت و1024 غيغابايت.",
+  "Custom…": "مخصص…",
+  "Change…": "تغيير…",
+  "Press the keys…": "اضغط المفاتيح…",
+  "Press the new shortcut. Esc cancels.": "اضغط الاختصار الجديد. Esc للإلغاء.",
+  "Windows may also use this to switch the keyboard layout.": "قد يستخدم Windows هذا أيضًا لتبديل تخطيط لوحة المفاتيح.",
+  "Use at least two of Ctrl, Alt and Shift": "استخدم اثنين على الأقل من Ctrl وAlt وShift",
+  "Choose one key to press twice": "اختر مفتاحًا واحدًا للضغط عليه مرتين",
+  "This key cannot be used": "لا يمكن استخدام هذا المفتاح",
+  "Add Ctrl or Alt to the key": "أضف Ctrl أو Alt إلى المفتاح",
+  "Windows or other apps already use this shortcut": "يستخدم Windows أو تطبيقات أخرى هذا الاختصار بالفعل",
+  "The menu and incognito shortcuts must be different": "يجب أن يختلف اختصارا القائمة والوضع الخفي",
+  "Click to show all": "انقر لعرض الكل",
+  "Show less": "عرض أقل",
 };
 
 export default dict;

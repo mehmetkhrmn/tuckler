@@ -237,6 +237,19 @@ const dict: Record<string, string> = {
   "Custom quota": "カスタムの上限",
   "Unit": "単位",
   "Between 10 MB and 1024 GB.": "10 MB～1024 GB の範囲。",
+  "Custom…": "カスタム…",
+  "Change…": "変更…",
+  "Press the keys…": "キーを押してください…",
+  "Press the new shortcut. Esc cancels.": "新しいショートカットを押してください。Esc でキャンセルします。",
+  "Windows may also use this to switch the keyboard layout.": "Windows はこれをキーボード レイアウトの切り替えにも使うことがあります。",
+  "Use at least two of Ctrl, Alt and Shift": "Ctrl、Alt、Shift のうち 2 つ以上を使ってください",
+  "Choose one key to press twice": "2 回押すキーを 1 つ選んでください",
+  "This key cannot be used": "このキーは使えません",
+  "Add Ctrl or Alt to the key": "キーに Ctrl または Alt を加えてください",
+  "Windows or other apps already use this shortcut": "このショートカットは Windows またはほかのアプリが使っています",
+  "The menu and incognito shortcuts must be different": "メニューとシークレット モードのショートカットは別にしてください",
+  "Click to show all": "クリックしてすべて表示",
+  "Show less": "表示を減らす",
 };
 
 export default dict;

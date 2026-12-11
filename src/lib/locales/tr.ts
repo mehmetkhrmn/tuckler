@@ -237,6 +237,19 @@ const dict: Record<string, string> = {
   "Custom quota": "Özel kota",
   "Unit": "Birim",
   "Between 10 MB and 1024 GB.": "10 MB ile 1024 GB arası.",
+  "Custom…": "Özel…",
+  "Change…": "Değiştir…",
+  "Press the keys…": "Tuşlara bas…",
+  "Press the new shortcut. Esc cancels.": "Yeni kısayola bas. Esc iptal eder.",
+  "Windows may also use this to switch the keyboard layout.": "Windows bunu klavye düzenini değiştirmek için de kullanabilir.",
+  "Use at least two of Ctrl, Alt and Shift": "Ctrl, Alt ve Shift'ten en az ikisini kullan",
+  "Choose one key to press twice": "İki kez basılacak tek bir tuş seç",
+  "This key cannot be used": "Bu tuş kullanılamaz",
+  "Add Ctrl or Alt to the key": "Tuşa Ctrl ya da Alt ekle",
+  "Windows or other apps already use this shortcut": "Bu kısayolu Windows ya da başka uygulamalar kullanıyor",
+  "The menu and incognito shortcuts must be different": "Menü ve gizli mod kısayolları farklı olmalı",
+  "Click to show all": "Tamamını görmek için tıkla",
+  "Show less": "Daha az göster",
 };
 
 export default dict;

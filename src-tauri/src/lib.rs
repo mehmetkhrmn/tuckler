@@ -492,13 +492,45 @@ pub struct SettingsInfo {
     pub used_bytes: u64,
     /// Gösterilen arayüz dili ("auto" ise Windows dilinden çözülmüş hali).
     pub ui_language: &'static str,
+    pub menu_hotkey: HotkeyInfo,
+    pub incognito_hotkey: HotkeyInfo,
 }
+
+/// Bir kısayolun saklanan kodu ve gösterilen adı.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HotkeyInfo {
+    pub code: String,
+    pub label: String,
+}
+
+fn hotkey_info(b: hotkey::Binding) -> HotkeyInfo {
+    #[cfg(windows)]
+    let label = b.label(hotkey::key_name);
+    #[cfg(not(windows))]
+    let label = b.label(|_| None);
+    HotkeyInfo { code: b.encode(), label }
+}
+
+/// "Özel…" kaydının sonucu; ayarlar penceresine `shortcut-recorded` olayıyla gider.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordedHotkey {
+    /// Esc ile iptal edildi.
+    cancelled: bool,
+    hotkey: Option<HotkeyInfo>,
+    /// Kullanılamazsa nedeni (arayüzde çevrilen İngilizce metin).
+    error: Option<String>,
+}
+
+const EVENT_HOTKEY_RECORDED: &str = "hotkey-recorded";
 
 fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, String> {
     use tauri_plugin_autostart::ManagerExt;
     let settings = settings::load(store).map_err(|e| e.to_string())?;
     Ok(SettingsInfo {
         ui_language: i18n::current(&settings.language),
+        menu_hotkey: hotkey_info(settings.hotkeys.menu),
+        incognito_hotkey: hotkey_info(settings.hotkeys.incognito),
         settings,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
@@ -526,7 +558,22 @@ fn change_setting(
         _ => None,
     };
     let language = matches!(change, settings::Change::Language(_));
+    let hotkeys = matches!(change, settings::Change::MenuHotkey(_) | settings::Change::IncognitoHotkey(_));
+    settings::check_change(&store, &change)?;
     settings::apply(&store, change).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if hotkeys {
+        use tauri::Manager;
+        let bindings = settings::load(&store).map_err(|e| e.to_string())?.hotkeys;
+        if let Some(handle) = app.try_state::<HotkeyState>()
+            && let Ok(h) = handle.0.lock()
+            && let Some(h) = h.as_ref()
+        {
+            h.set_bindings(bindings);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = hotkeys;
     #[cfg(windows)]
     if let Some(hide) = capture {
         apply_capture_privacy(&app, hide);
@@ -662,6 +709,23 @@ async fn copy_item(
     }
 }
 
+/// Bir kopyanın tam metni (önizleme 200 karakterde kesilir): metin ya da
+/// dosya yolları alt alta. Kasadaki değerler ve görseller için `None`.
+#[tauri::command]
+fn item_text(id: i64, state: tauri::State<'_, StoreState>) -> Result<Option<String>, String> {
+    let store = lock(&state)?;
+    if store.item_vault(id).map_err(|e| e.to_string())?.is_some() {
+        return Ok(None);
+    }
+    Ok(match store.content(id).map_err(|e| e.to_string())? {
+        Some(watcher::ClipContent::Text { plain, .. }) => Some(plain),
+        Some(watcher::ClipContent::Files(paths)) => {
+            Some(paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))
+        }
+        _ => None,
+    })
+}
+
 /// Gizli mod: açıkken hiçbir kopya kaydedilmez.
 #[derive(Default)]
 struct IncognitoState(std::sync::atomic::AtomicBool);
@@ -703,7 +767,7 @@ fn set_incognito(app: &tauri::AppHandle, on: bool) {
     }
 }
 
-/// Ctrl+Alt+Z: gizli modu değiştirir ve imlecin yanında kısa bir bildirim gösterir.
+/// Gizli mod kısayolu (varsayılan Ctrl+Alt+Z): gizli modu değiştirir ve imlecin yanında kısa bir bildirim gösterir.
 #[cfg(windows)]
 fn toggle_incognito(app: &tauri::AppHandle) {
     use tauri::Manager;
@@ -1273,7 +1337,34 @@ struct WatcherState(#[allow(dead_code)] Mutex<Option<watcher::WatcherHandle>>);
 
 /// Kısayol kancasını uygulama boyunca yaşatır.
 #[cfg(windows)]
-struct HotkeyState(#[allow(dead_code)] Mutex<Option<hotkey::HotkeyHandle>>);
+struct HotkeyState(Mutex<Option<hotkey::HotkeyHandle>>);
+
+/// "Özel…" kaydını başlatır (`true`) ya da bırakır. Kayıt sürerken kısayollar
+/// çalışmaz; sonuç `hotkey-recorded` olayıyla gelir.
+#[tauri::command]
+fn record_hotkey(on: bool, app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let state = app.try_state::<HotkeyState>().ok_or("hotkey hook is not running")?;
+        let guard = state.0.lock().map_err(|e| e.to_string())?;
+        guard.as_ref().ok_or("hotkey hook is not running")?.set_recording(on);
+    }
+    #[cfg(not(windows))]
+    let _ = (on, app);
+    Ok(())
+}
+
+/// Kayıtta basılan birleşimi denetler ve ayarlar penceresine bildirir.
+#[cfg(windows)]
+fn report_recorded(app: &tauri::AppHandle, recorded: Option<hotkey::Binding>) {
+    use tauri::Emitter;
+    let payload = match recorded {
+        None => RecordedHotkey { cancelled: true, hotkey: None, error: None },
+        Some(b) => RecordedHotkey { cancelled: false, hotkey: Some(hotkey_info(b)), error: b.check().err().map(String::from) },
+    };
+    let _ = app.emit(EVENT_HOTKEY_RECORDED, payload);
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1286,6 +1377,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             change_setting,
+            record_hotkey,
+            item_text,
             set_autostart,
             save_shortcuts,
             open_main,
@@ -1464,7 +1557,8 @@ pub fn run() {
                 }
                 let handle = app.handle().clone();
                 // Kanca iş parçacığı bekletilmemeli; pencere işi ana iş parçacığına bırakılır.
-                let hotkey = hotkey::spawn(move |trigger| {
+                let bindings = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).map(|s| s.hotkeys).unwrap_or_default();
+                let hotkey = hotkey::spawn(bindings, move |trigger| {
                     let app = handle.clone();
                     let _ = handle.run_on_main_thread(move || match trigger {
                         hotkey::Trigger::Menu => {
@@ -1473,6 +1567,8 @@ pub fn run() {
                             }
                         }
                         hotkey::Trigger::Incognito => toggle_incognito(&app),
+                        hotkey::Trigger::Recorded(b) => report_recorded(&app, Some(b)),
+                        hotkey::Trigger::RecordCancelled => report_recorded(&app, None),
                     });
                 })?;
                 app.manage(HotkeyState(Mutex::new(Some(hotkey))));

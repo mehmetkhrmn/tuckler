@@ -237,6 +237,19 @@ const dict: Record<string, string> = {
   "Custom quota": "自定义配额",
   "Unit": "单位",
   "Between 10 MB and 1024 GB.": "10 MB 到 1024 GB 之间。",
+  "Custom…": "自定义…",
+  "Change…": "更改…",
+  "Press the keys…": "请按键…",
+  "Press the new shortcut. Esc cancels.": "请按下新的快捷键。按 Esc 取消。",
+  "Windows may also use this to switch the keyboard layout.": "Windows 也可能用它来切换键盘布局。",
+  "Use at least two of Ctrl, Alt and Shift": "请至少使用 Ctrl、Alt 和 Shift 中的两个",
+  "Choose one key to press twice": "请选择一个要按两次的键",
+  "This key cannot be used": "无法使用此键",
+  "Add Ctrl or Alt to the key": "请给该键加上 Ctrl 或 Alt",
+  "Windows or other apps already use this shortcut": "Windows 或其他应用已在使用此快捷键",
+  "The menu and incognito shortcuts must be different": "菜单和无痕模式的快捷键必须不同",
+  "Click to show all": "点击显示全部",
+  "Show less": "收起",
 };
 
 export default dict;
