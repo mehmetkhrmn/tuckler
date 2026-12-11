@@ -23,6 +23,7 @@
     sourceApp: string | null;
     lastUsedAtMs: number;
     pinned: boolean;
+    sensitive: boolean;
     category: string | null;
   };
 
@@ -756,6 +757,7 @@
               {#if item.category && item.category !== openSlice}
                 <span class="tag">{CATEGORY_LABELS[item.category] ?? item.category}</span>
               {/if}
+              {#if item.sensitive}<span class="lock" title="Sensitive; deleted after a while">🔒</span>{/if}
               {#if item.pinned}<span class="pin" aria-label="Pinned">●</span>{/if}
               {#if clickOpensLinks}<span class="open" aria-label="Opens in browser">↗</span>{/if}
             </button>
@@ -1144,5 +1146,9 @@
     text-align: center;
     color: var(--muted);
     font-size: 13px;
+  }
+  .lock {
+    font-size: 11px;
+    flex: none;
   }
 </style>

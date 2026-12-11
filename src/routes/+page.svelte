@@ -13,6 +13,7 @@
     sourceApp: string | null;
     lastUsedAtMs: number;
     pinned: boolean;
+    sensitive: boolean;
     category: string | null;
   };
 
@@ -37,6 +38,8 @@
     menuView: "ring" | "list";
     secretSensitivity: "off" | "low" | "normal" | "high";
     personalSecrets: boolean;
+    excludedApps: string[];
+    sensitiveLifetime: "hour" | "day" | "twoDays" | "week" | "never";
     autostart: boolean;
     shortcuts: Shortcut[];
   };
@@ -149,6 +152,54 @@
       newName = "";
       newTarget = "";
     }
+  }
+
+  const LIFETIMES = [
+    ["hour", "1 hour"],
+    ["day", "1 day"],
+    ["twoDays", "2 days"],
+    ["week", "7 days"],
+    ["never", "Never"],
+  ] as const;
+
+  let newApp = $state("");
+  type AppEntry = { name: string; key: string; exe: string };
+  let apps = $state<AppEntry[] | null>(null);
+  let appsOpen = $state(false);
+
+  async function loadApps() {
+    if (apps) return;
+    try {
+      apps = await invoke<AppEntry[]>("app_list");
+    } catch {
+      apps = [];
+    }
+  }
+
+  // Aramaya uyan, henüz hariç tutulmamış uygulamalar.
+  const appMatches = $derived.by(() => {
+    const q = newApp.trim().toLowerCase();
+    const taken = new Set(info?.excludedApps ?? []);
+    return (apps ?? [])
+      .filter((a) => !taken.has(a.key))
+      .filter((a) => !q || a.name.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q));
+  });
+
+  const appName = (key: string) => apps?.find((a) => a.key === key)?.name;
+
+  async function addExcluded(name: string) {
+    if (!info || !name.trim()) return;
+    await change("excludedApps", [...info.excludedApps, name.trim()]);
+    newApp = "";
+  }
+
+  async function chooseExcluded() {
+    const picked = await open({
+      multiple: false,
+      title: "Choose an app",
+      filters: [{ name: "Programs", extensions: ["exe"] }],
+    });
+    if (typeof picked === "string") await addExcluded(picked);
   }
 
   async function browse(directory: boolean) {
@@ -292,6 +343,9 @@
       await listen<ClipSummary>("clip-recorded", () => {
         if (tab === "history") loadHistory();
       }),
+      await listen("items-changed", () => {
+        if (tab === "history") loadHistory();
+      }),
       await listen<string>("clip-skipped", () => {
         skipped += 1;
       }),
@@ -350,8 +404,6 @@
       { label: "Default paste format", value: "Formatted" },
     ],
     Privacy: [
-      { label: "Excluded apps", value: "None" },
-      { label: "Lifetime of sensitive items", value: "2 days" },
     ],
     "Password vault": [
       { label: "Enable the vault", value: "Off" },
@@ -526,6 +578,72 @@
           <span class="label">Count card numbers and national ID numbers (TC kimlik, SSN, UK NINO) as secret</span>
           {@render toggle(info.personalSecrets, (v) => change("personalSecrets", v), "Card and ID numbers")}
         </div>
+        <div class="setting">
+          <span class="label">Keep items saved with "Save anyway" for</span>
+          <div class="segmented" role="radiogroup" aria-label="Lifetime of sensitive items">
+            {#each LIFETIMES as [value, text] (value)}
+              <button
+                role="radio"
+                aria-checked={info.sensitiveLifetime === value}
+                class:current={info.sensitiveLifetime === value}
+                onclick={() => change("sensitiveLifetime", value)}>{text}</button
+              >
+            {/each}
+          </div>
+        </div>
+        <h3>Excluded apps</h3>
+        <p class="note">Nothing copied in these apps is saved, and no warning is shown.</p>
+        {#if info.excludedApps.length}
+          <ul class="shortcuts">
+            {#each info.excludedApps as app (app)}
+              <li>
+                <span class="what">{appName(app) ?? app}</span>
+                <button
+                  class="icon"
+                  onclick={() => change("excludedApps", info!.excludedApps.filter((a) => a !== app))}
+                  aria-label="Remove {app}">×</button
+                >
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <div class="add">
+          <input
+            bind:value={newApp}
+            placeholder="Search your apps"
+            spellcheck="false"
+            aria-label="Search apps to exclude"
+            onfocus={() => {
+              appsOpen = true;
+              loadApps();
+            }}
+            onkeydown={(e) => {
+              if (e.key === "Enter") addExcluded(appMatches[0]?.exe ?? newApp);
+              if (e.key === "Escape") appsOpen = false;
+            }}
+          />
+          <button onclick={chooseExcluded} title="Pick a program file that is not in the list">Choose file…</button>
+        </div>
+        {#if appsOpen}
+          <ul class="apps" aria-label="Apps">
+            {#if apps === null}
+              <li class="muted">Loading apps…</li>
+            {:else}
+              {#each appMatches.slice(0, 50) as a (a.key)}
+                <li>
+                  <button onclick={() => addExcluded(a.exe)}>
+                    <span>{a.name}</span>
+                    <span class="muted">{a.exe}</span>
+                  </button>
+                </li>
+              {:else}
+                <li class="muted">
+                  {#if newApp.trim()}No app found. Press Enter to add "{newApp.trim()}" by name.{:else}No apps found.{/if}
+                </li>
+              {/each}
+            {/if}
+          </ul>
+        {/if}
         {@render soon("Privacy")}
       </section>
 
@@ -636,7 +754,12 @@
           <ul class="history">
             {#each items as item (item.id)}
               <li oncontextmenu={(e) => openPicker(e, item.id)}>
-                <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
+                <span class="kind {item.kind}"
+                  >{kindLabel[item.kind]}{#if item.sensitive}<span
+                      class="lock"
+                      title="Saved with Save anyway; deleted after the time set in Privacy">🔒</span
+                    >{/if}</span
+                >
                 <span class="preview" title={item.preview}>
                   {#if item.kind === "image"}<Thumb id={item.id} height={48} />{:else}{item.preview}{/if}
                 </span>
@@ -1113,5 +1236,40 @@
     .kind { background: #24324f; color: #a9c1ff; }
     .kind.files { background: #233b2b; color: #9fdcb1; }
     .kind.image { background: #3b2741; color: #e3b5ee; }
+  }
+  h3 {
+    font-size: 13px;
+    margin: 14px 0 2px;
+  }
+  .lock {
+    margin-left: 4px;
+    font-size: 11px;
+  }
+  ul.apps {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 4px;
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  ul.apps button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 5px 8px;
+  }
+  ul.apps button:hover {
+    background: var(--line);
+  }
+  .muted {
+    color: var(--muted);
+    font-size: 12px;
+    padding: 5px 8px;
   }
 </style>

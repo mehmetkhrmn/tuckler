@@ -1,3 +1,4 @@
+pub mod apps;
 pub mod category;
 pub mod hotkey;
 pub mod keystore;
@@ -22,6 +23,8 @@ use watcher::{Decision, SkipReason};
 /// Arayüze gönderilen olayların adları.
 pub const EVENT_RECORDED: &str = "clip-recorded";
 pub const EVENT_SKIPPED: &str = "clip-skipped";
+/// Bazı öğeler arka planda silindi (ör. süresi dolan hassas öğeler); listeler yenilenmeli.
+pub const EVENT_ITEMS_CHANGED: &str = "items-changed";
 
 /// Menü açıldığında menü penceresine gönderilen olay.
 pub const EVENT_MENU_OPENED: &str = "menu-opened";
@@ -66,6 +69,8 @@ pub struct ClipSummary {
     pub pinned: bool,
     /// Akıllı kategori kimliği (ör. "email"); düz metinde yok.
     pub category: Option<&'static str>,
+    /// "Save anyway" ile kaydedildi; süresi dolunca silinir.
+    pub sensitive: bool,
 }
 
 impl From<Row> for ClipSummary {
@@ -79,6 +84,7 @@ impl From<Row> for ClipSummary {
             last_used_at_ms: r.last_used_at_ms,
             pinned: r.pinned,
             category: r.category.map(category::Category::id),
+            sensitive: r.sensitive,
         }
     }
 }
@@ -141,6 +147,18 @@ fn slices_in_order(store: &Store) -> Result<Vec<SliceInfo>, String> {
             },
         })
         .collect())
+}
+
+/// Hariç tutulacak uygulamayı seçmek için: kurulu uygulamalar ve geçmişte görülenler.
+#[cfg(windows)]
+#[tauri::command]
+async fn app_list(state: tauri::State<'_, StoreState>) -> Result<Vec<apps::AppEntry>, String> {
+    let history = lock(&state)?.source_apps().map_err(|e| e.to_string())?;
+    // COM kendi iş parçacığında başlatılır; arayüz beklerken donmaz.
+    let shortcuts = tauri::async_runtime::spawn_blocking(apps::start_menu_shortcuts)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(apps::merge(shortcuts, history))
 }
 
 /// Resim öğesinin önizlemesi; ham JPEG baytları (yoksa boş).
@@ -790,8 +808,11 @@ async fn save_anyway(
 ) -> Result<(), String> {
     use tauri::Emitter;
     let snapshot = watcher::read_snapshot().map_err(|e| e.to_string())?;
-    let summary = record_decision(&state.0, watcher::decide_with_consent(snapshot))?
+    let mut summary = record_decision(&state.0, watcher::decide_with_consent(snapshot))?
         .ok_or("clipboard no longer holds anything to save")?;
+    // Uyarıya rağmen kaydedilen içerik hassastır ve süresi dolunca silinir.
+    lock(&state)?.mark_sensitive(summary.id).map_err(|e| e.to_string())?;
+    summary.sensitive = true;
     // Başarısızlıkta bildirim açık kalır ve "Could not save" yazar.
     hide_toast(&app);
     app.emit(EVENT_RECORDED, summary).map_err(|e| e.to_string())
@@ -882,6 +903,22 @@ fn open_store(app: &tauri::App) -> Result<Store, Box<dyn std::error::Error>> {
     Ok(store)
 }
 
+/// Hassas öğelerin süresi dolunca silinmesi: açılışta ve sonra 10 dakikada bir.
+fn spawn_sensitive_purge(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    std::thread::spawn(move || loop {
+        let purged = app.state::<StoreState>().0.lock().ok().and_then(|s| {
+            let lifetime = settings::load(&s).ok()?.sensitive_lifetime.duration()?;
+            s.purge_sensitive(std::time::SystemTime::now(), lifetime).ok()
+        });
+        if purged.is_some_and(|n| n > 0) {
+            // Açık listeler yenilensin.
+            let _ = app.emit(EVENT_ITEMS_CHANGED, ());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(600));
+    });
+}
+
 /// Uygulama açık kaldığı sürece izleyiciyi yaşatır; kapanınca Drop durdurur.
 #[cfg(windows)]
 struct WatcherState(#[allow(dead_code)] Mutex<Option<watcher::WatcherHandle>>);
@@ -905,6 +942,7 @@ pub fn run() {
             open_main,
             user_categories,
             item_thumbnail,
+            app_list,
             save_user_category,
             delete_user_category,
             set_in_user_category,
@@ -944,6 +982,7 @@ pub fn run() {
                 use tauri::{Emitter, Manager};
 
                 app.manage(StoreState(Mutex::new(open_store(app)?)));
+                spawn_sensitive_purge(app.handle().clone());
                 let ocr_handle = app.handle().clone();
                 app.manage(ocr::spawn(move |f| ocr::locked(&ocr_handle.state::<StoreState>().0, f)));
 
@@ -961,6 +1000,12 @@ pub fn run() {
                         .and_then(|s| settings::load(&s).ok())
                         .unwrap_or_default();
                     let toasts = (prefs.saved_toast, prefs.skipped_toast);
+                    // Hariç tutulan uygulamaların kopyaları sessizce atlanır.
+                    if let Decision::Record(item) = &decision
+                        && settings::is_excluded(&prefs, item.source_app.as_deref())
+                    {
+                        return;
+                    }
                     let decision =
                         watcher::screen_secrets(decision, prefs.secret_sensitivity, prefs.personal_secrets);
                     let result = match &decision {

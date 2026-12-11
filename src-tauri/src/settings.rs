@@ -16,6 +16,66 @@ const MENU_VIEW: &str = "menu_view";
 const SHORTCUTS: &str = "shortcuts";
 const SECRET_SENSITIVITY: &str = "secret_sensitivity";
 const PERSONAL_SECRETS: &str = "personal_secrets";
+const EXCLUDED_APPS: &str = "excluded_apps";
+const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
+
+/// How long items saved with "Save anyway" are kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lifetime {
+    Hour,
+    Day,
+    #[default]
+    TwoDays,
+    Week,
+    Never,
+}
+
+impl Lifetime {
+    const ALL: [Self; 5] = [Self::Hour, Self::Day, Self::TwoDays, Self::Week, Self::Never];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Hour => "hour",
+            Self::Day => "day",
+            Self::TwoDays => "twoDays",
+            Self::Week => "week",
+            Self::Never => "never",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+
+    /// `None`: never deleted.
+    pub fn duration(self) -> Option<std::time::Duration> {
+        let hour = std::time::Duration::from_secs(3600);
+        match self {
+            Self::Hour => Some(hour),
+            Self::Day => Some(hour * 24),
+            Self::TwoDays => Some(hour * 48),
+            Self::Week => Some(hour * 24 * 7),
+            Self::Never => None,
+        }
+    }
+}
+
+/// Excluded app names in the form the watcher reports, e.g. "keepass" for KeePass.exe.
+fn clean_apps(apps: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in apps.iter().map(|a| crate::user_category::app_key(a)) {
+        if !a.is_empty() && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+/// Copies from these apps are never saved.
+pub fn is_excluded(settings: &Settings, source_app: Option<&str>) -> bool {
+    source_app.is_some_and(|app| settings.excluded_apps.contains(&crate::user_category::app_key(app)))
+}
 
 /// What the shortcut opens: the ring, or a list of recent copies (OQ-78).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +115,9 @@ pub struct Settings {
     pub secret_sensitivity: Sensitivity,
     /// Count card numbers and national ID numbers as secret.
     pub personal_secrets: bool,
+    /// Apps whose copies are never saved; empty at first (no question at first launch).
+    pub excluded_apps: Vec<String>,
+    pub sensitive_lifetime: Lifetime,
 }
 
 impl Default for Settings {
@@ -65,6 +128,8 @@ impl Default for Settings {
             menu_view: MenuView::default(),
             secret_sensitivity: Sensitivity::default(),
             personal_secrets: true,
+            excluded_apps: Vec::new(),
+            sensitive_lifetime: Lifetime::default(),
         }
     }
 }
@@ -78,6 +143,8 @@ pub enum Change {
     MenuView(MenuView),
     SecretSensitivity(Sensitivity),
     PersonalSecrets(bool),
+    ExcludedApps(Vec<String>),
+    SensitiveLifetime(Lifetime),
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -95,6 +162,16 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
             .and_then(Sensitivity::parse)
             .unwrap_or_default(),
         personal_secrets: flag(store, PERSONAL_SECRETS, true)?,
+        excluded_apps: store
+            .setting(EXCLUDED_APPS)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .map(clean_apps)
+            .unwrap_or_default(),
+        sensitive_lifetime: store
+            .setting(SENSITIVE_LIFETIME)?
+            .as_deref()
+            .and_then(Lifetime::parse)
+            .unwrap_or_default(),
     })
 }
 
@@ -107,6 +184,11 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::MenuView(v) => store.set_setting(MENU_VIEW, v.as_str()),
         Change::SecretSensitivity(v) => store.set_setting(SECRET_SENSITIVITY, v.as_str()),
         Change::PersonalSecrets(b) => store.set_setting(PERSONAL_SECRETS, on(b)),
+        Change::ExcludedApps(apps) => {
+            let json = serde_json::to_string(&clean_apps(apps)).unwrap_or_else(|_| "[]".into());
+            store.set_setting(EXCLUDED_APPS, &json)
+        }
+        Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
     }
 }
 
@@ -146,6 +228,8 @@ mod tests {
                 menu_view: MenuView::Ring,
                 secret_sensitivity: Sensitivity::Normal,
                 personal_secrets: true,
+                excluded_apps: Vec::new(),
+                sensitive_lifetime: Lifetime::TwoDays,
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();
@@ -177,5 +261,18 @@ mod tests {
         assert!(shortcuts(&s).unwrap().iter().any(|x| x.name == "gh"));
         s.set_setting(SHORTCUTS, "not json").unwrap();
         assert_eq!(shortcut_config(&s).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn excluded_apps_are_cleaned_and_matched_by_name() {
+        let s = store();
+        apply(&s, Change::ExcludedApps(vec![r"C:\Apps\KeePass.exe".into(), "keepass".into(), " ".into()])).unwrap();
+        let loaded = load(&s).unwrap();
+        assert_eq!(loaded.excluded_apps, ["keepass"]);
+        assert!(is_excluded(&loaded, Some("KeePass.exe")));
+        assert!(!is_excluded(&loaded, Some("notepad.exe")));
+        assert!(!is_excluded(&loaded, None));
+        apply(&s, Change::SensitiveLifetime(Lifetime::Never)).unwrap();
+        assert_eq!(load(&s).unwrap().sensitive_lifetime.duration(), None);
     }
 }

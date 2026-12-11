@@ -49,7 +49,7 @@ impl std::fmt::Display for RuleError {
 impl std::error::Error for RuleError {}
 
 /// Uygulama adını karşılaştırma biçimine getirir: yolsuz, küçük harf, ".exe"siz.
-fn app_key(app: &str) -> String {
+pub fn app_key(app: &str) -> String {
     let name = app.trim().rsplit(['\\', '/']).next().unwrap_or(app).to_lowercase();
     name.strip_suffix(".exe").map(str::to_string).unwrap_or(name)
 }

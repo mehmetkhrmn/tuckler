@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
 mod image_text;
+mod sensitive;
 mod settings;
 mod thumbnails;
 mod user_categories;
@@ -23,7 +24,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 8;
+const SCHEMA_VERSION: i32 = 9;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -108,6 +109,8 @@ pub struct Row {
     pub pinned: bool,
     /// Metnin akıllı kategorisi; düz metin, resim ve dosyalarda yok.
     pub category: Option<Category>,
+    /// "Save anyway" ile kaydedilen gizli içerik; süresi dolunca silinir.
+    pub sensitive: bool,
 }
 
 pub struct Store {
@@ -242,6 +245,9 @@ impl Store {
         }
         if from < 8 {
             image_text::migrate_v8(&self.conn)?;
+        }
+        if from < 9 {
+            sensitive::migrate_v9(&self.conn)?;
         }
         Ok(())
     }
@@ -546,7 +552,7 @@ impl Slice {
 }
 
 const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
-                           created_at_ms, last_used_at_ms, pinned, category";
+                           created_at_ms, last_used_at_ms, pinned, category, sensitive";
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let kind: String = r.get(1)?;
@@ -563,6 +569,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         last_used_at_ms: r.get::<_, i64>(7)? as u64,
         pinned: r.get::<_, i64>(8)? != 0,
         category: r.get::<_, Option<String>>(9)?.as_deref().and_then(Category::from_id),
+        sensitive: r.get::<_, i64>(10)? != 0,
     })
 }
 
@@ -884,7 +891,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
