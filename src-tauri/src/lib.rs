@@ -10,7 +10,7 @@ pub mod watcher;
 
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use storage::{Project, Row, Slice, Store};
 use watcher::{Decision, SkipReason};
 
@@ -275,10 +275,20 @@ fn toast_switch_project(
     Ok(project_info(p, id))
 }
 
-/// Ana pencerenin etiketi; ayarlar burada açılır (OQ-76).
+/// Ana pencerenin etiketi: kopyalar kategori kategori ve ayarlar (OQ-76).
 pub const MAIN_WINDOW: &str = "main";
-/// Ana pencereye "ayarları göster" olayı.
-pub const EVENT_SHOW_SETTINGS: &str = "show-settings";
+/// Ana pencereye "şu sekmeyi göster" olayı; yük "history" ya da "settings".
+pub const EVENT_SHOW_TAB: &str = "show-tab";
+/// Ayarlar değişti; menü liste/çember görünümünü gizliyken hazırlasın diye.
+pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
+
+/// Ana pencerenin sekmesi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MainTab {
+    History,
+    Settings,
+}
 
 /// Ayarlar ekranının bütün durumu.
 #[derive(Debug, Clone, Serialize)]
@@ -312,9 +322,12 @@ fn change_setting(
     app: tauri::AppHandle,
     state: tauri::State<'_, StoreState>,
 ) -> Result<SettingsInfo, String> {
+    use tauri::Emitter;
     let store = lock(&state)?;
     settings::apply(&store, change).map_err(|e| e.to_string())?;
-    settings_info(&app, &store)
+    let info = settings_info(&app, &store)?;
+    app.emit(EVENT_SETTINGS_CHANGED, &info.settings).map_err(|e| e.to_string())?;
+    Ok(info)
 }
 
 #[tauri::command]
@@ -342,23 +355,31 @@ fn save_shortcuts(
     settings_info(&app, &store)
 }
 
-/// Ana pencereyi öne getirir ve ayarları gösterir.
-fn show_settings(app: &tauri::AppHandle) -> Result<(), String> {
+/// Ana pencereyi öne getirir ve istenen sekmeyi gösterir.
+fn show_main(app: &tauri::AppHandle, tab: MainTab) -> Result<(), String> {
     use tauri::{Emitter, Manager};
     if let Some(menu) = app.get_webview_window(MENU_WINDOW) {
         let _ = menu.hide();
     }
     let main = app.get_webview_window(MAIN_WINDOW).ok_or("main window missing")?;
-    main.emit(EVENT_SHOW_SETTINGS, ()).map_err(|e| e.to_string())?;
+    main.emit(EVENT_SHOW_TAB, tab).map_err(|e| e.to_string())?;
     main.show().map_err(|e| e.to_string())?;
     main.unminimize().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())
 }
 
-/// Çember açıkken Tab (OQ-76).
+/// Menüden: Tab uygulama penceresini (kopyalar), Ctrl+W ayarları açar.
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
-    show_settings(&app)
+fn open_main(tab: MainTab, app: tauri::AppHandle) -> Result<(), String> {
+    show_main(&app, tab)
+}
+
+/// Öğeyi yalnızca panoya kopyalar (ana pencereden); yapıştırmaz.
+#[cfg(windows)]
+#[tauri::command]
+fn copy_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let content = lock(&state)?.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
+    paste::write_clipboard(&content).map_err(|e| e.to_string())
 }
 
 /// Gizli mod: açıkken hiçbir kopya kaydedilmez.
@@ -372,10 +393,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
 
+    let open_item = MenuItem::with_id(app, "open", "Open Tucklet", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let incognito = CheckMenuItem::with_id(app, "incognito", "Incognito mode", true, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Tucklet", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(app, &[&open_item, &settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
     let incognito_item = incognito.clone();
 
     let mut tray = TrayIconBuilder::with_id("tucklet")
@@ -383,9 +405,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "settings" => {
-                if let Err(e) = show_settings(app) {
-                    eprintln!("tucklet: could not open settings: {e}");
+            "open" | "settings" => {
+                let tab = if event.id().as_ref() == "open" { MainTab::History } else { MainTab::Settings };
+                if let Err(e) = show_main(app, tab) {
+                    eprintln!("tucklet: could not open the window: {e}");
                 }
             }
             "incognito" => {
@@ -400,11 +423,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            // Sol tık da ayarları açar.
+            // Sol tık uygulama penceresini açar.
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
-                && let Err(e) = show_settings(tray.app_handle())
+                && let Err(e) = show_main(tray.app_handle(), MainTab::History)
             {
-                eprintln!("tucklet: could not open settings: {e}");
+                eprintln!("tucklet: could not open the window: {e}");
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -784,7 +807,7 @@ pub fn run() {
             change_setting,
             set_autostart,
             save_shortcuts,
-            open_settings,
+            open_main,
             recent_items,
             menu_slices,
             slice_items,
@@ -804,6 +827,8 @@ pub fn run() {
             close_menu,
             #[cfg(windows)]
             paste_item,
+            #[cfg(windows)]
+            copy_item,
             #[cfg(windows)]
             save_anyway,
             #[cfg(windows)]

@@ -12,7 +12,10 @@
     sourceApp: string | null;
     lastUsedAtMs: number;
     pinned: boolean;
+    category: string | null;
   };
+
+  type SliceInfo = { id: string; count: number };
 
   type Shortcut = {
     name: string;
@@ -30,9 +33,7 @@
     shortcuts: Shortcut[];
   };
 
-  const MAX_ITEMS = 200;
-
-  let tab = $state<"settings" | "history">("settings");
+  let tab = $state<"settings" | "history">("history");
   let info = $state<SettingsInfo | null>(null);
   let settingsError = $state<string | null>(null);
   let shortcutError = $state<string | null>(null);
@@ -41,9 +42,15 @@
   let newName = $state("");
   let newTarget = $state("");
 
+  // Kopyalar sekmesi: solda kategoriler, sağda seçili kategorinin kopyaları.
+  let slices = $state<SliceInfo[]>([]);
+  let slice = $state("recent");
+  let query = $state("");
   let items = $state<ClipSummary[]>([]);
   let skipped = $state(0);
   let error = $state<string | null>(null);
+  let copiedId = $state<number | null>(null);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn[] = [];
 
   function take(next: SettingsInfo) {
@@ -132,34 +139,93 @@
     if (typeof picked === "string") newTarget = picked;
   }
 
+  async function loadHistory() {
+    try {
+      const info = await invoke<{ slices: SliceInfo[] }>("menu_slices");
+      // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
+      const order = Object.keys(LABELS);
+      slices = info.slices
+        .filter((x) => x.id === "recent" || x.id === "pinned" || x.count > 0)
+        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      const q = query.trim();
+      items = q
+        ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
+        : await invoke<ClipSummary[]>("slice_items", { slice });
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function chooseSlice(id: string) {
+    slice = id;
+    loadHistory();
+  }
+
+  function onQuery() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadHistory, 120);
+  }
+
+  async function act(cmd: string, args: Record<string, unknown>) {
+    try {
+      await invoke(cmd, args);
+      await loadHistory();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function copy(id: number) {
+    try {
+      await invoke("copy_item", { id });
+      copiedId = id;
+      setTimeout(() => {
+        if (copiedId === id) copiedId = null;
+      }, 1200);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   onMount(async () => {
     unlisten.push(
-      await listen<ClipSummary>("clip-recorded", ({ payload }) => {
-        // Same content moves to the top instead of being duplicated.
-        items = [payload, ...items.filter((i) => i.id !== payload.id)].slice(0, MAX_ITEMS);
+      await listen<ClipSummary>("clip-recorded", () => {
+        if (tab === "history") loadHistory();
       }),
       await listen<string>("clip-skipped", () => {
         skipped += 1;
       }),
-      await listen("show-settings", () => {
-        tab = "settings";
-        loadSettings();
+      await listen<"history" | "settings">("show-tab", ({ payload }) => {
+        tab = payload;
+        if (payload === "settings") loadSettings();
+        else loadHistory();
       }),
     );
     loadSettings();
-    try {
-      const stored = await invoke<ClipSummary[]>("recent_items");
-      // Keep anything that arrived live while the history was loading.
-      const live = new Set(items.map((i) => i.id));
-      items = [...items, ...stored.filter((i) => !live.has(i.id))].slice(0, MAX_ITEMS);
-    } catch (e) {
-      error = String(e);
-    }
+    loadHistory();
   });
 
   onDestroy(() => unlisten.forEach((u) => u()));
 
   const kindLabel = { text: "Text", files: "Files", image: "Image" } as const;
+
+  const LABELS: Record<string, string> = {
+    recent: "Recent",
+    pinned: "Pinned",
+    text: "Text",
+    link: "Links",
+    image: "Images",
+    files: "Files",
+    email: "Email",
+    phone: "Phones",
+    iban: "IBAN",
+    color: "Colors",
+    json: "JSON",
+    path: "Paths",
+    number: "Numbers",
+    date: "Dates",
+  };
 
   function timeOf(ms: number) {
     const d = new Date(ms);
@@ -184,7 +250,7 @@
     ],
     Privacy: [
       { label: "Secret detector sensitivity", value: "Normal" },
-      { label: "Count credit card / Turkish ID numbers as secret", value: "On" },
+      { label: "Count card numbers and national ID numbers (TC kimlik, SSN, …) as secret", value: "On" },
       { label: "Excluded apps", value: "None" },
       { label: "Lifetime of sensitive items", value: "2 days" },
     ],
@@ -214,12 +280,24 @@
   </label>
 {/snippet}
 
-<main>
+<main class:wide={tab === "history"}>
   <header>
     <h1>Tucklet</h1>
     <nav>
-      <button class:current={tab === "settings"} onclick={() => (tab = "settings")}>Settings</button>
-      <button class:current={tab === "history"} onclick={() => (tab = "history")}>History</button>
+      <button
+        class:current={tab === "history"}
+        onclick={() => {
+          tab = "history";
+          loadHistory();
+        }}>Copies</button
+      >
+      <button
+        class:current={tab === "settings"}
+        onclick={() => {
+          tab = "settings";
+          loadSettings();
+        }}>Settings</button
+      >
     </nav>
   </header>
 
@@ -327,22 +405,55 @@
       {/each}
     {/if}
   {:else}
-    <p class="meta">{items.length} items{skipped ? ` · ${skipped} skipped` : ""}</p>
-    {#if error}
-      <p class="empty">Could not open history: {error}</p>
-    {:else if items.length === 0}
-      <p class="empty">Copy something and it will show up here.</p>
-    {:else}
-      <ul class="history">
-        {#each items as item (item.id)}
-          <li>
-            <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
-            <span class="preview">{item.preview}</span>
-            <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
-          </li>
+    <div class="copies">
+      <aside aria-label="Categories">
+        {#each slices as x (x.id)}
+          <button class="cat" class:current={slice === x.id} onclick={() => chooseSlice(x.id)}>
+            <span>{LABELS[x.id] ?? x.id}</span>
+            <span class="count">{x.count}</span>
+          </button>
         {/each}
-      </ul>
-    {/if}
+      </aside>
+      <div class="pane">
+        <input
+          class="search"
+          type="search"
+          bind:value={query}
+          oninput={onQuery}
+          placeholder="Search in {LABELS[slice] ?? slice}"
+          spellcheck="false"
+          aria-label="Search copies"
+        />
+        {#if skipped}<p class="meta">{skipped} not saved this session (password)</p>{/if}
+        {#if error}
+          <p class="empty">Could not open history: {error}</p>
+        {:else if items.length === 0}
+          <p class="empty">{query.trim() ? "Nothing found." : "Copy something and it will show up here."}</p>
+        {:else}
+          <ul class="history">
+            {#each items as item (item.id)}
+              <li>
+                <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
+                <span class="preview" title={item.preview}>{item.preview}</span>
+                <span class="actions">
+                  <button onclick={() => copy(item.id)}>{copiedId === item.id ? "Copied" : "Copy"}</button>
+                  <button
+                    class:current={item.pinned}
+                    onclick={() => act("set_pinned", { id: item.id, pinned: !item.pinned })}
+                    aria-label={item.pinned ? "Unpin" : "Pin"}
+                    title={item.pinned ? "Unpin" : "Pin"}>●</button
+                  >
+                  <button onclick={() => act("delete_item", { id: item.id })} aria-label="Delete" title="Delete"
+                    >×</button
+                  >
+                </span>
+                <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    </div>
   {/if}
 </main>
 
@@ -362,6 +473,57 @@
     padding: 16px 20px 32px;
     max-width: 680px;
     margin: 0 auto;
+  }
+  main.wide {
+    max-width: none;
+  }
+
+  .copies {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 160px;
+    flex: none;
+    position: sticky;
+    top: 16px;
+  }
+  .cat {
+    display: flex;
+    justify-content: space-between;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 6px 10px;
+  }
+  .cat.current {
+    background: var(--card);
+    color: inherit;
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .count {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .pane {
+    flex: 1;
+    min-width: 0;
+  }
+  .search {
+    font: inherit;
+    color: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 10px;
   }
 
   header {
@@ -576,7 +738,7 @@
 
   .history li {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto 1fr auto;
     gap: 2px 10px;
     padding: 8px 12px;
     border-radius: 8px;
@@ -596,6 +758,20 @@
   }
   .kind.files { background: #e9f5ec; color: #2c7a44; }
   .kind.image { background: #f6ecf8; color: #7d3a8c; }
+
+  .actions {
+    display: flex;
+    gap: 4px;
+    grid-row: span 2;
+    align-self: center;
+  }
+  .actions button {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .history .meta {
+    grid-column: 2;
+  }
 
   .preview {
     white-space: nowrap;

@@ -111,8 +111,10 @@
 
   const win = getCurrentWindow();
 
+  /// Menü kapanırken de çağrılır: gizli pencerenin son görüntüsü bir sonraki
+  /// açılışta bir an görünür, o yüzden liste görünümündeyse listeye döner.
   function reset() {
-    view = "ring";
+    view = listMode ? "search" : "ring";
     selected = 0;
     openSlice = null;
     items = [];
@@ -241,12 +243,13 @@
     }
   }
 
-  async function openSettings() {
+  /// Tab: uygulama penceresi (kopyalar); Ctrl+W: ayarlar.
+  async function openMain(tab: "history" | "settings") {
     reset();
     try {
-      await invoke("open_settings");
+      await invoke("open_main", { tab });
     } catch (e) {
-      console.error("open settings failed", e);
+      console.error("open main window failed", e);
     }
   }
 
@@ -447,10 +450,16 @@
       return;
     }
 
-    // Tab: ayarları açar (OQ-76). Proje ekranında Tab kutular arasında gezer.
+    // Tab: uygulama penceresi; proje ekranında Tab kutular arasında gezer.
     if (e.key === "Tab" && view !== "projects") {
       e.preventDefault();
-      openSettings();
+      openMain("history");
+      return;
+    }
+    // Ctrl+W: doğrudan ayarlar.
+    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
+      e.preventDefault();
+      openMain("settings");
       return;
     }
 
@@ -565,8 +574,16 @@
     const unlisteners = [
       listen("menu-opened", async () => {
         reset();
-        await loadSlices();
+        // Bilinen görünümle hemen başla; ayar sonra değişmişse ona geç.
         if (listMode) startList();
+        const wasList = listMode;
+        await loadSlices();
+        if (listMode !== wasList) home();
+      }),
+      // Ayarlarda görünüm değişince menü gizliyken hazırlanır; açılışta çember görünmez.
+      listen<{ menuView: "ring" | "list" }>("settings-changed", ({ payload }) => {
+        listMode = payload.menuView === "list";
+        reset();
       }),
       // Menü dışına tıklanınca kapanır.
       win.onFocusChanged(({ payload: focused }) => {
