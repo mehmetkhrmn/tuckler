@@ -3,6 +3,7 @@ pub mod hotkey;
 pub mod keystore;
 pub mod paste;
 pub mod radial;
+pub mod secret;
 pub mod settings;
 pub mod shortcuts;
 pub mod user_category;
@@ -86,6 +87,7 @@ pub fn skip_reason_code(reason: &SkipReason) -> &'static str {
         SkipReason::PasswordManager => "password-manager",
         SkipReason::Empty => "empty",
         SkipReason::TooLarge { .. } => "too-large",
+        SkipReason::Secret(_) => "secret",
     }
 }
 
@@ -413,9 +415,42 @@ fn show_main(app: &tauri::AppHandle, tab: MainTab) -> Result<(), String> {
     }
     let main = app.get_webview_window(MAIN_WINDOW).ok_or("main window missing")?;
     main.emit(EVENT_SHOW_TAB, tab).map_err(|e| e.to_string())?;
+    if let Err(e) = move_to_cursor_monitor(app, &main) {
+        eprintln!("tucklet: could not move the window to the cursor's screen: {e}");
+    }
     main.show().map_err(|e| e.to_string())?;
     main.unminimize().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())
+}
+
+/// Pencere imlecin olduğu ekranda değilse o ekranın ortasına taşınır;
+/// zaten oradaysa kullanıcının koyduğu yer korunur.
+fn move_to_cursor_monitor(app: &tauri::AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let cursor = app.cursor_position()?;
+    let Some(target) = app.monitor_from_point(cursor.x, cursor.y)? else { return Ok(()) };
+    let current = window.current_monitor()?;
+    let same = current.is_some_and(|m| m.position() == target.position() && m.size() == target.size());
+    if same {
+        return Ok(());
+    }
+    let maximized = window.is_maximized()?;
+    if maximized {
+        window.unmaximize()?;
+    }
+    // Boyut mantıksal birimde korunur; hedef ekranın ölçeğine çevrilir.
+    let logical = window.outer_size()?.to_logical::<f64>(window.scale_factor()?);
+    let scale = target.scale_factor();
+    let area = target.work_area();
+    let w = ((logical.width * scale).round() as u32).min(area.size.width);
+    let h = ((logical.height * scale).round() as u32).min(area.size.height);
+    let x = area.position.x + (area.size.width - w) as i32 / 2;
+    let y = area.position.y + (area.size.height - h) as i32 / 2;
+    window.set_position(tauri::PhysicalPosition::new(x, y))?;
+    window.set_size(tauri::PhysicalSize::new(w, h))?;
+    if maximized {
+        window.maximize()?;
+    }
+    Ok(())
 }
 
 /// Menüden: Tab uygulama penceresini (kopyalar), Ctrl+W ayarları açar.
@@ -905,22 +940,30 @@ pub fn run() {
                     if handle.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst) {
                         return;
                     }
-                    let toasts = handle
+                    let prefs = handle
                         .state::<StoreState>()
                         .0
                         .lock()
                         .ok()
                         .and_then(|s| settings::load(&s).ok())
-                        .map_or((true, true), |s| (s.saved_toast, s.skipped_toast));
+                        .unwrap_or_default();
+                    let toasts = (prefs.saved_toast, prefs.skipped_toast);
+                    let decision =
+                        watcher::screen_secrets(decision, prefs.secret_sensitivity, prefs.personal_secrets);
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
-                            if *reason == SkipReason::PasswordManager && toasts.1 {
+                            let label = match reason {
+                                SkipReason::PasswordManager => Some("Password"),
+                                SkipReason::Secret(kind) => Some(kind.label()),
+                                _ => None,
+                            };
+                            if let (Some(label), true) = (label, toasts.1) {
                                 let info = ToastInfo {
                                     kind: "skipped",
                                     id: None,
                                     pinned: false,
-                                    label: "Password",
+                                    label,
                                     color: String::new(),
                                     project: String::new(),
                                 };

@@ -34,6 +34,8 @@
     savedToast: boolean;
     skippedToast: boolean;
     menuView: "ring" | "list";
+    secretSensitivity: "off" | "low" | "normal" | "high";
+    personalSecrets: boolean;
     autostart: boolean;
     shortcuts: Shortcut[];
   };
@@ -347,8 +349,6 @@
       { label: "Default paste format", value: "Formatted" },
     ],
     Privacy: [
-      { label: "Secret detector sensitivity", value: "Normal" },
-      { label: "Count card numbers and national ID numbers (TC kimlik, SSN, …) as secret", value: "On" },
       { label: "Excluded apps", value: "None" },
       { label: "Lifetime of sensitive items", value: "2 days" },
     ],
@@ -357,7 +357,6 @@
       { label: "Storage form", value: "Encrypted" },
     ],
     Storage: [{ label: "Total disk quota", value: "Unlimited" }],
-    Categories: [{ label: "User categories", value: "None" }],
   };
 </script>
 
@@ -453,8 +452,8 @@
           {@render toggle(info.savedToast, (v) => change("savedToast", v), "Saved toast")}
         </div>
         <div class="setting">
-          <span class="label">"Password not saved" warning</span>
-          {@render toggle(info.skippedToast, (v) => change("skippedToast", v), "Password not saved warning")}
+          <span class="label">"Not saved" warning for passwords, keys and ID numbers</span>
+          {@render toggle(info.skippedToast, (v) => change("skippedToast", v), "Not saved warning")}
         </div>
       </section>
 
@@ -502,7 +501,34 @@
         {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
       </section>
 
-      {#each ["Privacy", "Password vault", "Storage", "Categories"] as group (group)}
+      <section>
+        <h2>Privacy</h2>
+        <div class="setting">
+          <span class="label">Secret detector sensitivity</span>
+          <div class="segmented" role="radiogroup" aria-label="Secret detector sensitivity">
+            {#each ["off", "low", "normal", "high"] as const as level (level)}
+              <button
+                role="radio"
+                aria-checked={info.secretSensitivity === level}
+                class:current={info.secretSensitivity === level}
+                onclick={() => change("secretSensitivity", level)}>{level[0].toUpperCase() + level.slice(1)}</button
+              >
+            {/each}
+          </div>
+        </div>
+        <p class="note">
+          Copies that look like passwords or API keys are not saved. Known key formats (sk-…, ghp_…, AKIA…, JWT,
+          private keys) are always caught unless this is Off. Higher means more look-alike passwords are caught, and
+          more ordinary text by mistake. "Save anyway" on the warning keeps a copy.
+        </p>
+        <div class="setting">
+          <span class="label">Count card numbers and national ID numbers (TC kimlik, SSN, UK NINO) as secret</span>
+          {@render toggle(info.personalSecrets, (v) => change("personalSecrets", v), "Card and ID numbers")}
+        </div>
+        {@render soon("Privacy")}
+      </section>
+
+      {#each ["Password vault", "Storage"] as group (group)}
         <section>
           <h2>{group}</h2>
           {@render soon(group)}

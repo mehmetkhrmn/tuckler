@@ -159,6 +159,8 @@ pub enum SkipReason {
     Empty,
     /// İçerik 10 MB sınırını aşıyor.
     TooLarge { bytes: usize },
+    /// Gizli bilgi algılayıcısı (Katman 2) parola, anahtar ya da kimlik numarası buldu.
+    Secret(crate::secret::SecretKind),
 }
 
 /// İzleyicinin bir pano değişikliği için verdiği karar.
@@ -196,6 +198,17 @@ pub fn decide(snapshot: Snapshot) -> Decision {
         source_app: snapshot.source_app,
         captured_at: snapshot.captured_at,
     })
+}
+
+/// Katman 2: kaydedilecek metin gizli görünüyorsa kararı atlamaya çevirir.
+/// "Yine de kaydet" bu adımdan geçmez.
+pub fn screen_secrets(decision: Decision, sensitivity: crate::secret::Sensitivity, personal: bool) -> Decision {
+    if let Decision::Record(ClipItem { content: ClipContent::Text { plain, .. }, .. }) = &decision
+        && let Some(kind) = crate::secret::detect(plain, sensitivity, personal)
+    {
+        return Decision::Skip(SkipReason::Secret(kind));
+    }
+    decision
 }
 
 /// Kullanıcı "Yine de kaydet" dediğinde verilen karar: şifre yöneticisi

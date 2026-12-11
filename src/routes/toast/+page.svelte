@@ -116,7 +116,7 @@
           <rect x="7" y="11" width="10" height="7.5" rx="1.5" fill="#fff" />
           <path d="M9.2 11V9a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="#fff" stroke-width="1.6" />
         </svg>
-        <span class="text">{saveError ? "Could not save" : "Password not saved"}</span>
+        <span class="text">{saveError ? "Could not save" : `${info.label} not saved`}</span>
         <button onclick={saveAnyway} disabled={saving}>Save anyway</button>
       </div>
     {:else}
