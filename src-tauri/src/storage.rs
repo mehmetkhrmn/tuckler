@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
 mod settings;
+mod thumbnails;
 mod user_categories;
 pub use projects::{Project, DEFAULT_PROJECT_ID};
 
@@ -21,7 +22,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 6;
+const SCHEMA_VERSION: i32 = 7;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -234,6 +235,9 @@ impl Store {
         }
         if from < 6 {
             user_categories::migrate_v6(&self.conn)?;
+        }
+        if from < 7 {
+            thumbnails::migrate_v7(&self.conn)?;
         }
         Ok(())
     }
@@ -875,7 +879,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)

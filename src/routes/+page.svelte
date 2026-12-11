@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Thumb from "$lib/Thumb.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -636,7 +637,9 @@
             {#each items as item (item.id)}
               <li oncontextmenu={(e) => openPicker(e, item.id)}>
                 <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
-                <span class="preview" title={item.preview}>{item.preview}</span>
+                <span class="preview" title={item.preview}>
+                  {#if item.kind === "image"}<Thumb id={item.id} height={48} />{:else}{item.preview}{/if}
+                </span>
                 <span class="actions">
                   <button onclick={() => copy(item.id)}>{copiedId === item.id ? "Copied" : "Copy"}</button>
                   <button

@@ -8,6 +8,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod user_category;
 pub mod storage;
+pub mod thumbnail;
 pub mod watcher;
 
 use std::sync::Mutex;
@@ -138,6 +139,13 @@ fn slices_in_order(store: &Store) -> Result<Vec<SliceInfo>, String> {
             },
         })
         .collect())
+}
+
+/// Resim öğesinin önizlemesi; ham JPEG baytları (yoksa boş).
+#[tauri::command]
+fn item_thumbnail(id: i64, state: tauri::State<'_, StoreState>) -> Result<tauri::ipc::Response, String> {
+    let jpeg = lock(&state)?.thumbnail(id).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(jpeg.unwrap_or_default()))
 }
 
 /// Kullanıcı kategorileri (OQ-82 – OQ-87).
@@ -894,6 +902,7 @@ pub fn run() {
             save_shortcuts,
             open_main,
             user_categories,
+            item_thumbnail,
             save_user_category,
             delete_user_category,
             set_in_user_category,

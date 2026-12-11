@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Thumb from "$lib/Thumb.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -750,6 +751,7 @@
               title={clickOpensLinks ? "Click to open · Enter to paste" : undefined}
             >
               {#if view === "list" && i < 9}<span class="num">{i + 1}</span>{/if}
+              {#if item.kind === "image"}<Thumb id={item.id} height={28} />{/if}
               <span class="preview">{item.preview}</span>
               {#if item.category && item.category !== openSlice}
                 <span class="tag">{CATEGORY_LABELS[item.category] ?? item.category}</span>
