@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
+mod image_text;
 mod settings;
 mod thumbnails;
 mod user_categories;
@@ -22,7 +23,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION: i32 = 8;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -239,6 +240,9 @@ impl Store {
         if from < 7 {
             thumbnails::migrate_v7(&self.conn)?;
         }
+        if from < 8 {
+            image_text::migrate_v8(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -341,9 +345,10 @@ impl Store {
             .collect();
         let pattern = format!("%{escaped}%");
         let scope = within.unwrap_or(Slice::Recent).sql_filter();
+        let ocr = image_text::SEARCH_SQL;
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ROW_COLUMNS} FROM items
-             WHERE (plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\') AND ({scope})
+             WHERE (plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\' OR {ocr}) AND ({scope})
              ORDER BY last_used_at_ms DESC, id DESC LIMIT ?2"
         ))?;
         let rows = stmt.query_map(params![pattern, limit as i64], read_row)?;
@@ -879,7 +884,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)

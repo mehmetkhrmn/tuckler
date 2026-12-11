@@ -1,6 +1,8 @@
 pub mod category;
 pub mod hotkey;
 pub mod keystore;
+#[cfg(windows)]
+pub mod ocr;
 pub mod paste;
 pub mod radial;
 pub mod secret;
@@ -942,6 +944,8 @@ pub fn run() {
                 use tauri::{Emitter, Manager};
 
                 app.manage(StoreState(Mutex::new(open_store(app)?)));
+                let ocr_handle = app.handle().clone();
+                app.manage(ocr::spawn(move |f| ocr::locked(&ocr_handle.state::<StoreState>().0, f)));
 
                 let handle = app.handle().clone();
                 let watcher = watcher::spawn(move |decision| {
@@ -988,8 +992,15 @@ pub fn run() {
                         Decision::Record(_) => {
                             let state = handle.state::<StoreState>();
                             match record_decision(&state.0, decision) {
+                                Ok(Some(summary)) if summary.kind == "image" && !toasts.0 => {
+                                    handle.state::<ocr::Queue>().push(summary.id);
+                                    handle.emit(EVENT_RECORDED, summary)
+                                }
                                 Ok(Some(summary)) if !toasts.0 => handle.emit(EVENT_RECORDED, summary),
                                 Ok(Some(summary)) => {
+                                    if summary.kind == "image" {
+                                        handle.state::<ocr::Queue>().push(summary.id);
+                                    }
                                     let (color, project) = state
                                         .0
                                         .lock()
