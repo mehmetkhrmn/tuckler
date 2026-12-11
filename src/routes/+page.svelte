@@ -364,6 +364,8 @@
       // Kullanıcı kategorileri boş olsa da görünür ve en sonda durur.
       const rank = (id: string) => (id.startsWith("user-") ? 1000 : order.indexOf(id));
       slices = info.slices
+        // Kasa kenar çubuğunda ayrı düğmeyle durur.
+        .filter((x) => x.id !== "vault")
         .filter((x) => x.id === "recent" || x.id === "pinned" || x.id.startsWith("user-") || x.count > 0)
         .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id, undefined, { numeric: true }));
       categories = await invoke<UserCategory[]>("user_categories");

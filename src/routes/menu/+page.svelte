@@ -29,6 +29,7 @@
   };
 
   const LABELS: Record<string, string> = {
+    vault: "🔐 Vault",
     recent: "Recent",
     pinned: "Pinned",
     text: "Text",
@@ -167,7 +168,8 @@
 
   /// Öğeyi geçmişten kalıcı olarak siler; imleç aynı sırada kalır.
   async function removeItem(item: ClipSummary | undefined) {
-    if (!item) return;
+    // Vault dilimindeki kimlikler kasa kayıtlarıdır; bunlar ana pencereden yönetilir.
+    if (!item || openSlice === "vault") return;
     try {
       await invoke("delete_item", { id: item.id });
       items = items.filter((x) => x.id !== item.id);
@@ -181,7 +183,8 @@
 
   /// Sabitlemeyi açıp kapatır. Sabitlenmiş dilimindeyken kaldırılan öğe listeden çıkar.
   async function togglePin(item: ClipSummary | undefined) {
-    if (!item) return;
+    // Vault dilimindeki kimlikler kasa kayıtlarıdır; bunlar ana pencereden yönetilir.
+    if (!item || openSlice === "vault") return;
     const pinned = !item.pinned;
     try {
       await invoke("set_pinned", { id: item.id, pinned });
@@ -273,7 +276,36 @@
     }
   }
 
-  /// Tab: uygulama penceresi (kopyalar); Ctrl+W: ayarlar.
+  // Kısa bilgi satırı, ör. "Moved to the vault".
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string) {
+    notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), 2500);
+  }
+
+  /// Ctrl+W: seçili metni kasaya taşır (ad yok; etiket kaynak uygulamadan gelir).
+  async function sendToVault(item: ClipSummary | undefined) {
+    if (!item || openSlice === "vault" || item.vault) return;
+    if (item.kind !== "text") {
+      say("Only text can go in the vault");
+      return;
+    }
+    try {
+      await invoke("move_to_vault", { id: item.id, name: "" });
+      items = openSlice
+        ? await invoke<ClipSummary[]>("slice_items", { slice: openSlice })
+        : items.filter((x) => x.id !== item.id);
+      cursor = Math.min(cursor, Math.max(rowCount() - 1, 0));
+      loadSlices();
+      say("Moved to the vault 🔐");
+    } catch (e) {
+      say(String(e) === "vault-disabled" ? "Turn on the password vault in Settings first" : String(e));
+    }
+  }
+
+  /// Tab: uygulama penceresi (kopyalar); Ctrl+W: ayarlar (çemberde).
   async function openMain(tab: "history" | "settings") {
     reset();
     try {
@@ -514,10 +546,11 @@
       openMain("history");
       return;
     }
-    // Ctrl+W: doğrudan ayarlar.
+    // Ctrl+W: listede seçili kopyayı kasaya gönderir; çemberde doğrudan ayarlar.
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
       e.preventDefault();
-      openMain("settings");
+      if ((view === "list" || view === "search") && currentItem()) sendToVault(currentItem());
+      else openMain("settings");
       return;
     }
 
@@ -785,6 +818,7 @@
           <h1>{title()}</h1>
         {/if}
       </header>
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       {#if listMode && view === "search"}
         <div class="chips" role="toolbar" aria-label="Categories">
           <button class="chip" class:current={openSlice === null} onclick={() => chooseChip(null)}>All</button>
@@ -891,6 +925,13 @@
     color: #1b1b1b;
     box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
     font: 13px "Segoe UI Variable", "Segoe UI", sans-serif;
+  }
+  .notice {
+    margin: 0 10px 4px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #e8f1fd;
+    font-size: 12px;
   }
   .pin-error {
     color: #c42b1c;

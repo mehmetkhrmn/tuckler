@@ -261,6 +261,35 @@ fn user_category_suggestions(category: i64, state: tauri::State<'_, StoreState>)
     Ok(rows.into_iter().map(ClipSummary::from).collect())
 }
 
+/// Menüdeki kasa diliminin kimliği; öğe kimlikleri burada kasa kayıtlarıdır.
+const VAULT_SLICE: &str = "vault";
+
+/// Kasa kayıtlarını menü satırı olarak verir; değerin kendisi yok.
+fn vault_rows(store: &Store, query: Option<&str>) -> Result<Vec<ClipSummary>, String> {
+    let q = query.map(|q| q.trim().to_lowercase()).unwrap_or_default();
+    Ok(store
+        .vault_entries()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|e| {
+            let preview = vault::token_label(&e.name, e.source_app.as_deref());
+            ClipSummary {
+                id: e.id,
+                kind: "text".into(),
+                size_bytes: preview.len(),
+                preview,
+                source_app: e.source_app,
+                last_used_at_ms: e.created_at_ms,
+                pinned: false,
+                category: None,
+                sensitive: false,
+                vault: true,
+            }
+        })
+        .filter(|s| q.is_empty() || s.preview.to_lowercase().contains(&q))
+        .collect())
+}
+
 fn parse_slice(id: &str) -> Result<Slice, String> {
     Slice::from_id(id).ok_or_else(|| format!("unknown slice: {id}"))
 }
@@ -299,8 +328,14 @@ fn menu_slices(state: tauri::State<'_, StoreState>) -> Result<MenuInfo, String> 
     let store = lock(&state)?;
     let active = store.active_project().map_err(|e| e.to_string())?;
     let id = active.id;
-    let view = settings::load(&store).map_err(|e| e.to_string())?.menu_view;
-    Ok(MenuInfo { slices: slices_in_order(&store)?, project: project_info(active, id), view })
+    let prefs = settings::load(&store).map_err(|e| e.to_string())?;
+    let mut slices = slices_in_order(&store)?;
+    // Kasa açıksa menüde ayrı "Vault" dilimi (OQ-96); seçilen değer doğrulamadan sonra yapıştırılır.
+    if prefs.vault_enabled {
+        let count = store.vault_entries().map_err(|e| e.to_string())?.len();
+        slices.push(SliceInfo { id: VAULT_SLICE.into(), count, name: None });
+    }
+    Ok(MenuInfo { slices, project: project_info(active, id), view: prefs.menu_view })
 }
 
 fn projects_with_active(store: &Store) -> Result<Vec<ProjectInfo>, String> {
@@ -346,6 +381,9 @@ fn set_active_project(id: i64, state: tauri::State<'_, StoreState>) -> Result<Ve
 
 #[tauri::command]
 fn slice_items(slice: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>, String> {
+    if slice == VAULT_SLICE {
+        return vault_rows(&*lock(&state)?, None);
+    }
     let slice = parse_slice(&slice)?;
     let store = state.0.lock().map_err(|_| "store lock poisoned".to_string())?;
     let rows = store.by_slice(slice, SLICE_ITEMS).map_err(|e| e.to_string())?;
@@ -358,6 +396,9 @@ fn search_items(
     slice: Option<String>,
     state: tauri::State<'_, StoreState>,
 ) -> Result<Vec<ClipSummary>, String> {
+    if slice.as_deref() == Some(VAULT_SLICE) {
+        return vault_rows(&*lock(&state)?, Some(&query));
+    }
     let within = slice.as_deref().map(parse_slice).transpose()?;
     // ">" ile başlayan yazı yalnızca kısayol arar (OQ-72).
     if within.is_none() && shortcuts::shortcuts_only(&query) {
@@ -1045,13 +1086,20 @@ async fn paste_item(
     menu: tauri::State<'_, MenuState>,
     vault: tauri::State<'_, vault_cmd::VaultState>,
 ) -> Result<(), String> {
-    let slice = parse_slice(&slice)?;
     let (content, prefs, vault_id) = {
         let store = store.0.lock().map_err(|_| "store lock poisoned".to_string())?;
-        let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
-        store.note_slice_use(slice).map_err(|e| e.to_string())?;
-        (content, settings::load(&store).unwrap_or_default(), store.item_vault(id).map_err(|e| e.to_string())?)
+        let prefs = settings::load(&store).unwrap_or_default();
+        if slice == VAULT_SLICE {
+            // Menüdeki Vault dilimi: kimlik doğrudan kasa kaydıdır.
+            (None, prefs, Some(id))
+        } else {
+            let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
+            store.note_slice_use(parse_slice(&slice)?).map_err(|e| e.to_string())?;
+            (Some(content), prefs, store.item_vault(id).map_err(|e| e.to_string())?)
+        }
     };
+    // Kasa değeri yapıştırıldıktan sonra pano eski içeriğine döner (OQ-97).
+    let mut restore: Option<Option<watcher::ClipContent>> = None;
     if let Some(vault_id) = vault_id {
         // Token: doğrulamadan sonra gerçek değer yapıştırılır. Hello penceresi
         // hedef uygulamanın üstünde açılır; menü önce gizlenir (odak kaybı onu zaten kapatır).
@@ -1064,8 +1112,9 @@ async fn paste_item(
             let _ = window.hide();
         })?;
         let text = vault_cmd::secret(&*lock(&store)?, vault_id)?;
+        restore = Some(watcher::read_snapshot().ok().and_then(|s| s.content));
         paste::write_secret(&text).map_err(|e| e.to_string())?;
-    } else {
+    } else if let Some(content) = content {
         let plain = prefs.plain_paste != alternate.unwrap_or(false);
         let content = if plain { paste::plain_only(content) } else { content };
         paste::write_clipboard(&content).map_err(|e| e.to_string())?;
@@ -1074,7 +1123,19 @@ async fn paste_item(
     window.hide().map_err(|e| e.to_string())?;
     match target {
         // Otomatik yapıştırma kapalıysa içerik yalnızca panoya gider.
-        Some(target) if prefs.auto_paste => paste::paste_to(target).map_err(|e| e.to_string()),
+        Some(target) if prefs.auto_paste => {
+            paste::paste_to(target).map_err(|e| e.to_string())?;
+            if let Some(previous) = restore {
+                // Hedef uygulama panoyu Ctrl+V'den biraz sonra okur; ondan sonra geri yükle.
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                match previous {
+                    Some(previous) => paste::write_clipboard(&previous),
+                    None => paste::clear_clipboard(),
+                }
+                .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
         Some(_) => Ok(()),
         // Hedef yoksa içerik panoda kalır; kullanıcı kendisi yapıştırabilir.
         None => Ok(()),

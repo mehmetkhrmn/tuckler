@@ -4,7 +4,7 @@
 //! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
 
 #[cfg(windows)]
-pub use win::{foreground_window, paste_to, write_clipboard, write_secret, WindowId};
+pub use win::{foreground_window, paste_to, write_clipboard, write_secret, clear_clipboard, WindowId};
 
 use crate::watcher::ClipContent;
 
@@ -88,9 +88,14 @@ mod win {
 
     /// Kasadan gelen değeri yazar; Windows pano geçmişine (Win+V) ve bulut eşitlemesine
     /// girmesin, diğer pano yöneticileri de kaydetmesin diye işaretlerle.
+    /// Hepsi tek pano oturumunda yazılır; ayrı açılışta Windows ek biçimleri reddeder (hata 1418).
     pub fn write_secret(text: &str) -> io::Result<()> {
-        write_clipboard(&ClipContent::Text { plain: text.to_string(), html: None, rtf: None })?;
         let _clip = Clipboard::new_attempts(10).map_err(to_io)?;
+        raw::empty().map_err(to_io)?;
+        raw::set_string_with(text, NoClear).map_err(to_io)?;
+        let marker = raw::register_format(OWN_MARKER_FORMAT)
+            .ok_or_else(|| io::Error::other("could not register marker format"))?;
+        raw::set_without_clear(marker.get(), &[0]).map_err(to_io)?;
         let zero = 0u32.to_le_bytes();
         for name in ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
             if let Some(fmt) = raw::register_format(name) {
@@ -98,6 +103,12 @@ mod win {
             }
         }
         Ok(())
+    }
+
+    /// Panoyu boşaltır (kasa değerini yapıştırdıktan sonra önceki içerik yoksa).
+    pub fn clear_clipboard() -> io::Result<()> {
+        let _clip = Clipboard::new_attempts(10).map_err(to_io)?;
+        raw::empty().map_err(to_io)
     }
 
     fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
