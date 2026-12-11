@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod category;
+pub mod fuzzy;
 pub mod hotkey;
 pub mod i18n;
 pub mod keystore;
@@ -1395,20 +1396,154 @@ async fn paste_item(
 }
 
 /// Depoyu açar: anahtar Credential Manager'dan, dosya yerel veri klasöründen.
-/// Açılışta saklama süresi dolan öğeler silinir.
+/// Açılışta saklama süresi dolan öğeler silinir. Geçmiş var ama anahtar yok ya da
+/// açmıyorsa (ör. Windows yeniden kuruldu) `None`: yeni anahtar üretilmez, uygulama
+/// kurtarma anahtarı sorarak açılır.
 #[cfg(windows)]
-fn open_store(app: &tauri::App) -> Result<Store, Box<dyn std::error::Error>> {
+fn open_store(app: &tauri::App) -> Result<Option<Store>, Box<dyn std::error::Error>> {
     use tauri::Manager;
     let dir = app.path().app_local_data_dir()?;
     std::fs::create_dir_all(&dir)?;
-    let (key, _created) = keystore::load_or_create(keystore::DEFAULT_TARGET)?;
-    let store = Store::open(&dir.join(DB_FILE), &key)?;
+    let path = dir.join(DB_FILE);
+    let has_history = std::fs::metadata(&path).is_ok_and(|m| m.len() > 0);
+    let store = match keystore::read(keystore::DEFAULT_TARGET)? {
+        Some(key) => match Store::open(&path, &key) {
+            Err(storage::StoreError::WrongKeyOrNotADatabase) if has_history => return Ok(None),
+            other => other?,
+        },
+        None if has_history => return Ok(None),
+        None => {
+            let key = keystore::generate_key()?;
+            keystore::write(keystore::DEFAULT_TARGET, &key)?;
+            Store::open(&path, &key)?
+        }
+    };
     let purged = store.purge_expired(std::time::SystemTime::now())?;
     if purged > 0 {
         eprintln!("tucklet: {purged} expired items removed");
     }
     enforce_quota(&store);
-    Ok(store)
+    Ok(Some(store))
+}
+
+/// Geçmiş açılamadı; uygulama yalnızca kurtarma ekranıyla çalışıyor.
+struct RecoveryState(bool);
+
+/// Kurtarma anahtarının kaydedildiğini kullanıcı onayladı mı (ayar anahtarı).
+const RECOVERY_SAVED: &str = "recovery_key_saved";
+
+/// Ana pencerenin açılışta bilmesi gerekenler: geçmiş kilitli mi, kurtarma
+/// anahtarı henüz gösterilmeli mi.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoveryStatus {
+    locked: bool,
+    show_key: bool,
+}
+
+#[tauri::command]
+fn recovery_status(app: tauri::AppHandle) -> RecoveryStatus {
+    use tauri::Manager;
+    let locked = app.try_state::<RecoveryState>().is_some_and(|r| r.0);
+    let saved = locked
+        || app
+            .try_state::<StoreState>()
+            .and_then(|s| s.0.lock().ok().and_then(|s| s.setting(RECOVERY_SAVED).ok().flatten()))
+            .is_some_and(|v| v == "1");
+    RecoveryStatus { locked, show_key: !saved }
+}
+
+/// Kurtarma anahtarı (veritabanı anahtarı, okunur biçimde).
+#[tauri::command]
+fn recovery_key(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    if app.try_state::<RecoveryState>().is_some_and(|r| r.0) {
+        return Err("History is locked".into());
+    }
+    #[cfg(windows)]
+    {
+        let key = keystore::read(keystore::DEFAULT_TARGET).map_err(|e| e.to_string())?.ok_or("Key not found")?;
+        Ok(keystore::encode_recovery(&key))
+    }
+    #[cfg(not(windows))]
+    Err("Not supported".into())
+}
+
+/// Kullanıcı kurtarma anahtarını kaydettiğini onayladı; bir daha kendiliğinden gösterilmez.
+#[tauri::command]
+fn recovery_key_saved(state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    state.0.lock().map_err(|e| e.to_string())?.set_setting(RECOVERY_SAVED, "1").map_err(|e| e.to_string())
+}
+
+/// Kurtarma anahtarını panoya koyar; geçmişe, Win+V'ye ve diğer pano yöneticilerine girmez.
+#[tauri::command]
+fn copy_recovery_key(app: tauri::AppHandle) -> Result<(), String> {
+    let text = recovery_key(app)?;
+    #[cfg(windows)]
+    return paste::write_secret(&text).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        Err("Not supported".into())
+    }
+}
+
+/// Kurtarma anahtarını kullanıcının seçtiği metin dosyasına yazar.
+#[tauri::command]
+fn save_recovery_key(path: String, app: tauri::AppHandle) -> Result<(), String> {
+    let text = recovery_key(app)?;
+    let body = format!(
+        "Tucklet recovery key\r\n\r\n{text}\r\n\r\nKeep this somewhere safe, away from this computer. \
+         If Windows is reinstalled, Tucklet asks for it to open your history.\r\n"
+    );
+    std::fs::write(path, body).map_err(|e| e.to_string())
+}
+
+/// Kilitli geçmişi kurtarma anahtarıyla açar: anahtar doğruysa Credential Manager'a
+/// yazılır ve uygulama yeniden başlar.
+#[tauri::command]
+fn unlock_with_recovery_key(key: String, app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let key = keystore::decode_recovery(&key).ok_or("That is not a valid recovery key")?;
+        let path = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(DB_FILE);
+        match Store::open(&path, &key) {
+            Ok(store) => drop(store),
+            Err(storage::StoreError::WrongKeyOrNotADatabase) => return Err("This recovery key does not open your history".into()),
+            Err(e) => return Err(e.to_string()),
+        }
+        keystore::write(keystore::DEFAULT_TARGET, &key).map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (key, app);
+        Err("Not supported".into())
+    }
+}
+
+/// Kilitli geçmişi bırakıp yeniden başlar. Eski dosya silinmez, yanına adı
+/// değiştirilerek konur; anahtar sonradan bulunursa geri getirilebilir.
+#[tauri::command]
+fn start_over_without_history(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        if !app.try_state::<RecoveryState>().is_some_and(|r| r.0) {
+            return Err("History is not locked".into());
+        }
+        let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        std::fs::rename(dir.join(DB_FILE), dir.join(format!("history-locked-{stamp}.db"))).map_err(|e| e.to_string())?;
+        keystore::delete(keystore::DEFAULT_TARGET).map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Not supported".into())
+    }
 }
 
 /// Hassas öğelerin süresi dolunca silinmesi: açılışta ve sonra 10 dakikada bir.
@@ -1546,6 +1681,13 @@ pub fn run() {
         .manage(IncognitoState::default())
         .manage(vault_cmd::VaultState::default())
         .invoke_handler(tauri::generate_handler![
+            recovery_status,
+            recovery_key,
+            recovery_key_saved,
+            copy_recovery_key,
+            save_recovery_key,
+            unlock_with_recovery_key,
+            start_over_without_history,
             window_key,
             window_keys_reset,
             get_settings,
@@ -1611,7 +1753,30 @@ pub fn run() {
             {
                 use tauri::{Emitter, Manager};
 
-                app.manage(StoreState(Mutex::new(open_store(app)?)));
+                // Geçmiş açılamazsa (anahtar kayıp) yalnızca kurtarma ekranı açılır. Komutlar
+                // çökmesin diye boş, bellek içi bir depo kullanılır; hiçbir şey diske yazılmaz.
+                let opened = open_store(app)?;
+                let locked = opened.is_none();
+                app.manage(RecoveryState(locked));
+                let store = match opened {
+                    Some(store) => store,
+                    None => Store::open_in_memory(&keystore::generate_key()?)?,
+                };
+                app.manage(StoreState(Mutex::new(store)));
+                if locked {
+                    if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                        // Tepsi simgesi yok; pencere kapanınca uygulama da kapanır.
+                        let handle = app.handle().clone();
+                        main.on_window_event(move |event| {
+                            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                                handle.exit(0);
+                            }
+                        });
+                    }
+                    return Ok(());
+                }
                 spawn_sensitive_purge(app.handle().clone());
                 let ocr_handle = app.handle().clone();
                 app.manage(ocr::spawn(move |f| ocr::locked(&ocr_handle.state::<StoreState>().0, f)));

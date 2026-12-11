@@ -10,7 +10,7 @@ Built with Rust, Tauri 2 and Svelte 5.
 
 - **Clipboard history:** text, files and images, with the source app. Duplicates are merged, and a disk quota removes the oldest unpinned items first.
 - **Quick menu:** opened with a global shortcut (Ctrl+Alt by default, or your own combination).
-  - Search history, then paste into the window you came from.
+  - Search history, then paste into the window you came from. Search forgives typos and missing letters.
   - Run app shortcuts from the same search box (type `calc` and press Enter).
 - **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tucklet suggests them from examples.
 - **Projects:** tag everything you copy while a project is active, and switch projects from the toast.
@@ -27,6 +27,7 @@ Built with Rust, Tauri 2 and Svelte 5.
   - Opened only after Windows Hello or a Tucklet PIN.
   - Values are pasted directly and never sent to the interface.
 - **Encryption at rest:** the history database uses SQLCipher. Its key is kept in Windows Credential Manager.
+  - A recovery key is shown at first start. If Windows is reinstalled, it opens the history again.
 - **10 interface languages:** English, Turkish, German, Spanish, French, Portuguese, Russian, Chinese, Japanese and Arabic.
 
 ## Performance

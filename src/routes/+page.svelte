@@ -3,7 +3,7 @@
   import { LANGUAGES, locale, t } from "$lib/i18n.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { open, save } from "@tauri-apps/plugin-dialog";
   import { onDestroy, onMount, tick } from "svelte";
 
   type ClipSummary = {
@@ -211,6 +211,76 @@
       if (text !== null) fullText[item.id] = text;
     } catch {
       // Silinmiş olabilir; liste yenilenince düzelir.
+    }
+  }
+
+  // Kurtarma anahtarı: ilk açılışta gösterilir, Ayarlar'dan yeniden açılır. Geçmiş
+  // açılamıyorsa (anahtar kayıp) pencere yalnızca kurtarma ekranını gösterir.
+  let locked = $state(false);
+  let recoveryKey = $state<string | null>(null);
+  let recoveryNote = $state<string | null>(null);
+  let unlockText = $state("");
+  let unlockError = $state<string | null>(null);
+  let unlocking = $state(false);
+
+  async function showRecoveryKey() {
+    recoveryNote = null;
+    try {
+      recoveryKey = await invoke<string>("recovery_key");
+    } catch (e) {
+      settingsError = String(e);
+    }
+  }
+
+  async function copyRecoveryKey() {
+    try {
+      await invoke("copy_recovery_key");
+      recoveryNote = t("Copied. It is not saved in your history.");
+    } catch (e) {
+      recoveryNote = String(e);
+    }
+  }
+
+  async function saveRecoveryKey() {
+    const path = await save({
+      title: t("Save recovery key"),
+      defaultPath: "Tucklet recovery key.txt",
+      filters: [{ name: t("Text file"), extensions: ["txt"] }],
+    });
+    if (!path) return;
+    try {
+      await invoke("save_recovery_key", { path });
+      recoveryNote = t("Saved. Keep the file away from this computer, e.g. on a USB stick.");
+    } catch (e) {
+      recoveryNote = String(e);
+    }
+  }
+
+  async function confirmRecoverySaved() {
+    await invoke("recovery_key_saved").catch(() => {});
+    recoveryKey = null;
+  }
+
+  async function unlockHistory() {
+    unlockError = null;
+    unlocking = true;
+    try {
+      // Doğruysa uygulama yeniden başlar.
+      await invoke("unlock_with_recovery_key", { key: unlockText });
+    } catch (e) {
+      unlockError = t(String(e));
+    } finally {
+      unlocking = false;
+    }
+  }
+
+  let confirmStartOver = $state(false);
+
+  async function startOver() {
+    try {
+      await invoke("start_over_without_history");
+    } catch (e) {
+      unlockError = String(e);
     }
   }
 
@@ -831,8 +901,14 @@
     window.addEventListener("blur", resetWindowKeys);
     window.addEventListener("keydown", onRecordKeyDown, true);
     window.addEventListener("keyup", onRecordKeyUp, true);
+    const status = await invoke<{ locked: boolean; showKey: boolean }>("recovery_status").catch(() => null);
+    if (status?.locked) {
+      locked = true;
+      return;
+    }
     loadSettings();
     loadHistory();
+    if (status?.showKey) showRecoveryKey();
   });
 
   onDestroy(() => {
@@ -913,6 +989,49 @@
   }}
 />
 
+{#if locked}
+  <main class="locked">
+    <h1>Tucklet</h1>
+    <h2>{t("Your history is locked")}</h2>
+    <p>
+      {t("Tucklet cannot find the key that opens your history. This happens after Windows is reinstalled or the Windows account changes. Enter the recovery key you saved when you started using Tucklet.")}
+    </p>
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        unlockHistory();
+      }}
+    >
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="recovery-input"
+        bind:value={unlockText}
+        placeholder="XXXX-XXXX-XXXX-…"
+        spellcheck="false"
+        autocomplete="off"
+        autofocus
+        aria-label={t("Recovery key")}
+      />
+      {#if unlockError}<p class="error">{unlockError}</p>{/if}
+      <div class="row">
+        <button type="submit" class="primary" disabled={unlocking || !unlockText.trim()}>{t("Unlock")}</button>
+      </div>
+    </form>
+    <p class="note">
+      {t("Lost the recovery key? You can start over with an empty history. The locked history is not deleted.")}
+      <button class="link" onclick={() => (confirmStartOver = true)}>{t("Start over")}</button>
+    </p>
+    {#if confirmStartOver}
+      <p class="note">
+        {t("Start over with an empty history? The locked history is kept as a file next to the new one, but Tucklet cannot open it without the recovery key.")}
+      </p>
+      <div class="row">
+        <button class="danger" onclick={startOver}>{t("Start over")}</button>
+        <button onclick={() => (confirmStartOver = false)}>{t("Cancel")}</button>
+      </div>
+    {/if}
+  </main>
+{:else}
 <main class:wide={tab === "history"}>
   <header>
     <h1>Tucklet</h1>
@@ -1161,6 +1280,11 @@
             {/each}
           </div>
         </div>
+        <div class="setting">
+          <span class="label">{t("Recovery key")}</span>
+          <button onclick={showRecoveryKey}>{t("Show…")}</button>
+        </div>
+        <p class="note">{t("Needed to open your history after Windows is reinstalled.")}</p>
         <h3>{t("Excluded apps")}</h3>
         <p class="note">{t("Nothing copied in these apps is saved, and no warning is shown.")}</p>
         {#if info.excludedApps.length}
@@ -1706,7 +1830,29 @@
       </form>
     </div>
   {/if}
+
+  {#if recoveryKey}
+    <div class="ask-backdrop" role="presentation">
+      <div class="ask recovery" role="dialog" aria-modal="true" aria-label={t("Your recovery key")}>
+        <h2>{t("Your recovery key")}</h2>
+        <p class="note">
+          {t("Your history is encrypted with a key that only this Windows account holds. If Windows is reinstalled, Tucklet needs this recovery key to open your history. Keep it somewhere safe, away from this computer.")}
+        </p>
+        <code class="recovery-key">{recoveryKey}</code>
+        <div class="row">
+          <button onclick={copyRecoveryKey}>{t("Copy")}</button>
+          <button onclick={saveRecoveryKey}>{t("Save to file…")}</button>
+        </div>
+        {#if recoveryNote}<p class="note">{recoveryNote}</p>{/if}
+        <div class="row">
+          <button class="primary" onclick={confirmRecoverySaved}>{t("I have saved it")}</button>
+          <button onclick={() => (recoveryKey = null)}>{t("Later")}</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </main>
+{/if}
 
 <style>
   :root {
@@ -1900,6 +2046,34 @@
     margin: 0;
     font-size: 15px;
   }
+  .ask.recovery {
+    max-width: 440px;
+  }
+  .recovery-key {
+    display: block;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line, rgb(128 128 128 / 30%));
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 14px;
+    line-height: 1.6;
+    word-spacing: 4px;
+    user-select: all;
+    overflow-wrap: anywhere;
+  }
+  main.locked {
+    max-width: 520px;
+    margin: 40px auto;
+  }
+  main.locked form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .recovery-input {
+    font-family: "Cascadia Mono", Consolas, monospace;
+  }
+
   input.pin {
     width: 110px;
   }

@@ -26,6 +26,10 @@ use crate::category::{self, Category};
 use crate::watcher::{ClipContent, ClipItem};
 
 /// Saklama süresi: 3 ay (90 gün). Sabitlenmiş öğeler silinmez.
+/// Bulanık aramada taranan en fazla öğe ve her öğeden bakılan karakter sayısı.
+const FUZZY_ITEMS: usize = 5000;
+const FUZZY_CHARS: usize = 1000;
+
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
@@ -360,9 +364,46 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Metin ve dosya adlarında büyük/küçük harf duyarsız arama, en son kullanılan önce.
-    /// `within` verilirse yalnızca o dilimin içinde aranır. Arama bütün projelere bakar.
+    /// Metin, dosya adları ve resimlerdeki yazıda arama. Önce aynen geçenler (en son
+    /// kullanılan önce), sonra yer kalırsa bulanık eşleşenler (yazım hatası, eksik harf;
+    /// en iyi eşleşen önce). `within` verilirse yalnızca o dilimin içinde aranır.
+    /// Arama bütün projelere bakar.
     pub fn search(&self, query: &str, within: Option<Slice>, limit: usize) -> Result<Vec<Row>> {
+        let mut rows = self.search_exact(query, within, limit)?;
+        if rows.len() >= limit || query.trim().is_empty() {
+            return Ok(rows);
+        }
+        let found: std::collections::HashSet<i64> = rows.iter().map(|r| r.id).collect();
+        let scope = within.unwrap_or(Slice::Recent).sql_filter();
+        // Her öğenin başı yeter; dev metinlerin tamamını taramak aramayı yavaşlatırdı.
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id, substr(COALESCE(plain, ''), 1, {FUZZY_CHARS}) || ' ' || substr(COALESCE(files, ''), 1, {FUZZY_CHARS})
+                    || ' ' || COALESCE((SELECT substr(text, 1, {FUZZY_CHARS}) FROM image_text WHERE item_id = items.id), '')
+             FROM items WHERE ({scope})
+             ORDER BY last_used_at_ms DESC, id DESC LIMIT {FUZZY_ITEMS}"
+        ))?;
+        let candidates = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut scored = Vec::new();
+        for (order, c) in candidates.enumerate() {
+            let (id, text) = c?;
+            if found.contains(&id) {
+                continue;
+            }
+            if let Some(s) = crate::fuzzy::score(query, &text) {
+                scored.push((s, order, id));
+            }
+        }
+        // En iyi puan önce; eşitlikte en son kullanılan önce.
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, _, id) in scored.into_iter().take(limit - rows.len()) {
+            if let Some(row) = self.row(id)? {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+
+    fn search_exact(&self, query: &str, within: Option<Slice>, limit: usize) -> Result<Vec<Row>> {
         let query = query.trim();
         if query.is_empty() {
             return Ok(Vec::new());
@@ -891,6 +932,21 @@ mod tests {
         assert_eq!(ids(&s.search("notlar", None, 10).unwrap()), ["Toplantı Notları"]);
         assert_eq!(ids(&s.search("%5", None, 10).unwrap()), ["indirim %50"]);
         assert!(s.search("   ", None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_tolerates_typos_after_exact_matches() {
+        let mut s = store();
+        s.record(&text_item("https://github.com/tauri-apps", at(1))).unwrap();
+        s.record(&text_item("gihtub sözlüğü", at(2))).unwrap();
+        s.record(&text_item("toplantı notları", at(3))).unwrap();
+        // Aynen geçen önce, yazım hatasıyla eşleşen sonra.
+        assert_eq!(ids(&s.search("gihtub", None, 10).unwrap()), ["gihtub sözlüğü", "https://github.com/tauri-apps"]);
+        assert_eq!(ids(&s.search("githb", None, 10).unwrap()), ["https://github.com/tauri-apps"]);
+        assert_eq!(ids(&s.search("toplanti notlari", None, 10).unwrap()), ["toplantı notları"]);
+        assert!(s.search("gitlab", None, 10).unwrap().is_empty());
+        // Sınır, aynen geçenler dolunca bulanık aramayı keser.
+        assert_eq!(s.search("gihtub", None, 1).unwrap().len(), 1);
     }
 
     #[test]

@@ -2,7 +2,9 @@
 //!
 //! Anahtar ilk açılışta işletim sisteminin rastgele sayı üretecinden üretilir
 //! ve kullanıcı hesabına bağlı (CRED_PERSIST_LOCAL_MACHINE) genel bir kimlik
-//! bilgisi olarak yazılır. Kurtarma anahtarı ayrı bir adımda eklenecek.
+//! bilgisi olarak yazılır. Windows yeniden kurulursa bu kayıt kaybolur; geçmiş
+//! o zaman kurtarma anahtarıyla açılır. Kurtarma anahtarı veritabanı anahtarının
+//! kendisidir, okunması ve yazılması kolay biçimde (Crockford Base32, 4'lü gruplar).
 
 use std::io;
 
@@ -16,6 +18,70 @@ pub fn generate_key() -> io::Result<Key> {
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(key)
+}
+
+/// Crockford Base32: karışan harfler (I, L, O, U) yok.
+const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// 256 bit = 52 karakter (son karakterin 4 biti boş).
+const RECOVERY_CHARS: usize = 52;
+
+/// Anahtarı kurtarma anahtarı olarak yazar: 13 grup, aralarında tire.
+pub fn encode_recovery(key: &Key) -> String {
+    let mut out = String::with_capacity(RECOVERY_CHARS + 12);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    let mut n = 0;
+    let mut push = |v: u32, out: &mut String| {
+        if n > 0 && n % 4 == 0 {
+            out.push('-');
+        }
+        out.push(ALPHABET[v as usize] as char);
+        n += 1;
+    };
+    for &b in key {
+        acc = (acc << 8) | u32::from(b);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            push((acc >> bits) & 31, &mut out);
+        }
+    }
+    if bits > 0 {
+        push((acc << (5 - bits)) & 31, &mut out);
+    }
+    out
+}
+
+/// Kurtarma anahtarını okur. Büyük/küçük harf, boşluk ve tire fark etmez; I ve L
+/// 1, O 0 sayılır. Geçersizse `None`.
+pub fn decode_recovery(text: &str) -> Option<Key> {
+    let mut values = Vec::with_capacity(RECOVERY_CHARS);
+    for c in text.chars() {
+        if c == '-' || c.is_whitespace() {
+            continue;
+        }
+        let c = match c.to_ascii_uppercase() {
+            'I' | 'L' => '1',
+            'O' => '0',
+            c => c,
+        };
+        values.push(ALPHABET.iter().position(|&a| a as char == c)? as u32);
+    }
+    if values.len() != RECOVERY_CHARS {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    let (mut acc, mut bits, mut i) = (0u32, 0u32, 0);
+    for v in values {
+        acc = (acc << 5) | v;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            key[i] = (acc >> bits) as u8;
+            i += 1;
+        }
+    }
+    // Kalan dolgu bitleri sıfır olmalı; değilse yazım hatası vardır.
+    (acc & ((1 << bits) - 1) == 0).then_some(key)
 }
 
 #[cfg(windows)]
@@ -136,5 +202,36 @@ mod tests {
         delete(&target).unwrap();
         assert_eq!(read(&target).unwrap(), None);
         delete(&target).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn recovery_key_round_trips_and_forgives_typing() {
+        let key: Key = std::array::from_fn(|i| (i as u8).wrapping_mul(37).wrapping_add(11));
+        let text = encode_recovery(&key);
+        assert_eq!(text.len(), 52 + 12);
+        assert_eq!(text.split('-').count(), 13);
+        assert_eq!(decode_recovery(&text), Some(key));
+        // Küçük harf, boşluk, tiresiz yazım ve O/0, I/1 karışıklığı tolere edilir.
+        let sloppy = text.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "i");
+        assert_eq!(decode_recovery(&sloppy), Some(key));
+        assert_eq!(decode_recovery(&[0u8; 32].map(|_| 0).iter().map(|_| "0").collect::<String>()), None);
+    }
+
+    #[test]
+    fn wrong_length_or_letters_are_refused() {
+        let text = encode_recovery(&[255; 32]);
+        assert_eq!(decode_recovery(&text[..text.len() - 1]), None);
+        assert_eq!(decode_recovery(&format!("{text}A")), None);
+        assert_eq!(decode_recovery(&text.replacen('Z', "U", 1)), None);
+        // Son karakterin boş bitleri dolu: yazım hatası.
+        let mut bad = text.clone();
+        bad.pop();
+        bad.push('Z');
+        assert_eq!(decode_recovery(&bad), None);
     }
 }
