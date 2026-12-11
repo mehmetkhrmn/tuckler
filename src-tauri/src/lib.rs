@@ -123,7 +123,44 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
     let mut store = store.lock().map_err(|_| "store lock poisoned".to_string())?;
     let id = store.record(&item).map_err(|e| e.to_string())?.id();
     enforce_quota(&store);
+    // Aynı uygulamada az önce kaydedilmiş hassas öğe varsa onunla bağlanır (OQ-88).
+    if let Err(e) = store.auto_link(id) {
+        eprintln!("tucklet: related links failed: {e}");
+    }
     Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
+}
+
+/// Bir öğeyle "related" bağlı öğeler (OQ-89).
+#[tauri::command]
+fn related_items(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>, String> {
+    let store = lock(&state)?;
+    let rows = store.related(id).map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(ClipSummary::from).collect())
+}
+
+/// Birçok öğenin "related" bağları tek seferde; bağı olmayan öğe listede yer almaz.
+#[tauri::command]
+fn related_map(
+    ids: Vec<i64>,
+    state: tauri::State<'_, StoreState>,
+) -> Result<std::collections::HashMap<i64, Vec<ClipSummary>>, String> {
+    let store = lock(&state)?;
+    let mut map = std::collections::HashMap::new();
+    for id in ids {
+        let rows = store.related(id).map_err(|e| e.to_string())?;
+        if !rows.is_empty() {
+            map.insert(id, rows.into_iter().map(ClipSummary::from).collect());
+        }
+    }
+    Ok(map)
+}
+
+/// İki öğeyi elle bağlar ya da bağı çözer.
+#[tauri::command]
+fn set_related(a: i64, b: i64, linked: bool, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let store = lock(&state)?;
+    if linked { store.link_items(a, b, true) } else { store.unlink_items(a, b) }.map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -548,6 +585,7 @@ fn toggle_incognito(app: &tauri::AppHandle) {
         label: if on { "Incognito on: not saving" } else { "Incognito off: saving again" },
         color: String::new(),
         project: String::new(),
+        related: 0,
     };
     if let Err(e) = show_toast(app, info) {
         eprintln!("tucklet: could not show toast: {e}");
@@ -613,6 +651,26 @@ pub struct ToastInfo {
     pub color: String,
     /// Etkin projenin adı; Pin'in yanında görünür ve tıklanınca proje listesi açılır.
     pub project: String,
+    /// Kopyanın "related" bağlı olduğu öğe sayısı; 0'dan büyükse bildirimde 🔗 görünür.
+    pub related: usize,
+}
+
+/// Kayıt bildirimi için etkin proje ve related sayısı.
+fn saved_toast_info(store: &Store, summary: &ClipSummary) -> ToastInfo {
+    let (color, project) = store
+        .active_project()
+        .ok()
+        .map(|p| (p.color, p.name))
+        .unwrap_or_else(|| ("#0a64d8".into(), String::new()));
+    ToastInfo {
+        kind: "saved",
+        id: Some(summary.id),
+        pinned: summary.pinned,
+        label: toast_label(summary),
+        color,
+        project,
+        related: store.related(summary.id).map(|r| r.len()).unwrap_or(0),
+    }
 }
 
 /// Bildirimde gösterilecek kategori adı: akıllı kategori varsa o, yoksa tür.
@@ -658,7 +716,11 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
 
     const OFFSET: i32 = 18;
     let cursor = app.cursor_position()?;
-    let (lw, lh) = if skipped { TOAST_SKIPPED_SIZE } else { TOAST_SAVED_SIZE };
+    let (mut lw, lh) = if skipped { TOAST_SKIPPED_SIZE } else { TOAST_SAVED_SIZE };
+    if info.related > 0 {
+        // 🔗 göstergesi için yer.
+        lw += 48.0;
+    }
     let scale = window.scale_factor()?;
     let size = tauri::PhysicalSize::new((lw * scale).round() as u32, (lh * scale).round() as u32);
     let (cx, cy) = (cursor.x as i32, cursor.y as i32);
@@ -822,6 +884,11 @@ fn open_menu(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     *app.state::<MenuState>().0.lock().map_err(|_| "menu lock poisoned")? = paste::foreground_window();
 
+    let position = {
+        let store = app.state::<StoreState>();
+        let store = store.0.lock().map_err(|_| "store lock poisoned")?;
+        settings::load(&store).map(|s| s.menu_position).unwrap_or_default()
+    };
     let cursor = app.cursor_position()?;
     let size = window.outer_size()?;
     if let Some(monitor) = app.monitor_from_point(cursor.x, cursor.y)? {
@@ -832,7 +899,12 @@ fn open_menu(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             width: area.size.width,
             height: area.size.height,
         };
-        let (x, y) = radial::place((cursor.x as i32, cursor.y as i32), (size.width, size.height), work);
+        // "Center": imlecin olduğu ekranın ortası.
+        let anchor = match position {
+            settings::MenuPosition::Cursor => (cursor.x as i32, cursor.y as i32),
+            settings::MenuPosition::Center => (work.x + work.width as i32 / 2, work.y + work.height as i32 / 2),
+        };
+        let (x, y) = radial::place(anchor, (size.width, size.height), work);
         window.set_position(PhysicalPosition::new(x, y))?;
     }
     window.show()?;
@@ -860,10 +932,26 @@ async fn save_anyway(
     let mut summary = record_decision(&state.0, watcher::decide_with_consent(snapshot))?
         .ok_or("clipboard no longer holds anything to save")?;
     // Uyarıya rağmen kaydedilen içerik hassastır ve süresi dolunca silinir.
-    lock(&state)?.mark_sensitive(summary.id).map_err(|e| e.to_string())?;
+    {
+        let store = lock(&state)?;
+        store.mark_sensitive(summary.id).map_err(|e| e.to_string())?;
+        // Aynı uygulamada ±2 dakika içinde kopyalananlarla "related" bağı.
+        store.auto_link(summary.id).map_err(|e| e.to_string())?;
+    }
     summary.sensitive = true;
-    // Başarısızlıkta bildirim açık kalır ve "Could not save" yazar.
-    hide_toast(&app);
+    // Başka kopyalarla bağlandıysa uyarı, 🔗 sayısıyla "Saved" bildirimine döner;
+    // yoksa kapanır. Başarısızlıkta bildirim açık kalır ve "Could not save" yazar.
+    let info = saved_toast_info(&*lock(&state)?, &summary);
+    if info.related > 0 {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = show_toast(&handle, info) {
+                eprintln!("tucklet: could not show toast: {e}");
+            }
+        });
+    } else {
+        hide_toast(&app);
+    }
     app.emit(EVENT_RECORDED, summary).map_err(|e| e.to_string())
 }
 
@@ -1005,6 +1093,9 @@ pub fn run() {
             item_user_categories,
             user_category_suggestions,
             recent_items,
+            related_items,
+            related_map,
+            set_related,
             menu_slices,
             slice_items,
             search_items,
@@ -1080,6 +1171,7 @@ pub fn run() {
                                     label,
                                     color: String::new(),
                                     project: String::new(),
+                                    related: 0,
                                 };
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {
@@ -1102,20 +1194,8 @@ pub fn run() {
                                     if summary.kind == "image" {
                                         handle.state::<ocr::Queue>().push(summary.id);
                                     }
-                                    let (color, project) = state
-                                        .0
-                                        .lock()
-                                        .ok()
-                                        .and_then(|s| s.active_project().ok())
-                                        .map(|p| (p.color, p.name))
-                                        .unwrap_or_else(|| ("#0a64d8".into(), String::new()));
-                                    let info = ToastInfo {
-                                        kind: "saved",
-                                        id: Some(summary.id),
-                                        pinned: summary.pinned,
-                                        label: toast_label(&summary),
-                                        color,
-                                        project,
+                                    let Ok(info) = state.0.lock().map(|s| saved_toast_info(&s, &summary)) else {
+                                        return;
                                     };
                                     let app = handle.clone();
                                     let _ = handle.run_on_main_thread(move || {

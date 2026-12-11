@@ -10,6 +10,7 @@
     label: string;
     color: string;
     project: string;
+    related: number;
   };
   type ProjectInfo = { id: number; name: string; color: string; active: boolean };
 
@@ -147,6 +148,11 @@
         <path d="M9.2 12h5.6M9.2 14.6h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" />
       </svg>
       <span class="text">Saved · <strong>{info.label}</strong></span>
+      {#if info.related > 0}
+        <span class="related" title="Linked with {info.related} related {info.related === 1 ? 'copy' : 'copies'}"
+          >🔗 {info.related}</span
+        >
+      {/if}
       <button class="pin" class:on={info.pinned} onclick={togglePin} aria-pressed={info.pinned}>
         {info.pinned ? "Pinned" : "Pin"}
       </button>
@@ -211,6 +217,14 @@
       --fg: #f2f2f7;
       --line: rgba(255, 255, 255, 0.12);
     }
+  }
+
+  .related {
+    font-size: 12px;
+    white-space: nowrap;
+    padding: 2px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
   }
 
   .toast.skipped {

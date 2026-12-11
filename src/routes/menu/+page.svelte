@@ -286,6 +286,23 @@
     return items[cursor - shortcuts.length];
   }
 
+  // İmleç hassas bir öğedeyken onunla "related" bağlı öğeler altında açılır (OQ-89).
+  let related = $state<{ id: number; rows: ClipSummary[] }>({ id: -1, rows: [] });
+  $effect(() => {
+    const item = currentItem();
+    if (!item?.sensitive) {
+      if (related.id !== -1) related = { id: -1, rows: [] };
+      return;
+    }
+    if (related.id === item.id) return;
+    const id = item.id;
+    invoke<ClipSummary[]>("related_items", { id })
+      .then((rows) => {
+        if (currentItem()?.id === id) related = { id, rows };
+      })
+      .catch(() => {});
+  });
+
   /// Enter: imleç kısayoldaysa onu açar, kopyadaysa yapıştırır.
   function activate() {
     if (cursor < shortcuts.length) runShortcut(shortcuts[cursor]);
@@ -786,6 +803,17 @@
               aria-label="Delete from history">×</button
             >
           </li>
+          {#if related.id === item.id}
+            {#each related.rows as r (r.id)}
+              <li class="related-row">
+                <button onclick={() => paste(r)} title="Related · click to paste">
+                  <span class="link" aria-hidden="true">↳</span>
+                  <span class="preview">{r.preview}</span>
+                  {#if r.sensitive}<span class="lock">🔒</span>{/if}
+                </button>
+              </li>
+            {/each}
+          {/if}
         {:else}
           {#if shortcuts.length === 0}
             <li class="none">
@@ -979,6 +1007,14 @@
   }
   li.row {
     position: relative;
+  }
+  li.related-row button {
+    padding-left: 22px;
+    font-size: 12px;
+    opacity: 0.85;
+  }
+  li.related-row .link {
+    opacity: 0.6;
   }
   li button.pin-toggle,
   li button.remove {

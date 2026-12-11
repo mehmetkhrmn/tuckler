@@ -36,6 +36,7 @@
     savedToast: boolean;
     skippedToast: boolean;
     menuView: "ring" | "list";
+    menuPosition: "cursor" | "center";
     secretSensitivity: "off" | "low" | "normal" | "high";
     personalSecrets: boolean;
     excludedApps: string[];
@@ -74,6 +75,10 @@
   let suggestions = $state<ClipSummary[]>([]);
   // Sağ tık menüsü: hangi kopya, nerede, hangi kategorilerde.
   let picker = $state<{ item: number; x: number; y: number; inside: number[] } | null>(null);
+  // "Related" bağları (OQ-88/89): öğe kimliği → bağlı öğeler.
+  let related = $state<Record<number, ClipSummary[]>>({});
+  // Elle bağlama: ilk seçilen öğe; sonra tıklanan öğe onunla bağlanır.
+  let linkFrom = $state<ClipSummary | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn[] = [];
 
@@ -245,6 +250,7 @@
       items = q
         ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
         : await invoke<ClipSummary[]>("slice_items", { slice });
+      related = await invoke<Record<number, ClipSummary[]>>("related_map", { ids: items.map((x) => x.id) });
       error = null;
     } catch (e) {
       error = String(e);
@@ -314,13 +320,25 @@
 
   async function openPicker(e: MouseEvent, item: number) {
     e.preventDefault();
-    if (categories.length === 0) return;
     try {
       const inside = await invoke<number[]>("item_user_categories", { item });
       picker = { item, x: e.clientX, y: e.clientY, inside };
     } catch (err) {
       error = String(err);
     }
+  }
+
+  function startLink(item: number) {
+    picker = null;
+    linkFrom = items.find((x) => x.id === item) ?? null;
+  }
+
+  /// Bağlama kipinde bir satıra tıklanınca iki öğe bağlanır.
+  async function finishLink(item: ClipSummary) {
+    const from = linkFrom;
+    linkFrom = null;
+    if (!from || from.id === item.id) return;
+    await act("set_related", { a: from.id, b: item.id, linked: true });
   }
 
   async function toggleIn(category: number) {
@@ -417,7 +435,6 @@
       { label: "Menu shortcut", value: "Ctrl+Alt (left keys, on their own)" },
     ],
     Menu: [
-      { label: "Position", value: "Next to the cursor" },
     ],
     Privacy: [
     ],
@@ -449,7 +466,10 @@
 <svelte:window
   onclick={() => (picker = null)}
   onkeydown={(e) => {
-    if (e.key === "Escape") picker = null;
+    if (e.key === "Escape") {
+      picker = null;
+      linkFrom = null;
+    }
   }}
 />
 
@@ -512,6 +532,23 @@
               aria-checked={info.menuView === "list"}
               class:current={info.menuView === "list"}
               onclick={() => change("menuView", "list")}>List</button
+            >
+          </div>
+        </div>
+        <div class="setting">
+          <span class="label">Position</span>
+          <div class="segmented" role="radiogroup" aria-label="Menu position">
+            <button
+              role="radio"
+              aria-checked={info.menuPosition === "cursor"}
+              class:current={info.menuPosition === "cursor"}
+              onclick={() => change("menuPosition", "cursor")}>Next to the cursor</button
+            >
+            <button
+              role="radio"
+              aria-checked={info.menuPosition === "center"}
+              class:current={info.menuPosition === "center"}
+              onclick={() => change("menuPosition", "center")}>Center of the screen</button
             >
           </div>
         </div>
@@ -814,9 +851,23 @@
         {:else if items.length === 0}
           <p class="empty">{query.trim() ? "Nothing found." : "Copy something and it will show up here."}</p>
         {:else}
-          <ul class="history">
+          {#if linkFrom}
+            <p class="linking">
+              Click a copy to link it with “{linkFrom.preview.slice(0, 40)}”.
+              <button onclick={() => (linkFrom = null)}>Cancel</button>
+            </p>
+          {/if}
+          <ul class="history" class:linking-mode={linkFrom}>
             {#each items as item (item.id)}
-              <li oncontextmenu={(e) => openPicker(e, item.id)}>
+              <li
+                oncontextmenu={(e) => openPicker(e, item.id)}
+                onclickcapture={(e) => {
+                  if (!linkFrom) return;
+                  e.stopPropagation();
+                  e.preventDefault();
+                  finishLink(item);
+                }}
+              >
                 <span class="kind {item.kind}"
                   >{kindLabel[item.kind]}{#if item.sensitive}<span
                       class="lock"
@@ -839,6 +890,22 @@
                   >
                 </span>
                 <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
+                {#if related[item.id]?.length}
+                  <div class="related">
+                    <span class="group">Related</span>
+                    {#each related[item.id] as r (r.id)}
+                      <span class="chip" title={r.preview}>
+                        {#if r.sensitive}🔒{/if}{r.preview.slice(0, 32)}
+                        <button onclick={() => copy(r.id)} title="Copy">{copiedId === r.id ? "Copied" : "Copy"}</button>
+                        <button
+                          onclick={() => act("set_related", { a: item.id, b: r.id, linked: false })}
+                          aria-label="Unlink"
+                          title="Unlink">×</button
+                        >
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -847,7 +914,14 @@
     </div>
     {#if picker}
       <div class="picker" style="left: {picker.x}px; top: {picker.y}px" role="menu">
-        <span class="group">Your categories</span>
+        <button
+          role="menuitem"
+          onclick={(e) => {
+            e.stopPropagation();
+            if (picker) startLink(picker.item);
+          }}>Link with another copy…</button
+        >
+        {#if categories.length}<span class="group">Your categories</span>{/if}
         {#each categories as c (c.id)}
           <button
             role="menuitemcheckbox"
@@ -981,6 +1055,46 @@
     flex: 1;
     min-width: 0;
   }
+  .related {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .related .group {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .related .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1px 2px 1px 6px;
+    font-size: 12px;
+    max-width: 100%;
+  }
+  .related .chip button {
+    font-size: 11px;
+    padding: 0 5px;
+  }
+  .linking {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #e8f1fd;
+    font-size: 13px;
+  }
+  .linking-mode li {
+    cursor: copy;
+  }
+
   .picker {
     position: fixed;
     z-index: 10;

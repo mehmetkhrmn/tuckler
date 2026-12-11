@@ -13,6 +13,7 @@ use crate::storage::{Result as StoreResult, Store};
 const SAVED_TOAST: &str = "saved_toast";
 const SKIPPED_TOAST: &str = "skipped_toast";
 const MENU_VIEW: &str = "menu_view";
+const MENU_POSITION: &str = "menu_position";
 const SHORTCUTS: &str = "shortcuts";
 const SECRET_SENSITIVITY: &str = "secret_sensitivity";
 const PERSONAL_SECRETS: &str = "personal_secrets";
@@ -92,6 +93,32 @@ pub enum MenuView {
     List,
 }
 
+/// Where the menu opens: next to the cursor, or the center of the screen under the cursor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MenuPosition {
+    #[default]
+    Cursor,
+    Center,
+}
+
+impl MenuPosition {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Cursor => "cursor",
+            Self::Center => "center",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "cursor" => Some(Self::Cursor),
+            "center" => Some(Self::Center),
+            _ => None,
+        }
+    }
+}
+
 impl MenuView {
     fn as_str(self) -> &'static str {
         match self {
@@ -117,6 +144,7 @@ pub struct Settings {
     /// The "Password not saved" warning.
     pub skipped_toast: bool,
     pub menu_view: MenuView,
+    pub menu_position: MenuPosition,
     /// Secret detector sensitivity (Layer 2).
     pub secret_sensitivity: Sensitivity,
     /// Count card numbers and national ID numbers as secret.
@@ -138,6 +166,7 @@ impl Default for Settings {
             saved_toast: true,
             skipped_toast: true,
             menu_view: MenuView::default(),
+            menu_position: MenuPosition::default(),
             secret_sensitivity: Sensitivity::default(),
             personal_secrets: true,
             excluded_apps: Vec::new(),
@@ -156,6 +185,7 @@ pub enum Change {
     SavedToast(bool),
     SkippedToast(bool),
     MenuView(MenuView),
+    MenuPosition(MenuPosition),
     SecretSensitivity(Sensitivity),
     PersonalSecrets(bool),
     ExcludedApps(Vec<String>),
@@ -174,6 +204,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         saved_toast: flag(store, SAVED_TOAST, true)?,
         skipped_toast: flag(store, SKIPPED_TOAST, true)?,
         menu_view: store.setting(MENU_VIEW)?.as_deref().and_then(MenuView::parse).unwrap_or_default(),
+        menu_position: store.setting(MENU_POSITION)?.as_deref().and_then(MenuPosition::parse).unwrap_or_default(),
         secret_sensitivity: store
             .setting(SECRET_SENSITIVITY)?
             .as_deref()
@@ -203,6 +234,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::SavedToast(b) => store.set_setting(SAVED_TOAST, on(b)),
         Change::SkippedToast(b) => store.set_setting(SKIPPED_TOAST, on(b)),
         Change::MenuView(v) => store.set_setting(MENU_VIEW, v.as_str()),
+        Change::MenuPosition(p) => store.set_setting(MENU_POSITION, p.as_str()),
         Change::SecretSensitivity(v) => store.set_setting(SECRET_SENSITIVITY, v.as_str()),
         Change::PersonalSecrets(b) => store.set_setting(PERSONAL_SECRETS, on(b)),
         Change::ExcludedApps(apps) => {
@@ -250,6 +282,7 @@ mod tests {
                 saved_toast: true,
                 skipped_toast: true,
                 menu_view: MenuView::Ring,
+                menu_position: MenuPosition::Cursor,
                 secret_sensitivity: Sensitivity::Normal,
                 personal_secrets: true,
                 excluded_apps: Vec::new(),
