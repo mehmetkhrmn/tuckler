@@ -1,5 +1,6 @@
 <script lang="ts">
   import Thumb from "$lib/Thumb.svelte";
+  import { t } from "$lib/i18n.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -29,7 +30,7 @@
   };
 
   const LABELS: Record<string, string> = {
-    vault: "🔐 Vault",
+    vault: "Vault",
     recent: "Recent",
     pinned: "Pinned",
     text: "Text",
@@ -218,7 +219,7 @@
         pinAsk = { id, slice, alternate };
         pinValue = "";
         pinError =
-          code === "wrong-pin" ? "Wrong PIN" : code === "pin-locked" ? "Too many tries; wait 30 s" : null;
+          code === "wrong-pin" ? t("Wrong PIN") : code === "pin-locked" ? t("Too many tries; wait 30 s") : null;
         return;
       }
       pinAsk = null;
@@ -289,7 +290,7 @@
   async function sendToVault(item: ClipSummary | undefined) {
     if (!item || openSlice === "vault" || item.vault) return;
     if (item.kind !== "text") {
-      say("Only text can go in the vault");
+      say(t("Only text can go in the vault"));
       return;
     }
     try {
@@ -299,9 +300,9 @@
         : items.filter((x) => x.id !== item.id);
       cursor = Math.min(cursor, Math.max(rowCount() - 1, 0));
       loadSlices();
-      say("Moved to the vault 🔐");
+      say(t("Moved to the vault") + " 🔐");
     } catch (e) {
-      say(String(e) === "vault-disabled" ? "Turn on the password vault in Settings first" : String(e));
+      say(String(e) === "vault-disabled" ? t("Turn on the password vault in Settings first") : String(e));
     }
   }
 
@@ -651,12 +652,14 @@
   }
 
   function label(id: string): string {
-    if (id === "project") return project?.name ?? "Project";
-    return slices.find((s) => s.id === id)?.name ?? LABELS[id] ?? id;
+    if (id === "project") return project?.name ?? t("Project");
+    if (id === "vault") return "🔐 " + t("Vault");
+    const name = slices.find((s) => s.id === id)?.name;
+    return name ?? (LABELS[id] ? t(LABELS[id]) : id);
   }
 
   function title(): string {
-    if (view === "search") return "Search";
+    if (view === "search") return t("Search");
     return openSlice ? label(openSlice) : "";
   }
 
@@ -696,15 +699,15 @@
         if (pinAsk) pasteWith(pinAsk.id, pinAsk.slice, pinAsk.alternate, pinValue);
       }}
     >
-      <span>🔐 Tucklet PIN</span>
+      <span>🔐 {t("Tucklet PIN")}</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label="Tucklet PIN" />
+      <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label={t("Tucklet PIN")} />
       {#if pinError}<span class="pin-error">{pinError}</span>{/if}
-      <button type="submit" disabled={pinValue.length < 4}>Paste</button>
+      <button type="submit" disabled={pinValue.length < 4}>{t("Paste")}</button>
     </form>
   {/if}
   {#if view === "ring"}
-    <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label="Tucklet menu">
+    <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label={t("Tucklet menu")}>
       {#each visible as slice, i (slice.id)}
         {@const pos = labelPos(i, visible.length)}
         {@const index = page * PAGE + i}
@@ -724,7 +727,7 @@
           <text x={pos.x} y={pos.y + 12} class="meta">{i + 1} · {slice.count}</text>
         </g>
       {/each}
-      <g class="center" role="button" tabindex="-1" aria-label="Close" onclick={close} onkeydown={() => {}}>
+      <g class="center" role="button" tabindex="-1" aria-label={t("Close")} onclick={close} onkeydown={() => {}}>
         <circle cx={C} cy={C} r={INNER - 8} />
         {#if project}
           <!-- Hangi projede olunduğu, Esc'in üstünde ve projenin renginde. -->
@@ -732,7 +735,7 @@
             >{project.name.length > 12 ? project.name.slice(0, 11) + "…" : project.name}<title>{project.name}</title></text
           >
         {/if}
-        <text x={C} y={pageCount > 1 ? C - 2 : C + 9}>{error ? "Error" : "Esc"}</text>
+        <text x={C} y={pageCount > 1 ? C - 2 : C + 9}>{error ? t("Error") : "Esc"}</text>
         {#if pageCount > 1}
           {#each Array(pageCount) as _, p}
             <circle
@@ -749,9 +752,9 @@
   {:else if view === "projects"}
     <section class="panel">
       <header>
-        <button class="back" onclick={back} aria-label="Back">‹</button>
-        <h1>Projects</h1>
-        <span class="hint">Middle click to close</span>
+        <button class="back" onclick={back} aria-label={t("Back")}>‹</button>
+        <h1>{t("Projects")}</h1>
+        <span class="hint">{t("Middle click to close")}</span>
       </header>
       <ul>
         {#each projects as p, i (p.id)}
@@ -768,7 +771,7 @@
                     if (e.key === "Enter") saveRename();
                   }}
                 />
-                <button class="small" onclick={saveRename}>Save</button>
+                <button class="small" onclick={saveRename}>{t("Save")}</button>
               </div>
             {:else}
               <div class="row" class:active={i === cursor}>
@@ -776,17 +779,17 @@
                   <span class="dot" style:background={p.color}></span>
                   <span class="preview">{p.name}</span>
                   <span class="count">{p.items}</span>
-                  {#if p.active}<span class="check" aria-label="Active">✓</span>{/if}
+                  {#if p.active}<span class="check" aria-label={t("Active")}>✓</span>{/if}
                 </button>
-                <button class="icon" onclick={() => startRename(p)} aria-label="Rename {p.name}">✎</button>
+                <button class="icon" onclick={() => startRename(p)} aria-label={t("Rename {name}", { name: p.name })}>✎</button>
                 {#if !p.isDefault}
                   <button
                     class="icon"
                     class:danger={confirmDeleteId === p.id}
                     onclick={() => deleteProject(p)}
-                    aria-label="Delete {p.name}"
+                    aria-label={t("Delete {name}", { name: p.name })}
                   >
-                    {confirmDeleteId === p.id ? "Delete?" : "×"}
+                    {confirmDeleteId === p.id ? t("Delete?") : "×"}
                   </button>
                 {/if}
               </div>
@@ -799,25 +802,25 @@
         <input
           bind:value={newName}
           maxlength="40"
-          placeholder="New project"
+          placeholder={t("New project")}
           spellcheck="false"
           onkeydown={(e) => {
             if (e.key === "Enter") createProject();
           }}
         />
-        <button class="small" onclick={createProject} disabled={!newName.trim()}>Create</button>
+        <button class="small" onclick={createProject} disabled={!newName.trim()}>{t("Create")}</button>
       </footer>
     </section>
   {:else}
     <section class="panel">
       <header>
-        <button class="back" onclick={back} aria-label="Back">‹</button>
+        <button class="back" onclick={back} aria-label={t("Back")}>‹</button>
         {#if view === "search"}
           <input
             bind:this={searchInput}
             bind:value={query}
             oninput={runSearch}
-            placeholder={openSlice ? `Search in ${label(openSlice)}` : "Search history"}
+            placeholder={openSlice ? t("Search in {name}", { name: label(openSlice) }) : t("Search history")}
             spellcheck="false"
           />
         {:else}
@@ -826,8 +829,8 @@
       </header>
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       {#if listMode && view === "search"}
-        <div class="chips" role="toolbar" aria-label="Categories">
-          <button class="chip" class:current={openSlice === null} onclick={() => chooseChip(null)}>All</button>
+        <div class="chips" role="toolbar" aria-label={t("Categories")}>
+          <button class="chip" class:current={openSlice === null} onclick={() => chooseChip(null)}>{t("All")}</button>
           {#each slices.filter((s) => s.count > 0 && s.id !== "recent") as s (s.id)}
             <button class="chip" class:current={openSlice === s.id} onclick={() => chooseChip(s.id)}
               >{label(s.id)}</button
@@ -845,7 +848,7 @@
               onmouseenter={() => (cursor = i)}
             >
               <span class="run" aria-hidden="true">▶</span>
-              <span class="preview">Open {sc.title}</span>
+              <span class="preview">{t("Open {name}", { name: t(sc.title) })}</span>
               <span class="tag">{sc.name}</span>
             </button>
           </li>
@@ -856,17 +859,17 @@
               class:active={i + shortcuts.length === cursor}
               onclick={() => (clickOpensLinks ? openLink(item) : paste(item))}
               onmouseenter={() => (cursor = i + shortcuts.length)}
-              title={clickOpensLinks ? "Click to open · Enter to paste" : undefined}
+              title={clickOpensLinks ? t("Click to open · Enter to paste") : undefined}
             >
               {#if view === "list" && i < 9}<span class="num">{i + 1}</span>{/if}
               {#if item.kind === "image"}<Thumb id={item.id} height={28} />{/if}
               <span class="preview">{item.preview}</span>
               {#if item.category && item.category !== openSlice}
-                <span class="tag">{CATEGORY_LABELS[item.category] ?? item.category}</span>
+                <span class="tag">{CATEGORY_LABELS[item.category] ? t(CATEGORY_LABELS[item.category]) : item.category}</span>
               {/if}
-              {#if item.sensitive}<span class="lock" title="Sensitive; deleted after a while">🔒</span>{/if}
-              {#if item.pinned}<span class="pin" aria-label="Pinned">●</span>{/if}
-              {#if clickOpensLinks}<span class="open" aria-label="Opens in browser">↗</span>{/if}
+              {#if item.sensitive}<span class="lock" title={t("Sensitive; deleted after a while")}>🔒</span>{/if}
+              {#if item.pinned}<span class="pin" aria-label={t("Pinned")}>●</span>{/if}
+              {#if clickOpensLinks}<span class="open" aria-label={t("Opens in browser")}>↗</span>{/if}
             </button>
             <button
               class="pin-toggle"
@@ -874,8 +877,8 @@
               class:on={item.pinned}
               onclick={() => togglePin(item)}
               tabindex="-1"
-              title={item.pinned ? "Unpin (P or middle click)" : "Pin (P or middle click)"}
-              aria-label={item.pinned ? "Unpin" : "Pin"}
+              title={item.pinned ? t("Unpin (P or middle click)") : t("Pin (P or middle click)")}
+              aria-label={item.pinned ? t("Unpin") : t("Pin")}
               aria-pressed={item.pinned}>●</button
             >
             <button
@@ -883,14 +886,14 @@
               class:shown={i + shortcuts.length === cursor}
               onclick={() => removeItem(item)}
               tabindex="-1"
-              title="Delete from history (Delete)"
-              aria-label="Delete from history">×</button
+              title={t("Delete from history (Delete)")}
+              aria-label={t("Delete from history")}>×</button
             >
           </li>
           {#if related.id === item.id}
             {#each related.rows as r (r.id)}
               <li class="related-row">
-                <button onclick={() => paste(r)} title="Related · click to paste">
+                <button onclick={() => paste(r)} title={t("Related · click to paste")}>
                   <span class="link" aria-hidden="true">↳</span>
                   <span class="preview">{r.preview}</span>
                   {#if r.sensitive}<span class="lock">🔒</span>{/if}
@@ -902,10 +905,10 @@
           {#if shortcuts.length === 0}
             <li class="none">
               {view === "search" && query.trim().startsWith(">")
-                ? "No shortcut with that name"
+                ? t("No shortcut with that name")
                 : view === "search" && query.trim()
-                  ? "No matches"
-                  : "Nothing here yet"}
+                  ? t("No matches")
+                  : t("Nothing here yet")}
             </li>
           {/if}
         {/each}

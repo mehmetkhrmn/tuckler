@@ -194,6 +194,45 @@
     [5120, "5 GB"],
   ] as const;
 
+  // Özel kota: listedeki değerlerden biri değilse "Özel" seçili görünür.
+  // Sınırlar settings.rs QUOTA_MIN_MB / QUOTA_MAX_MB ile aynı.
+  const QUOTA_MIN_MB = 10;
+  const QUOTA_MAX_MB = 1024 * 1024;
+  let customQuotaOpen = $state(false);
+  // type="number" kutusu bağlanınca değer sayı (boşsa null) gelir.
+  let customQuotaValue = $state<number | null>(null);
+  let customQuotaUnit = $state<"MB" | "GB">("GB");
+  const quotaIsCustom = $derived(info !== null && !QUOTAS.some(([v]) => v === info!.diskQuotaMb));
+
+  function openCustomQuota() {
+    const mb = info?.diskQuotaMb ?? 0;
+    if (mb > 0 && mb % 1024 === 0) {
+      customQuotaValue = mb / 1024;
+      customQuotaUnit = "GB";
+    } else if (mb > 0) {
+      customQuotaValue = mb;
+      customQuotaUnit = "MB";
+    } else {
+      customQuotaValue = null;
+      customQuotaUnit = "GB";
+    }
+    customQuotaOpen = true;
+  }
+
+  function customQuotaMb(): number | null {
+    const n = Number(customQuotaValue);
+    if (customQuotaValue === null || !Number.isFinite(n) || n <= 0) return null;
+    const mb = Math.round(customQuotaUnit === "GB" ? n * 1024 : n);
+    return Math.min(QUOTA_MAX_MB, Math.max(QUOTA_MIN_MB, mb));
+  }
+
+  async function saveCustomQuota() {
+    const mb = customQuotaMb();
+    if (mb === null) return;
+    await change("diskQuotaMb", mb);
+    customQuotaOpen = false;
+  }
+
   function sizeText(bytes: number) {
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
     if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -955,12 +994,54 @@
               <button
                 role="radio"
                 aria-checked={info.diskQuotaMb === value}
-                class:current={info.diskQuotaMb === value}
-                onclick={() => change("diskQuotaMb", value)}>{t(text)}</button
+                class:current={!customQuotaOpen && info.diskQuotaMb === value}
+                onclick={() => {
+                  customQuotaOpen = false;
+                  change("diskQuotaMb", value);
+                }}>{t(text)}</button
               >
             {/each}
+            <button
+              role="radio"
+              aria-checked={quotaIsCustom}
+              class:current={customQuotaOpen || quotaIsCustom}
+              onclick={openCustomQuota}
+              >{quotaIsCustom && !customQuotaOpen ? sizeText(info.diskQuotaMb * 1024 * 1024) : t("Custom")}</button
+            >
           </div>
         </div>
+        {#if customQuotaOpen}
+          <form
+            class="setting custom-quota"
+            onsubmit={(e) => {
+              e.preventDefault();
+              saveCustomQuota();
+            }}
+          >
+            <span class="label">{t("Custom quota")}</span>
+            <div class="custom-quota-fields">
+              <!-- svelte-ignore a11y_autofocus -->
+              <input
+                type="number"
+                min="1"
+                step="any"
+                inputmode="decimal"
+                autofocus
+                aria-label={t("Custom quota")}
+                bind:value={customQuotaValue}
+                onkeydown={(e) => {
+                  if (e.key === "Escape") customQuotaOpen = false;
+                }}
+              />
+              <select aria-label={t("Unit")} bind:value={customQuotaUnit}>
+                <option value="MB">MB</option>
+                <option value="GB">GB</option>
+              </select>
+              <button type="submit" class="primary" disabled={customQuotaMb() === null}>{t("Save")}</button>
+            </div>
+          </form>
+          <p class="note">{t("Between 10 MB and 1024 GB.")}</p>
+        {/if}
         <p class="note">
           {t("Copies use {size} now. Over the limit, the oldest copies that are not pinned are deleted first; pinned copies and the newest copy stay.", { size: sizeText(info.usedBytes) })}
         </p>
@@ -1239,6 +1320,8 @@
     font-size: 14px;
     color: #1b1b1b;
     background: #f7f7f7;
+    /* Yerli kontroller (açılır liste, kaydırma çubuğu, sayı okları) temaya uysun. */
+    color-scheme: light dark;
     --card: #fff;
     --line: #e5e5e5;
     --muted: #6b6b6b;
@@ -1564,6 +1647,15 @@
     border-left: none;
   }
 
+  .custom-quota-fields {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .custom-quota-fields input {
+    width: 90px;
+  }
+
   .switch {
     position: relative;
     width: 36px;
@@ -1607,14 +1699,52 @@
     outline-offset: 2px;
   }
 
-  input:not([type]) {
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="number"],
+  input[type="password"],
+  select {
     font: inherit;
     color: inherit;
-    background: transparent;
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 6px;
     padding: 4px 8px;
     min-width: 0;
+    outline: none;
+  }
+  input:not([type]):focus,
+  input[type="text"]:focus,
+  input[type="search"]:focus,
+  input[type="number"]:focus,
+  input[type="password"]:focus,
+  select:focus {
+    border-color: var(--accent);
+  }
+  input::placeholder {
+    color: var(--muted);
+  }
+  select {
+    cursor: pointer;
+    padding-inline-end: 26px;
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) 55%,
+      calc(100% - 9px) 55%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+  :global([dir="rtl"]) select {
+    background-position:
+      9px 55%,
+      14px 55%;
+  }
+  select option {
+    background: var(--card);
+    color: inherit;
   }
 
   ul {

@@ -724,6 +724,19 @@ fn toggle_incognito(app: &tauri::AppHandle) {
     }
 }
 
+/// Bildirim genişliği için dil çarpanı.
+fn toast_width_factor(app: &tauri::AppHandle) -> f64 {
+    use tauri::Manager;
+    let lang = app
+        .try_state::<StoreState>()
+        .and_then(|state| lock(&state).ok().and_then(|store| settings::load(&store).ok()))
+        .map_or("en", |s| i18n::current(&s.language));
+    match lang {
+        "en" | "zh" | "ja" => 1.0,
+        _ => 1.35,
+    }
+}
+
 /// Sistem tepsisi simgesi ve menüsü: Settings, Incognito mode, Quit (OQ-76).
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -871,6 +884,8 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
         // "Save to vault" düğmesi için yer.
         lw += 104.0;
     }
+    // Çeviriler İngilizceden uzun olabilir; düğmeler taşmasın diye pencere genişler.
+    lw *= toast_width_factor(app);
     let scale = window.scale_factor()?;
     let size = tauri::PhysicalSize::new((lw * scale).round() as u32, (lh * scale).round() as u32);
     let (cx, cy) = (cursor.x as i32, cursor.y as i32);

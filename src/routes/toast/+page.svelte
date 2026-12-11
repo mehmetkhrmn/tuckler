@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import { t } from "$lib/i18n.svelte";
 
   type ToastInfo = {
     kind: "saved" | "skipped" | "notice";
@@ -127,7 +128,7 @@
           <circle cx="15.5" cy="13" r="2.6" fill="none" stroke="#fff" stroke-width="1.6" />
           <path d="M11 13h2M5 9h14" stroke="#fff" stroke-width="1.6" />
         </svg>
-        <span class="text">{info.label}</span>
+        <span class="text">{t(info.label)}</span>
       </div>
     {:else if info.kind === "skipped"}
       <div
@@ -142,11 +143,11 @@
           <rect x="7" y="11" width="10" height="7.5" rx="1.5" fill="#fff" />
           <path d="M9.2 11V9a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="#fff" stroke-width="1.6" />
         </svg>
-        <span class="text">{saveError ? "Could not save" : `${info.label} not saved`}</span>
+        <span class="text">{saveError ? t("Could not save") : t("{label} not saved", { label: t(info.label) })}</span>
         {#if info.vault}
-          <button onclick={saveToVault} disabled={saving}>Save to vault</button>
+          <button onclick={saveToVault} disabled={saving}>{t("Save to vault")}</button>
         {/if}
-        <button onclick={saveAnyway} disabled={saving}>Save anyway</button>
+        <button onclick={saveAnyway} disabled={saving}>{t("Save anyway")}</button>
       </div>
     {:else}
     <div
@@ -164,17 +165,17 @@
         <path d="M14.5 6.5V9H17" fill="none" stroke="var(--accent)" stroke-width="1.2" />
         <path d="M9.2 12h5.6M9.2 14.6h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" />
       </svg>
-      <span class="text">Saved · <strong>{info.label}</strong></span>
+      <span class="text">{t("Saved")} · <strong>{t(info.label)}</strong></span>
       {#if info.related > 0}
-        <span class="related" title="Linked with {info.related} related {info.related === 1 ? 'copy' : 'copies'}"
+        <span class="related" title={t("Linked with related copies: {count}", { count: info.related })}
           >🔗 {info.related}</span
         >
       {/if}
       <button class="pin" class:on={info.pinned} onclick={togglePin} aria-pressed={info.pinned}>
-        {info.pinned ? "Pinned" : "Pin"}
+        {info.pinned ? t("Pinned") : t("Pin")}
       </button>
       {#if info.project}
-        <button class="project" onclick={toggleProjects} aria-expanded={open} title="Change project">
+        <button class="project" onclick={toggleProjects} aria-expanded={open} title={t("Change project")}>
           <span class="dot"></span><span class="name">{info.project}</span><span class="caret">▾</span>
         </button>
       {/if}

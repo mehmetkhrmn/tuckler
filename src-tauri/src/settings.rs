@@ -33,6 +33,15 @@ pub const VAULT_PIN: &str = "vault_pin";
 /// Quota choices on the settings screen, in MB; 0 means unlimited.
 pub const QUOTA_CHOICES_MB: [u32; 5] = [0, 100, 500, 1024, 5120];
 
+/// Smallest and largest custom quota in MB; a tiny quota would delete almost everything.
+pub const QUOTA_MIN_MB: u32 = 10;
+pub const QUOTA_MAX_MB: u32 = 1024 * 1024;
+
+/// A quota as stored: 0 stays unlimited, anything else is kept within the bounds.
+pub fn clamp_quota(mb: u32) -> u32 {
+    if mb == 0 { 0 } else { mb.clamp(QUOTA_MIN_MB, QUOTA_MAX_MB) }
+}
+
 /// How long items saved with "Save anyway" are kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -274,7 +283,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
-        Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &mb.to_string()),
+        Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &clamp_quota(mb).to_string()),
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
         Change::VaultForm(f) => store.set_setting(VAULT_FORM, f.as_str()),
         Change::VaultUnlock(u) => store.set_setting(VAULT_UNLOCK, u.as_str()),
@@ -304,6 +313,19 @@ pub fn shortcuts(store: &Store) -> StoreResult<Vec<shortcuts::Shortcut>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_quotas_stay_within_bounds() {
+        let s = store();
+        apply(&s, Change::DiskQuotaMb(250)).unwrap();
+        assert_eq!(load(&s).unwrap().disk_quota_mb, 250);
+        apply(&s, Change::DiskQuotaMb(3)).unwrap();
+        assert_eq!(load(&s).unwrap().disk_quota_mb, QUOTA_MIN_MB);
+        apply(&s, Change::DiskQuotaMb(u32::MAX)).unwrap();
+        assert_eq!(load(&s).unwrap().disk_quota_mb, QUOTA_MAX_MB);
+        apply(&s, Change::DiskQuotaMb(0)).unwrap();
+        assert_eq!(load(&s).unwrap().disk_quota_mb, 0);
+    }
     use crate::shortcuts::{Config, Custom};
 
     fn store() -> Store {
