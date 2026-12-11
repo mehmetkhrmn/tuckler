@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Сочетания для меню и режима инкогнито должны различаться",
   "Click to show all": "Щёлкните, чтобы показать полностью",
   "Show less": "Свернуть",
+  "Snippets": "Шаблоны",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Введите имя шаблона в поиске меню и нажмите Enter, чтобы вставить его, или откройте раздел «Шаблоны». {date}, {time} и {clipboard} в тексте заполняются при вставке.",
+  "e.g. sign": "напр. подпись",
+  "New snippet": "Новый шаблон",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Шаблонов пока нет. Можно также щёлкнуть копию правой кнопкой и выбрать «Сохранить как шаблон».",
+  "Save as snippet…": "Сохранить как шаблон…",
+  "A name is 1-20 letters or digits, without spaces": "Имя — от 1 до 20 букв или цифр, без пробелов",
+  "Write the snippet's text": "Введите текст шаблона",
+  "The text is too long": "Текст слишком длинный",
+  "A snippet with this name already exists": "Шаблон с таким именем уже есть",
 };
 
 export default dict;

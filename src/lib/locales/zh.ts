@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "菜单和无痕模式的快捷键必须不同",
   "Click to show all": "点击显示全部",
   "Show less": "收起",
+  "Snippets": "片段",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "在菜单搜索框中输入片段名称并按 Enter 即可粘贴，或打开“片段”分区。文本中的 {date}、{time} 和 {clipboard} 会在粘贴时填入。",
+  "e.g. sign": "例如 sign",
+  "New snippet": "新建片段",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "还没有片段。也可以右键单击一条复制内容并选择“另存为片段”。",
+  "Save as snippet…": "另存为片段…",
+  "A name is 1-20 letters or digits, without spaces": "名称为 1–20 个字母或数字，不含空格",
+  "Write the snippet's text": "请输入片段文本",
+  "The text is too long": "文本太长",
+  "A snippet with this name already exists": "已有同名片段",
 };
 
 export default dict;

@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "يجب أن يختلف اختصارا القائمة والوضع الخفي",
   "Click to show all": "انقر لعرض الكل",
   "Show less": "عرض أقل",
+  "Snippets": "المقتطفات",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "اكتب اسم المقتطف في بحث القائمة واضغط Enter للصقه، أو افتح قسم المقتطفات. تُملأ {date} و{time} و{clipboard} في النص عند اللصق.",
+  "e.g. sign": "مثل sign",
+  "New snippet": "مقتطف جديد",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "لا توجد مقتطفات بعد. يمكنك أيضًا النقر بزر الماوس الأيمن على نسخة واختيار حفظ كمقتطف.",
+  "Save as snippet…": "حفظ كمقتطف…",
+  "A name is 1-20 letters or digits, without spaces": "الاسم من 1 إلى 20 حرفًا أو رقمًا، دون مسافات",
+  "Write the snippet's text": "اكتب نص المقتطف",
+  "The text is too long": "النص طويل جدًا",
+  "A snippet with this name already exists": "يوجد مقتطف بهذا الاسم بالفعل",
 };
 
 export default dict;

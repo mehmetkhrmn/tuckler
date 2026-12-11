@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Menü ve gizli mod kısayolları farklı olmalı",
   "Click to show all": "Tamamını görmek için tıkla",
   "Show less": "Daha az göster",
+  "Snippets": "Snippetler",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Yapıştırmak için menüdeki arama kutusuna snippetin adını yazıp Enter'a bas ya da Snippetler dilimini aç. Metindeki {date}, {time} ve {clipboard} yapıştırılırken doldurulur.",
+  "e.g. sign": "ör. imza",
+  "New snippet": "Yeni snippet",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Henüz snippet yok. Bir kopyaya sağ tıklayıp Snippet olarak kaydet'i de seçebilirsin.",
+  "Save as snippet…": "Snippet olarak kaydet…",
+  "A name is 1-20 letters or digits, without spaces": "Ad 1-20 harf ya da rakamdır, boşluk olmaz",
+  "Write the snippet's text": "Snippetin metnini yaz",
+  "The text is too long": "Metin çok uzun",
+  "A snippet with this name already exists": "Bu adda bir snippet zaten var",
 };
 
 export default dict;

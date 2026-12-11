@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Os atalhos do menu e do modo anônimo devem ser diferentes",
   "Click to show all": "Clique para ver tudo",
   "Show less": "Mostrar menos",
+  "Snippets": "Trechos",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Digite o nome de um trecho na pesquisa do menu e pressione Enter para colá-lo, ou abra a seção Trechos. {date}, {time} e {clipboard} no texto são preenchidos ao colar.",
+  "e.g. sign": "ex. assinatura",
+  "New snippet": "Novo trecho",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Ainda não há trechos. Você também pode clicar com o botão direito em uma cópia e escolher Salvar como trecho.",
+  "Save as snippet…": "Salvar como trecho…",
+  "A name is 1-20 letters or digits, without spaces": "Um nome tem de 1 a 20 letras ou dígitos, sem espaços",
+  "Write the snippet's text": "Escreva o texto do trecho",
+  "The text is too long": "O texto é longo demais",
+  "A snippet with this name already exists": "Já existe um trecho com este nome",
 };
 
 export default dict;

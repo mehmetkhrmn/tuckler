@@ -4,7 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
 
   type ClipSummary = {
     id: number;
@@ -65,7 +65,71 @@
     shortcuts: Shortcut[];
   };
 
-  let tab = $state<"settings" | "history">("history");
+  let tab = $state<"settings" | "history" | "snippets">("history");
+
+  // --- Snippetler (OQ-99 – OQ-102) ---
+  type Snippet = { id: number; name: string; body: string; lastUsedAtMs: number };
+  let snippets = $state<Snippet[]>([]);
+  let snippetsError = $state<string | null>(null);
+  // Açık düzenleyici: `id` yoksa yeni snippet.
+  let snipEdit = $state<{ id: number | null; name: string; body: string; error: string | null } | null>(null);
+  let snipConfirmDelete = $state<number | null>(null);
+  let snipNameInput = $state<HTMLInputElement | null>(null);
+
+  async function loadSnippets() {
+    try {
+      snippets = await invoke<Snippet[]>("list_snippets");
+      snippetsError = null;
+    } catch (e) {
+      snippetsError = String(e);
+    }
+  }
+
+  function openSnippetEditor(s: { id: number | null; name: string; body: string }) {
+    snipEdit = { ...s, error: null };
+    snipConfirmDelete = null;
+    tick().then(() => snipNameInput?.focus());
+  }
+
+  async function saveSnippet() {
+    if (!snipEdit) return;
+    try {
+      await invoke("save_snippet", { id: snipEdit.id, name: snipEdit.name, body: snipEdit.body });
+      snipEdit = null;
+      await loadSnippets();
+    } catch (e) {
+      if (snipEdit) snipEdit.error = String(e);
+    }
+  }
+
+  async function deleteSnippet(id: number) {
+    try {
+      await invoke("delete_snippet", { id });
+      snipConfirmDelete = null;
+      if (snipEdit?.id === id) snipEdit = null;
+      await loadSnippets();
+    } catch (e) {
+      snippetsError = String(e);
+    }
+  }
+
+  function showSnippets() {
+    tab = "snippets";
+    loadSnippets();
+  }
+
+  /// Kopyalar sekmesinde sağ tık › "Save as snippet…": tam metinle düzenleyici açılır.
+  async function saveAsSnippet(item: number) {
+    picker = null;
+    try {
+      const text = await invoke<string | null>("item_text", { id: item });
+      if (text === null) return;
+      showSnippets();
+      openSnippetEditor({ id: null, name: "", body: text });
+    } catch (e) {
+      error = String(e);
+    }
+  }
   let info = $state<SettingsInfo | null>(null);
   let settingsError = $state<string | null>(null);
   let shortcutError = $state<string | null>(null);
@@ -740,6 +804,7 @@
           loadHistory();
         }}>{t("Copies")}</button
       >
+      <button class:current={tab === "snippets"} onclick={showSnippets}>{t("Snippets")}</button>
       <button
         class:current={tab === "settings"}
         onclick={() => {
@@ -1165,6 +1230,74 @@
         </p>
       </section>
     {/if}
+  {:else if tab === "snippets"}
+    <section>
+      <h2>{t("Snippets")}</h2>
+      <p class="note">
+        {t("Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.")}
+      </p>
+      {#if snippetsError}<p class="error">{snippetsError}</p>{/if}
+      {#if snipEdit}
+        <form
+          class="snippet-edit"
+          onsubmit={(e) => {
+            e.preventDefault();
+            saveSnippet();
+          }}
+        >
+          <label>
+            <span class="label">{t("Name")}</span>
+            <input
+              type="text"
+              bind:this={snipNameInput}
+              bind:value={snipEdit.name}
+              maxlength="20"
+              placeholder={t("e.g. sign")}
+              onkeydown={(e) => e.key === "Escape" && (snipEdit = null)}
+            />
+          </label>
+          <label>
+            <span class="label">{t("Text")}</span>
+            <textarea
+              bind:value={snipEdit.body}
+              rows="8"
+              onkeydown={(e) => {
+                if (e.key === "Escape") snipEdit = null;
+                else if (e.key === "Enter" && e.ctrlKey) saveSnippet();
+              }}
+            ></textarea>
+          </label>
+          {#if snipEdit.error}<p class="error">{t(snipEdit.error)}</p>{/if}
+          <div class="row">
+            <button type="submit" class="primary">{t("Save")}</button>
+            <button type="button" onclick={() => (snipEdit = null)}>{t("Cancel")}</button>
+          </div>
+        </form>
+      {:else}
+        <button class="primary" onclick={() => openSnippetEditor({ id: null, name: "", body: "" })}>{t("New snippet")}</button>
+      {/if}
+      {#if snippets.length === 0}
+        <p class="note">{t("No snippets yet. You can also right-click a copy and choose Save as snippet.")}</p>
+      {:else}
+        <ul class="snippets">
+          {#each snippets as s (s.id)}
+            <li>
+              <span class="snip-name">{s.name}</span>
+              <span class="snip-body" title={s.body}>{s.body}</span>
+              <span class="actions">
+                {#if snipConfirmDelete === s.id}
+                  <button class="danger" onclick={() => deleteSnippet(s.id)}>{t("Delete")}</button>
+                  <button onclick={() => (snipConfirmDelete = null)}>{t("Cancel")}</button>
+                {:else}
+                  <button onclick={() => openSnippetEditor(s)}>{t("Edit")}</button>
+                  <button onclick={() => (snipConfirmDelete = s.id)} aria-label={t("Delete")} title={t("Delete")}>×</button>
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
   {:else}
     <div class="copies">
       <aside aria-label={t("Categories")}>
@@ -1396,6 +1529,15 @@
               e.stopPropagation();
               if (picker) moveToVault(picker.item);
             }}>{t("Move to vault…")}</button
+          >
+        {/if}
+        {#if items.find((x) => x.id === picker?.item)?.kind !== "image" && !items.find((x) => x.id === picker?.item)?.vault}
+          <button
+            role="menuitem"
+            onclick={(e) => {
+              e.stopPropagation();
+              if (picker) saveAsSnippet(picker.item);
+            }}>{t("Save as snippet…")}</button
           >
         {/if}
         {#if categories.length}<span class="group">{t("Your categories")}</span>{/if}
@@ -1755,6 +1897,62 @@
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--line);
+  }
+
+  .snippet-edit {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0 12px;
+  }
+  .snippet-edit label {
+    display: grid;
+    gap: 4px;
+  }
+  .snippet-edit input {
+    max-width: 240px;
+  }
+  .snippet-edit .row {
+    display: flex;
+    gap: 8px;
+  }
+  textarea {
+    font: inherit;
+    color: inherit;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+    resize: vertical;
+    outline: none;
+  }
+  textarea:focus {
+    border-color: var(--accent);
+  }
+  ul.snippets {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+  }
+  ul.snippets li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .snip-name {
+    font-weight: 600;
+  }
+  .snip-body {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    color: var(--muted);
+  }
+  button.danger {
+    color: #c42b1c;
   }
 
   .note {

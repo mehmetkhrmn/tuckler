@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "メニューとシークレット モードのショートカットは別にしてください",
   "Click to show all": "クリックしてすべて表示",
   "Show less": "表示を減らす",
+  "Snippets": "スニペット",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "メニューの検索欄にスニペット名を入力して Enter を押すと貼り付けられます。スニペットの区画から開くこともできます。テキスト内の {date}、{time}、{clipboard} は貼り付け時に埋められます。",
+  "e.g. sign": "例: sign",
+  "New snippet": "新しいスニペット",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "スニペットはまだありません。コピーを右クリックして「スニペットとして保存」を選ぶこともできます。",
+  "Save as snippet…": "スニペットとして保存…",
+  "A name is 1-20 letters or digits, without spaces": "名前は 1〜20 文字の英数字で、スペースは使えません",
+  "Write the snippet's text": "スニペットのテキストを入力してください",
+  "The text is too long": "テキストが長すぎます",
+  "A snippet with this name already exists": "同じ名前のスニペットがすでにあります",
 };
 
 export default dict;

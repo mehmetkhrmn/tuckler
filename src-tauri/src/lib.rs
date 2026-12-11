@@ -10,6 +10,7 @@ pub mod radial;
 pub mod secret;
 pub mod settings;
 pub mod shortcuts;
+pub mod snippet;
 pub mod user_category;
 pub mod storage;
 pub mod thumbnail;
@@ -291,6 +292,80 @@ fn vault_rows(store: &Store, query: Option<&str>) -> Result<Vec<ClipSummary>, St
         .collect())
 }
 
+/// Menüdeki snippet diliminin kimliği; öğe kimlikleri burada snippet kimlikleridir.
+const SNIPPETS_SLICE: &str = "snippets";
+
+/// Snippetleri menü satırı olarak verir: önizleme "ad · metin".
+fn snippet_rows(store: &Store, query: Option<&str>) -> Result<Vec<ClipSummary>, String> {
+    let q = query.map(|q| q.trim().to_lowercase()).unwrap_or_default();
+    Ok(store
+        .snippets()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q) || s.body.to_lowercase().contains(&q))
+        .map(|s| {
+            let body: String = s.body.split_whitespace().collect::<Vec<_>>().join(" ");
+            let preview: String = format!("{} · {body}", s.name).chars().take(200).collect();
+            ClipSummary {
+                id: s.id,
+                kind: "text".into(),
+                size_bytes: s.body.len(),
+                preview,
+                source_app: None,
+                last_used_at_ms: s.last_used_at_ms.max(0) as u64,
+                pinned: false,
+                category: None,
+                sensitive: false,
+                vault: false,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn list_snippets(state: tauri::State<'_, StoreState>) -> Result<Vec<snippet::Snippet>, String> {
+    lock(&state)?.snippets().map_err(|e| e.to_string())
+}
+
+/// Snippeti kaydeder (`id` yoksa yeni). Hata metni arayüzde çevrilir.
+#[tauri::command]
+fn save_snippet(
+    id: Option<i64>,
+    name: String,
+    body: String,
+    state: tauri::State<'_, StoreState>,
+) -> Result<snippet::Snippet, String> {
+    lock(&state)?.save_snippet(id, &name, &body).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_snippet(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    lock(&state)?.delete_snippet(id).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Menü aramasına uyan snippetler (adı tam yazılınca ya da ">" ile).
+#[tauri::command]
+fn find_snippets(query: String, state: tauri::State<'_, StoreState>) -> Result<Vec<snippet::Snippet>, String> {
+    let all = lock(&state)?.snippets().map_err(|e| e.to_string())?;
+    Ok(snippet::matching(&all, &query))
+}
+
+/// Snippetin yapıştırılacak metni: değişkenler şimdi doldurulur.
+#[cfg(windows)]
+fn snippet_text(body: &str) -> String {
+    let (date, time) = snippet::local_date_time();
+    let clipboard = if snippet::wants_clipboard(body) {
+        match watcher::read_snapshot().ok().and_then(|s| s.content) {
+            Some(watcher::ClipContent::Text { plain, .. }) => plain,
+            _ => String::new(),
+        }
+    } else {
+        String::new()
+    };
+    snippet::expand(body, &snippet::Vars { date, time, clipboard })
+}
+
 fn parse_slice(id: &str) -> Result<Slice, String> {
     Slice::from_id(id).ok_or_else(|| format!("unknown slice: {id}"))
 }
@@ -335,6 +410,11 @@ fn menu_slices(state: tauri::State<'_, StoreState>) -> Result<MenuInfo, String> 
     if prefs.vault_enabled {
         let count = store.vault_entries().map_err(|e| e.to_string())?.len();
         slices.push(SliceInfo { id: VAULT_SLICE.into(), count, name: None });
+    }
+    // Snippet varsa menüde ayrı "Snippets" dilimi (OQ-100).
+    let snippets = store.snippets().map_err(|e| e.to_string())?.len();
+    if snippets > 0 {
+        slices.push(SliceInfo { id: SNIPPETS_SLICE.into(), count: snippets, name: None });
     }
     Ok(MenuInfo { slices, project: project_info(active, id), view: prefs.menu_view })
 }
@@ -394,6 +474,9 @@ fn slice_items(slice: String, state: tauri::State<'_, StoreState>) -> Result<Vec
     if slice == VAULT_SLICE {
         return vault_rows(&*lock(&state)?, None);
     }
+    if slice == SNIPPETS_SLICE {
+        return snippet_rows(&*lock(&state)?, None);
+    }
     let slice = parse_slice(&slice)?;
     let store = state.0.lock().map_err(|_| "store lock poisoned".to_string())?;
     let rows = store.by_slice(slice, SLICE_ITEMS).map_err(|e| e.to_string())?;
@@ -408,6 +491,9 @@ fn search_items(
 ) -> Result<Vec<ClipSummary>, String> {
     if slice.as_deref() == Some(VAULT_SLICE) {
         return vault_rows(&*lock(&state)?, Some(&query));
+    }
+    if slice.as_deref() == Some(SNIPPETS_SLICE) {
+        return snippet_rows(&*lock(&state)?, Some(&query));
     }
     let within = slice.as_deref().map(parse_slice).transpose()?;
     // ">" ile başlayan yazı yalnızca kısayol arar (OQ-72).
@@ -1248,6 +1334,13 @@ async fn paste_item(
         if slice == VAULT_SLICE {
             // Menüdeki Vault dilimi: kimlik doğrudan kasa kaydıdır.
             (None, prefs, Some(id))
+        } else if slice == SNIPPETS_SLICE {
+            // Snippet: değişkenler doldurulur, düz metin olarak yapıştırılır.
+            let body = store.snippet(id).map_err(|e| e.to_string())?.ok_or("snippet not found")?.body;
+            store.touch_snippet(id).map_err(|e| e.to_string())?;
+            drop(store);
+            let plain = snippet_text(&body);
+            (Some(watcher::ClipContent::Text { plain, html: None, rtf: None }), prefs, None)
         } else {
             let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
             store.note_slice_use(parse_slice(&slice)?).map_err(|e| e.to_string())?;
@@ -1387,6 +1480,10 @@ pub fn run() {
             app_list,
             save_user_category,
             delete_user_category,
+            list_snippets,
+            save_snippet,
+            delete_snippet,
+            find_snippets,
             set_in_user_category,
             item_user_categories,
             user_category_suggestions,

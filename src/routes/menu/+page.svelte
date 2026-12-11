@@ -31,6 +31,7 @@
 
   const LABELS: Record<string, string> = {
     vault: "Vault",
+    snippets: "Snippets",
     recent: "Recent",
     pinned: "Pinned",
     text: "Text",
@@ -169,8 +170,8 @@
 
   /// Öğeyi geçmişten kalıcı olarak siler; imleç aynı sırada kalır.
   async function removeItem(item: ClipSummary | undefined) {
-    // Vault dilimindeki kimlikler kasa kayıtlarıdır; bunlar ana pencereden yönetilir.
-    if (!item || openSlice === "vault") return;
+    // Vault ve Snippets dilimlerindeki kimlikler geçmiş kopyası değildir; ana pencereden yönetilir.
+    if (!item || notHistory) return;
     try {
       await invoke("delete_item", { id: item.id });
       items = items.filter((x) => x.id !== item.id);
@@ -184,8 +185,8 @@
 
   /// Sabitlemeyi açıp kapatır. Sabitlenmiş dilimindeyken kaldırılan öğe listeden çıkar.
   async function togglePin(item: ClipSummary | undefined) {
-    // Vault dilimindeki kimlikler kasa kayıtlarıdır; bunlar ana pencereden yönetilir.
-    if (!item || openSlice === "vault") return;
+    // Vault ve Snippets dilimlerindeki kimlikler geçmiş kopyası değildir; ana pencereden yönetilir.
+    if (!item || notHistory) return;
     const pinned = !item.pinned;
     try {
       await invoke("set_pinned", { id: item.id, pinned });
@@ -234,6 +235,9 @@
     reset();
     await pasteWith(item.id, slice, alternate, null);
   }
+
+  // Vault ve Snippets dilimlerinde satırlar geçmiş kopyası değildir: sabitlenemez, silinemez.
+  let notHistory = $derived(openSlice === "vault" || openSlice === "snippets");
 
   // Links dilimindeki öğeye tıklamak bağlantıyı tarayıcıda açar; Enter ve 1–9 yine yapıştırır.
   let clickOpensLinks = $derived(openSlice === "link");
@@ -288,7 +292,7 @@
 
   /// Ctrl+W: seçili metni kasaya taşır (ad yok; etiket kaynak uygulamadan gelir).
   async function sendToVault(item: ClipSummary | undefined) {
-    if (!item || openSlice === "vault" || item.vault) return;
+    if (!item || notHistory || item.vault) return;
     if (item.kind !== "text") {
       say(t("Only text can go in the vault"));
       return;
@@ -327,7 +331,9 @@
 
   // --- Uygulama kısayolları (OQ-72) ---
   // Genel aramada listenin en üstünde durur; imleç önce bunların üzerinden geçer.
-  type ShortcutInfo = { name: string; title: string };
+  // Snippetler de (OQ-100) adı yazılınca burada çıkar; `snippet` onların kimliğidir.
+  type ShortcutInfo = { name: string; title: string; snippet?: number };
+  type SnippetInfo = { id: number; name: string; body: string };
   let shortcuts = $state<ShortcutInfo[]>([]);
 
   function rowCount() {
@@ -364,6 +370,10 @@
 
   async function runShortcut(sc: ShortcutInfo) {
     reset();
+    if (sc.snippet !== undefined) {
+      await pasteWith(sc.snippet, "snippets", false, null);
+      return;
+    }
     try {
       await invoke("run_shortcut", { name: sc.name });
     } catch (e) {
@@ -382,7 +392,16 @@
           items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice });
         }
         // Dilim içi aramada kısayol çıkmaz.
-        shortcuts = openSlice ? [] : await invoke<ShortcutInfo[]>("find_shortcuts", { query });
+        if (openSlice) {
+          shortcuts = [];
+        } else {
+          const [apps, snips] = await Promise.all([
+            invoke<ShortcutInfo[]>("find_shortcuts", { query }),
+            invoke<SnippetInfo[]>("find_snippets", { query }),
+          ]);
+          const flat = (s: string) => s.split(/\s+/).join(" ").trim();
+          shortcuts = [...snips.map((s) => ({ name: s.name, title: flat(s.body), snippet: s.id })), ...apps];
+        }
         cursor = 0;
       } catch (e) {
         error = String(e);
@@ -654,6 +673,7 @@
   function label(id: string): string {
     if (id === "project") return project?.name ?? t("Project");
     if (id === "vault") return "🔐 " + t("Vault");
+    if (id === "snippets") return "✎ " + t("Snippets");
     const name = slices.find((s) => s.id === id)?.name;
     return name ?? (LABELS[id] ? t(LABELS[id]) : id);
   }
@@ -839,7 +859,7 @@
         </div>
       {/if}
       <ul>
-        {#each shortcuts as sc, i (sc.name)}
+        {#each shortcuts as sc, i ((sc.snippet === undefined ? "app:" : "snippet:") + sc.name)}
           <li class="row">
             <button
               class="shortcut"
@@ -847,8 +867,13 @@
               onclick={() => runShortcut(sc)}
               onmouseenter={() => (cursor = i)}
             >
-              <span class="run" aria-hidden="true">▶</span>
-              <span class="preview">{t("Open {name}", { name: t(sc.title) })}</span>
+              {#if sc.snippet !== undefined}
+                <span class="run" aria-hidden="true">✎</span>
+                <span class="preview">{sc.title}</span>
+              {:else}
+                <span class="run" aria-hidden="true">▶</span>
+                <span class="preview">{t("Open {name}", { name: t(sc.title) })}</span>
+              {/if}
               <span class="tag">{sc.name}</span>
             </button>
           </li>
@@ -871,6 +896,7 @@
               {#if item.pinned}<span class="pin" aria-label={t("Pinned")}>●</span>{/if}
               {#if clickOpensLinks}<span class="open" aria-label={t("Opens in browser")}>↗</span>{/if}
             </button>
+            {#if !notHistory}
             <button
               class="pin-toggle"
               class:shown={i + shortcuts.length === cursor}
@@ -889,6 +915,7 @@
               title={t("Delete from history (Delete)")}
               aria-label={t("Delete from history")}>×</button
             >
+            {/if}
           </li>
           {#if related.id === item.id}
             {#each related.rows as r (r.id)}

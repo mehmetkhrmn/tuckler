@@ -14,6 +14,7 @@ mod quota;
 mod image_text;
 mod links;
 mod sensitive;
+mod snippets;
 mod settings;
 mod thumbnails;
 mod vault;
@@ -28,7 +29,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 11;
+const SCHEMA_VERSION: i32 = 12;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -52,6 +53,10 @@ pub enum StoreError {
     InvalidCategory(String),
     CategoryNameTaken,
     CategoryNotFound,
+    /// Snippet adı ya da metni geçersiz; ileti kullanıcıya gösterilir.
+    InvalidSnippet(String),
+    SnippetNameTaken,
+    SnippetNotFound,
     Sql(rusqlite::Error),
 }
 
@@ -68,6 +73,9 @@ impl std::fmt::Display for StoreError {
             Self::InvalidCategory(why) => write!(f, "{why}"),
             Self::CategoryNameTaken => write!(f, "A category with this name already exists"),
             Self::CategoryNotFound => write!(f, "category not found"),
+            Self::InvalidSnippet(why) => write!(f, "{why}"),
+            Self::SnippetNameTaken => write!(f, "A snippet with this name already exists"),
+            Self::SnippetNotFound => write!(f, "snippet not found"),
             Self::Sql(e) => write!(f, "sqlite: {e}"),
         }
     }
@@ -260,6 +268,9 @@ impl Store {
         }
         if from < 11 {
             vault::migrate_v11(&self.conn)?;
+        }
+        if from < 12 {
+            snippets::migrate_v12(&self.conn)?;
         }
         Ok(())
     }
@@ -919,7 +930,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)

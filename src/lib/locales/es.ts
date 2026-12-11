@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Los atajos del menú y del modo incógnito deben ser distintos",
   "Click to show all": "Haz clic para verlo todo",
   "Show less": "Mostrar menos",
+  "Snippets": "Fragmentos",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Escribe el nombre de un fragmento en la búsqueda del menú y pulsa Intro para pegarlo, o abre la sección Fragmentos. {date}, {time} y {clipboard} en el texto se rellenan al pegarlo.",
+  "e.g. sign": "p. ej. firma",
+  "New snippet": "Nuevo fragmento",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Aún no hay fragmentos. También puedes hacer clic derecho en una copia y elegir Guardar como fragmento.",
+  "Save as snippet…": "Guardar como fragmento…",
+  "A name is 1-20 letters or digits, without spaces": "Un nombre tiene de 1 a 20 letras o números, sin espacios",
+  "Write the snippet's text": "Escribe el texto del fragmento",
+  "The text is too long": "El texto es demasiado largo",
+  "A snippet with this name already exists": "Ya existe un fragmento con este nombre",
 };
 
 export default dict;

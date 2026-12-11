@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Les raccourcis du menu et du mode incognito doivent être différents",
   "Click to show all": "Clique pour tout afficher",
   "Show less": "Afficher moins",
+  "Snippets": "Extraits",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Tape le nom d'un extrait dans la recherche du menu et appuie sur Entrée pour le coller, ou ouvre la section Extraits. {date}, {time} et {clipboard} dans le texte sont remplis au moment du collage.",
+  "e.g. sign": "ex. signature",
+  "New snippet": "Nouvel extrait",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Aucun extrait pour l'instant. Tu peux aussi faire un clic droit sur une copie et choisir Enregistrer comme extrait.",
+  "Save as snippet…": "Enregistrer comme extrait…",
+  "A name is 1-20 letters or digits, without spaces": "Un nom compte 1 à 20 lettres ou chiffres, sans espaces",
+  "Write the snippet's text": "Écris le texte de l'extrait",
+  "The text is too long": "Le texte est trop long",
+  "A snippet with this name already exists": "Un extrait porte déjà ce nom",
 };
 
 export default dict;

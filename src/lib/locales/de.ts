@@ -250,6 +250,16 @@ const dict: Record<string, string> = {
   "The menu and incognito shortcuts must be different": "Menü- und Inkognito-Tastenkürzel müssen sich unterscheiden",
   "Click to show all": "Klicken, um alles anzuzeigen",
   "Show less": "Weniger anzeigen",
+  "Snippets": "Textbausteine",
+  "Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.": "Gib den Namen eines Textbausteins in die Menüsuche ein und drücke Enter, um ihn einzufügen, oder öffne den Bereich Textbausteine. {date}, {time} und {clipboard} im Text werden beim Einfügen ausgefüllt.",
+  "e.g. sign": "z. B. signatur",
+  "New snippet": "Neuer Textbaustein",
+  "No snippets yet. You can also right-click a copy and choose Save as snippet.": "Noch keine Textbausteine. Du kannst auch mit der rechten Maustaste auf eine Kopie klicken und Als Textbaustein speichern wählen.",
+  "Save as snippet…": "Als Textbaustein speichern…",
+  "A name is 1-20 letters or digits, without spaces": "Ein Name hat 1–20 Buchstaben oder Ziffern, ohne Leerzeichen",
+  "Write the snippet's text": "Gib den Text des Textbausteins ein",
+  "The text is too long": "Der Text ist zu lang",
+  "A snippet with this name already exists": "Es gibt bereits einen Textbaustein mit diesem Namen",
 };
 
 export default dict;
