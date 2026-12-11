@@ -597,7 +597,7 @@ fn hotkey_info(b: hotkey::Binding) -> HotkeyInfo {
     HotkeyInfo { code: b.encode(), label }
 }
 
-/// "Özel…" kaydının sonucu; ayarlar penceresine `shortcut-recorded` olayıyla gider.
+/// "Özel…" kaydının sonucu; ayarlar penceresine `hotkey-recorded` olayıyla gider.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecordedHotkey {

@@ -229,6 +229,7 @@
 
   async function startRecording(key: HotkeyKey) {
     hotkeyError = null;
+    resetRecKeys();
     recordingFor = key;
     try {
       await invoke("record_hotkey", { on: true });
@@ -245,6 +246,73 @@
   }
 
   type RecordedHotkey = { cancelled: boolean; hotkey: HotkeyInfo | null; error: string | null };
+
+  // Pencere öndeyken tuşlar klavye kancasına ulaşmıyor; kayıt burada, pencerenin
+  // kendi tuş olaylarıyla yapılır. Kodlar hotkey.rs ile aynı: Ctrl=1, Alt=2, Shift=4.
+  const MOD_BITS: Record<string, number> = {
+    ControlLeft: 1,
+    ControlRight: 1,
+    AltLeft: 2,
+    ShiftLeft: 4,
+    ShiftRight: 4,
+  };
+  let recHeld = 0;
+  let recPeak = 0;
+  let recSpoiled = false;
+
+  function resetRecKeys() {
+    recHeld = 0;
+    recPeak = 0;
+    recSpoiled = false;
+  }
+
+  function finishRecording(code: string) {
+    const key = recordingFor;
+    if (key === null) return;
+    recordingFor = null;
+    invoke("record_hotkey", { on: false }).catch(() => {});
+    setHotkey(key, code);
+  }
+
+  function onRecordKeyDown(e: KeyboardEvent) {
+    if (recordingFor === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (e.code === "Escape") {
+      stopRecording();
+      return;
+    }
+    const bit = MOD_BITS[e.code];
+    if (bit !== undefined) {
+      recHeld |= bit;
+      recPeak |= recHeld;
+      return;
+    }
+    // AltGr ve Win kısayol olamaz.
+    if (e.code === "AltRight" || e.code.startsWith("Meta")) {
+      recSpoiled = true;
+      return;
+    }
+    const mods = (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+    recSpoiled = true;
+    finishRecording(`combo:${mods}:${e.keyCode}`);
+  }
+
+  function onRecordKeyUp(e: KeyboardEvent) {
+    if (recordingFor === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bit = MOD_BITS[e.code];
+    if (bit !== undefined) recHeld &= ~bit;
+    if (recHeld !== 0 && (e.ctrlKey || e.altKey || e.shiftKey)) return;
+    recHeld = 0;
+    const peak = recPeak;
+    const spoiled = recSpoiled;
+    resetRecKeys();
+    // Yalnız değiştiriciler: en az ikisi birlikte basılıp bırakıldıysa kaydedilir.
+    if (!spoiled && (peak & (peak - 1)) !== 0) finishRecording(`mods:${peak}`);
+  }
 
   function onRecorded(r: RecordedHotkey) {
     const key = recordingFor;
@@ -714,6 +782,8 @@
     );
     // Pencere odağı kaybedince kayıt bırakılır; yoksa kısayollar kapalı kalırdı.
     window.addEventListener("blur", stopRecording);
+    window.addEventListener("keydown", onRecordKeyDown, true);
+    window.addEventListener("keyup", onRecordKeyUp, true);
     loadSettings();
     loadHistory();
   });
@@ -721,6 +791,8 @@
   onDestroy(() => {
     unlisten.forEach((u) => u());
     window.removeEventListener("blur", stopRecording);
+    window.removeEventListener("keydown", onRecordKeyDown, true);
+    window.removeEventListener("keyup", onRecordKeyUp, true);
     stopRecording();
   });
 

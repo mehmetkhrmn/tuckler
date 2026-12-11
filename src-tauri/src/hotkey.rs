@@ -261,6 +261,46 @@ impl Engine {
         self.recording
     }
 
+    /// Basılı sanılan tuşları gerçek durumla eşitler. Bırakışı kancaya hiç
+    /// gelmeyen tuşlar (Win+L ya da Ctrl+Alt+Del sonrası kilit ekranında
+    /// bırakılan Win, Ctrl, Alt) yoksa sonsuza dek basılı kalır ve bütün
+    /// kısayolları, kaydı ve Esc'yi engellerdi. `current` şu anki olayın tuşudur
+    /// (onun durumu henüz güncellenmemiştir); `is_down` gerçek durumu söyler.
+    pub fn resync(&mut self, current: u32, is_down: impl Fn(u32) -> bool) {
+        let stale = |vk: u32| vk != current && !is_down(vk);
+        let mut changed = false;
+        for (slot, vk) in [
+            (&mut self.ctrl_l, VK_LCONTROL),
+            (&mut self.ctrl_r, VK_RCONTROL),
+            (&mut self.shift_l, VK_LSHIFT),
+            (&mut self.shift_r, VK_RSHIFT),
+            (&mut self.alt_l, VK_LMENU),
+        ] {
+            if *slot && stale(vk) {
+                *slot = false;
+                changed = true;
+            }
+        }
+        for (bit, vk) in [(1, VK_RMENU), (2, VK_LWIN), (4, VK_RWIN)] {
+            if self.blockers & bit != 0 && stale(vk) {
+                self.blockers &= !bit;
+                changed = true;
+            }
+        }
+        if let Some(vk) = self.swallowed
+            && stale(vk)
+        {
+            self.swallowed = None;
+        }
+        if changed {
+            // Önceki birleşim yarıda kaldı (bırakışları kayboldu); yeni bir başlangıç.
+            self.taps = 0;
+            self.press_clean = false;
+            self.peak = self.held();
+            self.spoiled = false;
+        }
+    }
+
     /// Bir tuş olayını işler. `time` milisaniye cinsinden (sarmalayabilir).
     pub fn on_key(&mut self, vk: u32, down: bool, time: u32, b: &Bindings) -> Outcome {
         let flag: Option<(&mut bool, u8)> = match vk {
@@ -431,12 +471,12 @@ mod win {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyNameTextW, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        GetAsyncKeyState, GetKeyNameTextW, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         MAPVK_VK_TO_VSC, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
-        KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN,
+        CallNextHookEx, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
+        KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_TIMER,
         WM_SYSKEYUP,
     };
 
@@ -526,6 +566,8 @@ mod win {
                             Ok(c) => (c.bindings, c.recording),
                             Err(_) => return false,
                         };
+                        // Kilit ekranında bırakılan tuşlar takılı kalmasın.
+                        engine.resync(info.vkCode, |vk| unsafe { GetAsyncKeyState(vk as i32) } < 0);
                         engine.set_recording(recording);
                         let out = engine.on_key(info.vkCode, down, info.time, &bindings);
                         if recording
@@ -535,7 +577,10 @@ mod win {
                             c.recording = false;
                         }
                         if out.mask {
-                            send_mask();
+                            // Kancanın içinden SendInput çağrılmaz: gönderilen tuş da bu kancadan
+                            // geçmek zorundadır, kanca meşgulken beklenir ve zaman aşımında
+                            // Windows kancayı sessizce kaldırır (bütün kısayollar ölür).
+                            std::thread::spawn(send_mask);
                         }
                         if let Some(t) = out.trigger {
                             cb(t);
@@ -565,6 +610,9 @@ mod win {
         (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
     }
 
+    /// Kancanın yeniden kurulma aralığı.
+    const REINSTALL_MS: u32 = 60_000;
+
     /// Kancayı kendi iş parçacığında kurar. `on_trigger` o iş parçacığında
     /// çağrılır; kanca zaman aşımına düşmesin diye kısa tutulmalıdır.
     pub fn spawn<F>(bindings: Bindings, on_trigger: F) -> io::Result<HotkeyHandle>
@@ -578,11 +626,11 @@ mod win {
             .name("tucklet-hotkey".into())
             .spawn(move || {
                 STATE.with(|s| *s.borrow_mut() = Some((Engine::default(), Box::new(on_trigger), shared)));
-                let hook = unsafe {
+                let install = || unsafe {
                     GetModuleHandleW(None)
                         .and_then(|m| SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(m.into()), 0))
                 };
-                let hook = match hook {
+                let hook = match install() {
                     Ok(h) => h,
                     Err(e) => {
                         let _ = ready_tx.send(Err(io::Error::other(e)));
@@ -591,8 +639,19 @@ mod win {
                 };
                 let _ = ready_tx.send(Ok(unsafe { GetCurrentThreadId() }));
 
+                // Windows, zamanında dönmeyen kancayı haber vermeden kaldırır (ör. sistem
+                // çok yüklüyken). O zaman kısayollar ölürdü; kanca her dakika yeniden kurulur.
+                let _ = unsafe { SetTimer(None, 0, REINSTALL_MS, None) };
+                let mut hook = hook;
                 let mut msg = MSG::default();
-                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {}
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                    if msg.message == WM_TIMER
+                        && let Ok(fresh) = install()
+                    {
+                        let _ = unsafe { UnhookWindowsHookEx(hook) };
+                        hook = fresh;
+                    }
+                }
 
                 let _ = unsafe { UnhookWindowsHookEx(hook) };
                 STATE.with(|s| *s.borrow_mut() = None);
@@ -743,6 +802,46 @@ mod tests {
             let mut e = Engine::default();
             assert!(seq.iter().all(|(k, d, t)| e.on_key(*k, *d, *t, &b).trigger.is_none()), "{seq:?}");
         }
+    }
+
+    #[test]
+    fn keys_released_on_the_lock_screen_do_not_stay_stuck() {
+        let b = Bindings::default();
+        let nothing_down = |_: u32| false;
+
+        // Win+L: Win'in bırakılışı kilit ekranında olur, kancaya gelmez.
+        let mut e = Engine::default();
+        e.on_key(VK_LWIN, true, 0, &b);
+        // Döndükten sonra kayıt: Esc ve birleşim yine çalışmalı.
+        e.set_recording(true);
+        e.resync(LC, nothing_down);
+        let fired: Vec<Trigger> = [(LC, true), (LS, true), (V, true)]
+            .iter()
+            .filter_map(|(k, d)| {
+                e.resync(*k, |vk| vk == LC || vk == LS);
+                e.on_key(*k, *d, 0, &b).trigger
+            })
+            .collect();
+        assert_eq!(fired, [Trigger::Recorded(Binding::Combo { mods: CTRL | SHIFT, vk: V })]);
+
+        // Ctrl+Alt+Del: Ctrl ve Alt'ın bırakılışı kaybolur; sonra menü kısayolu yine açılmalı.
+        let mut e = Engine::default();
+        e.on_key(LC, true, 0, &b);
+        e.on_key(LA, true, 0, &b);
+        e.on_key(VK_DELETE, true, 0, &b);
+        let mut fired = Vec::new();
+        for (k, d) in [(LC, true), (LA, true), (LA, false), (LC, false)] {
+            // Gerçekte yalnızca şu an basılı olanlar basılıdır.
+            let down: &[u32] = match (k, d) {
+                (LC, true) => &[],
+                (LA, true) => &[LC],
+                (LA, false) => &[LC, LA],
+                _ => &[LC],
+            };
+            e.resync(k, |vk| down.contains(&vk));
+            fired.extend(e.on_key(k, d, 0, &b).trigger);
+        }
+        assert_eq!(fired, [Trigger::Menu]);
     }
 
     #[test]
