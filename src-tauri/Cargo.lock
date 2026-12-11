@@ -4238,6 +4238,7 @@ dependencies = [
  "clipboard-master",
  "clipboard-win",
  "getrandom 0.3.4",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

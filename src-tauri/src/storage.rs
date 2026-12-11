@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
 mod settings;
+mod user_categories;
 pub use projects::{Project, DEFAULT_PROJECT_ID};
 
 use crate::category::{self, Category};
@@ -20,7 +21,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 6;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -40,6 +41,10 @@ pub enum StoreError {
     /// Varsayılan proje silinemez.
     DefaultProjectLocked,
     ProjectNotFound,
+    /// Kullanıcı kategorisinin kuralı geçersiz; ileti kullanıcıya gösterilir.
+    InvalidCategory(String),
+    CategoryNameTaken,
+    CategoryNotFound,
     Sql(rusqlite::Error),
 }
 
@@ -53,6 +58,9 @@ impl std::fmt::Display for StoreError {
             Self::ProjectNameTaken => write!(f, "a project with this name already exists"),
             Self::DefaultProjectLocked => write!(f, "the default project cannot be deleted"),
             Self::ProjectNotFound => write!(f, "project not found"),
+            Self::InvalidCategory(why) => write!(f, "{why}"),
+            Self::CategoryNameTaken => write!(f, "A category with this name already exists"),
+            Self::CategoryNotFound => write!(f, "category not found"),
             Self::Sql(e) => write!(f, "sqlite: {e}"),
         }
     }
@@ -207,6 +215,26 @@ impl Store {
         if from < 4 {
             projects::migrate_v4(&self.conn)?;
         }
+        if from < 5 {
+            // Resim kategorileri (ekran görüntüsü / fotoğraf); mevcut resimler bir kez ayrılır.
+            let tx = self.conn.unchecked_transaction()?;
+            let screens = category::screen_sizes();
+            let images: Vec<(i64, Vec<u8>, Option<String>)> = {
+                let mut stmt = tx.prepare("SELECT id, image, source_app FROM items WHERE kind = 'image' AND image IS NOT NULL")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for (id, bmp, app) in images {
+                if let Some(cat) = category::classify_image(&bmp, app.as_deref(), &screens) {
+                    tx.execute("UPDATE items SET category = ?2 WHERE id = ?1", params![id, cat.id()])?;
+                }
+            }
+            tx.execute_batch("PRAGMA user_version = 5;")?;
+            tx.commit()?;
+        }
+        if from < 6 {
+            user_categories::migrate_v6(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -228,7 +256,11 @@ impl Store {
             Recorded::Bumped(id)
         } else {
             let (kind, plain, html, rtf, files, image) = columns(&item.content);
-            let category = plain.and_then(|p| category::classify_on_disk(p)).map(Category::id);
+            let category = match &item.content {
+                ClipContent::Image { bmp } => category::classify_image_now(bmp, item.source_app.as_deref()),
+                _ => plain.and_then(category::classify_on_disk),
+            }
+            .map(Category::id);
             tx.execute(
                 "INSERT INTO items (hash, kind, plain, html, rtf, files, image, size_bytes,
                                     source_app, created_at_ms, last_used_at_ms, category)
@@ -247,7 +279,9 @@ impl Store {
                     category,
                 ],
             )?;
-            Recorded::Inserted(tx.last_insert_rowid())
+            let id = tx.last_insert_rowid();
+            user_categories::classify_new(&tx, id)?;
+            Recorded::Inserted(id)
         };
         // Etkin projenin etiketi; aynı içerik başka projede kopyalanırsa o da eklenir.
         tx.execute(
@@ -314,9 +348,9 @@ impl Store {
 
     /// Her dilimdeki öğe sayısı (boş dilimleri soluk göstermek için).
     pub fn slice_counts(&self) -> Result<Vec<(Slice, usize)>> {
-        Slice::ALL
-            .iter()
-            .map(|&slice| {
+        self.all_slices()?
+            .into_iter()
+            .map(|slice| {
                 let n: i64 = self.conn.query_row(
                     &format!("SELECT COUNT(*) FROM items WHERE {}", slice.sql_filter()),
                     [],
@@ -349,20 +383,27 @@ impl Store {
             uses.insert(slice, n);
         }
         let counts: std::collections::HashMap<_, _> = self.slice_counts()?.into_iter().collect();
-        let mut rest: Vec<Slice> = Slice::ALL
-            .iter()
-            .copied()
+        let mut rest: Vec<Slice> = self
+            .all_slices()?
+            .into_iter()
             .filter(|s| !matches!(s, Slice::Recent | Slice::Project))
             .collect();
         // sort_by_key kararlıdır: eşit anahtarda ALL sırası kalır.
         rest.sort_by_key(|s| {
             let empty = counts.get(s).copied().unwrap_or(0) == 0;
-            (empty, std::cmp::Reverse(uses.get(s.id()).copied().unwrap_or(0)))
+            (empty, std::cmp::Reverse(uses.get(&s.id()).copied().unwrap_or(0)))
         });
         // Etkin projenin dilimi hep ikinci sıradadır.
         let mut order = vec![Slice::Recent, Slice::Project];
         order.extend(rest);
         Ok(order)
+    }
+
+    /// Sabit dilimler ve her kullanıcı kategorisi için bir dilim.
+    pub fn all_slices(&self) -> Result<Vec<Slice>> {
+        let mut all = Slice::ALL.to_vec();
+        all.extend(self.user_categories()?.into_iter().map(|c| Slice::User(c.id)));
+        Ok(all)
     }
 
     /// Bir öğenin tam içeriği (yapıştırma için).
@@ -417,8 +458,8 @@ impl Store {
     }
 }
 
-/// Dairesel menünün dilimleri: sabit dilimler ve her akıllı kategori için bir dilim.
-/// Kullanıcı kategorileri ileride buraya eklenecek.
+/// Dairesel menünün dilimleri: sabit dilimler, her akıllı kategori ve her
+/// kullanıcı kategorisi için bir dilim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slice {
     Recent,
@@ -430,17 +471,21 @@ pub enum Slice {
     Files,
     /// Etkin projenin kopyaları; çemberde projenin adıyla görünür.
     Project,
+    /// Kullanıcı kategorisi (kimliğiyle).
+    User(i64),
 }
 
 impl Slice {
     /// Varsayılan sıra; kullanım ve doluluk bu sırayı değiştirir.
-    pub const ALL: [Slice; 15] = [
+    pub const ALL: [Slice; 17] = [
         Slice::Recent,
         Slice::Project,
         Slice::Pinned,
         Slice::Text,
         Slice::Category(Category::Link),
         Slice::Image,
+        Slice::Category(Category::Screenshot),
+        Slice::Category(Category::Photo),
         Slice::Files,
         Slice::Category(Category::Email),
         Slice::Category(Category::Phone),
@@ -452,19 +497,23 @@ impl Slice {
         Slice::Category(Category::Date),
     ];
 
-    pub fn id(self) -> &'static str {
+    pub fn id(self) -> String {
         match self {
-            Slice::Recent => "recent",
-            Slice::Pinned => "pinned",
-            Slice::Text => "text",
-            Slice::Category(c) => c.id(),
-            Slice::Image => "image",
-            Slice::Files => "files",
-            Slice::Project => "project",
+            Slice::Recent => "recent".into(),
+            Slice::Pinned => "pinned".into(),
+            Slice::Text => "text".into(),
+            Slice::Category(c) => c.id().into(),
+            Slice::Image => "image".into(),
+            Slice::Files => "files".into(),
+            Slice::Project => "project".into(),
+            Slice::User(id) => format!("user-{id}"),
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
+        if let Some(n) = id.strip_prefix("user-") {
+            return n.parse().ok().filter(|n| *n > 0).map(Slice::User);
+        }
         Self::ALL.into_iter().find(|s| s.id() == id)
     }
 
@@ -481,6 +530,8 @@ impl Slice {
                 "id IN (SELECT item_id FROM item_projects WHERE project_id = {})",
                 projects::ACTIVE_SQL
             ),
+            // Kimlik bir sayıdır; SQL'e güvenle girer.
+            Slice::User(id) => user_categories::member_sql(id),
         }
     }
 }
@@ -797,12 +848,35 @@ mod tests {
     }
 
     #[test]
+    fn images_are_split_into_screenshots_and_photos() {
+        fn image(w: i32, h: i32, app: &str, when: SystemTime) -> ClipItem {
+            let mut bmp = vec![0u8; 54];
+            bmp[..2].copy_from_slice(b"BM");
+            bmp[18..22].copy_from_slice(&w.to_le_bytes());
+            bmp[22..26].copy_from_slice(&h.to_le_bytes());
+            let content = ClipContent::Image { bmp };
+            ClipItem { hash: content.content_hash(), content, source_app: Some(app.into()), captured_at: when }
+        }
+        let mut s = store();
+        let shot = s.record(&image(300, 200, "SnippingTool.exe", at(1))).unwrap().id();
+        // 3 x 7 piksel hiçbir ekranın boyutu değildir.
+        let photo = s.record(&image(3, 7, "chrome.exe", at(2))).unwrap().id();
+        assert_eq!(s.row(shot).unwrap().unwrap().category, Some(Category::Screenshot));
+        assert_eq!(s.row(photo).unwrap().unwrap().category, Some(Category::Photo));
+        assert_eq!(s.by_slice(Slice::Category(Category::Screenshot), 10).unwrap().len(), 1);
+        assert_eq!(s.by_slice(Slice::Image, 10).unwrap().len(), 2);
+        // Kategorili resimler "Text" diliminde görünmez.
+        assert!(s.by_slice(Slice::Text, 10).unwrap().is_empty());
+    }
+
+    #[test]
     fn upgrading_from_v2_classifies_existing_text() {
         let s = store();
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
+                "DROP TABLE item_user_categories; DROP TABLE user_categories;
+                 DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
                  VALUES (x'01', 'text', 'https://tucklet.app', 19, 1, 1);
@@ -829,7 +903,7 @@ mod tests {
     #[test]
     fn slice_ids_round_trip() {
         for s in Slice::ALL {
-            assert_eq!(Slice::from_id(s.id()), Some(s));
+            assert_eq!(Slice::from_id(&s.id()), Some(s));
         }
         assert_eq!(Slice::from_id("nope"), None);
     }

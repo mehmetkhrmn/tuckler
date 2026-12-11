@@ -15,7 +15,12 @@
     category: string | null;
   };
 
-  type SliceInfo = { id: string; count: number };
+  type SliceInfo = { id: string; count: number; name?: string };
+
+  type UserCategory = { id: number; name: string; keywords: string[]; apps: string[]; pattern: string | null };
+
+  /// Kategori formu: virgülle ayrılmış listeler metin olarak tutulur.
+  type CategoryForm = { id: number; name: string; keywords: string; apps: string; pattern: string };
 
   type Shortcut = {
     name: string;
@@ -50,6 +55,15 @@
   let skipped = $state(0);
   let error = $state<string | null>(null);
   let copiedId = $state<number | null>(null);
+
+  // Kullanıcı kategorileri (OQ-82 – OQ-87).
+  let categories = $state<UserCategory[]>([]);
+  let form = $state<CategoryForm | null>(null);
+  let formError = $state<string | null>(null);
+  let confirmDelete = $state(false);
+  let suggestions = $state<ClipSummary[]>([]);
+  // Sağ tık menüsü: hangi kopya, nerede, hangi kategorilerde.
+  let picker = $state<{ item: number; x: number; y: number; inside: number[] } | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn[] = [];
 
@@ -144,9 +158,16 @@
       const info = await invoke<{ slices: SliceInfo[] }>("menu_slices");
       // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
       const order = Object.keys(LABELS);
+      // Kullanıcı kategorileri boş olsa da görünür ve en sonda durur.
+      const rank = (id: string) => (id.startsWith("user-") ? 1000 : order.indexOf(id));
       slices = info.slices
-        .filter((x) => x.id === "recent" || x.id === "pinned" || x.count > 0)
-        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        .filter((x) => x.id === "recent" || x.id === "pinned" || x.id.startsWith("user-") || x.count > 0)
+        .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+      categories = await invoke<UserCategory[]>("user_categories");
+      if (!slices.some((x) => x.id === slice)) slice = "recent";
+      suggestions = userId(slice)
+        ? await invoke<ClipSummary[]>("user_category_suggestions", { category: userId(slice) })
+        : [];
       const q = query.trim();
       items = q
         ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
@@ -159,7 +180,82 @@
 
   function chooseSlice(id: string) {
     slice = id;
+    form = null;
+    confirmDelete = false;
     loadHistory();
+  }
+
+  function userId(id: string): number | null {
+    return id.startsWith("user-") ? Number(id.slice(5)) : null;
+  }
+
+  function sliceName(id: string): string {
+    return slices.find((x) => x.id === id)?.name ?? LABELS[id] ?? id;
+  }
+
+  const splitList = (s: string) =>
+    s
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+  function newCategory() {
+    form = { id: 0, name: "", keywords: "", apps: "", pattern: "" };
+    formError = null;
+  }
+
+  function editCategory() {
+    const c = categories.find((c) => c.id === userId(slice));
+    if (!c) return;
+    form = { id: c.id, name: c.name, keywords: c.keywords.join(", "), apps: c.apps.join(", "), pattern: c.pattern ?? "" };
+    formError = null;
+  }
+
+  async function saveCategory() {
+    if (!form) return;
+    try {
+      const saved = await invoke<UserCategory>("save_user_category", {
+        category: {
+          id: form.id,
+          name: form.name,
+          keywords: splitList(form.keywords),
+          apps: splitList(form.apps),
+          pattern: form.pattern.trim() || null,
+        },
+      });
+      form = null;
+      slice = `user-${saved.id}`;
+      await loadHistory();
+    } catch (e) {
+      formError = String(e);
+    }
+  }
+
+  async function deleteCategory() {
+    const id = userId(slice);
+    if (id === null) return;
+    confirmDelete = false;
+    slice = "recent";
+    await act("delete_user_category", { id });
+  }
+
+  async function openPicker(e: MouseEvent, item: number) {
+    e.preventDefault();
+    if (categories.length === 0) return;
+    try {
+      const inside = await invoke<number[]>("item_user_categories", { item });
+      picker = { item, x: e.clientX, y: e.clientY, inside };
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
+  async function toggleIn(category: number) {
+    if (!picker) return;
+    const on = !picker.inside.includes(category);
+    const item = picker.item;
+    picker = null;
+    await act("set_in_user_category", { item, category, on });
   }
 
   function onQuery() {
@@ -216,6 +312,8 @@
     text: "Text",
     link: "Links",
     image: "Images",
+    screenshot: "Screenshots",
+    photo: "Photos",
     files: "Files",
     email: "Email",
     phone: "Phones",
@@ -279,6 +377,13 @@
     <span class="track"></span>
   </label>
 {/snippet}
+
+<svelte:window
+  onclick={() => (picker = null)}
+  onkeydown={(e) => {
+    if (e.key === "Escape") picker = null;
+  }}
+/>
 
 <main class:wide={tab === "history"}>
   <header>
@@ -407,20 +512,91 @@
   {:else}
     <div class="copies">
       <aside aria-label="Categories">
-        {#each slices as x (x.id)}
+        {#each slices as x, i (x.id)}
+          {#if x.id.startsWith("user-") && !slices[i - 1]?.id.startsWith("user-")}
+            <span class="group">Your categories</span>
+          {/if}
           <button class="cat" class:current={slice === x.id} onclick={() => chooseSlice(x.id)}>
-            <span>{LABELS[x.id] ?? x.id}</span>
+            <span>{sliceName(x.id)}</span>
             <span class="count">{x.count}</span>
           </button>
         {/each}
+        <button class="cat new" onclick={newCategory}>+ New category</button>
       </aside>
       <div class="pane">
+        {#if form}
+          <form
+            class="catform"
+            onsubmit={(e) => {
+              e.preventDefault();
+              saveCategory();
+            }}
+          >
+            <h2>{form.id ? "Edit category" : "New category"}</h2>
+            <label>Name <input bind:value={form.name} maxlength="40" required /></label>
+            <label
+              >Keywords <input bind:value={form.keywords} placeholder="invoice, receipt" spellcheck="false" /></label
+            >
+            <label
+              >From apps <input bind:value={form.apps} placeholder="slack.exe, outlook.exe" spellcheck="false" /></label
+            >
+            <label
+              >Pattern (regex) <input
+                bind:value={form.pattern}
+                placeholder="^JIRA-\d+$"
+                spellcheck="false"
+                class="mono"
+              /></label
+            >
+            <p class="note">
+              A copy goes in when it contains one of the keywords or matches the pattern. If apps are given, it must
+              also come from one of them. Saved copies are checked again when you save. Right click a copy to add or
+              remove it by hand.
+            </p>
+            {#if formError}<p class="error">{formError}</p>{/if}
+            <div class="row">
+              <button type="submit" class="primary">Save</button>
+              <button type="button" onclick={() => (form = null)}>Cancel</button>
+            </div>
+          </form>
+        {/if}
+        {#if userId(slice) !== null && !form}
+          <div class="row cathead">
+            <h2>{sliceName(slice)}</h2>
+            <button onclick={editCategory}>Edit</button>
+            {#if confirmDelete}
+              <button class="danger" onclick={deleteCategory}>Delete category (copies stay)</button>
+              <button onclick={() => (confirmDelete = false)}>Keep</button>
+            {:else}
+              <button onclick={() => (confirmDelete = true)}>Delete…</button>
+            {/if}
+          </div>
+          {#if suggestions.length}
+            <section class="suggest">
+              <h2>Suggested ({suggestions.length})</h2>
+              <p class="note">These look like the copies you added by hand.</p>
+              <ul>
+                {#each suggestions as s (s.id)}
+                  <li>
+                    <span class="preview" title={s.preview}>{s.preview}</span>
+                    <button onclick={() => act("set_in_user_category", { item: s.id, category: userId(slice), on: true })}
+                      >Add</button
+                    >
+                    <button onclick={() => act("set_in_user_category", { item: s.id, category: userId(slice), on: false })}
+                      >Not this</button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+        {/if}
         <input
           class="search"
           type="search"
           bind:value={query}
           oninput={onQuery}
-          placeholder="Search in {LABELS[slice] ?? slice}"
+          placeholder="Search in {sliceName(slice)}"
           spellcheck="false"
           aria-label="Search copies"
         />
@@ -432,7 +608,7 @@
         {:else}
           <ul class="history">
             {#each items as item (item.id)}
-              <li>
+              <li oncontextmenu={(e) => openPicker(e, item.id)}>
                 <span class="kind {item.kind}">{kindLabel[item.kind]}</span>
                 <span class="preview" title={item.preview}>{item.preview}</span>
                 <span class="actions">
@@ -454,6 +630,21 @@
         {/if}
       </div>
     </div>
+    {#if picker}
+      <div class="picker" style="left: {picker.x}px; top: {picker.y}px" role="menu">
+        <span class="group">Your categories</span>
+        {#each categories as c (c.id)}
+          <button
+            role="menuitemcheckbox"
+            aria-checked={picker.inside.includes(c.id)}
+            onclick={(e) => {
+              e.stopPropagation();
+              toggleIn(c.id);
+            }}>{picker.inside.includes(c.id) ? "✓" : ""} {c.name}</button
+          >
+        {/each}
+      </div>
+    {/if}
   {/if}
 </main>
 
@@ -505,6 +696,95 @@
     color: inherit;
     font-weight: 600;
     box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .group {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 10px 10px 2px;
+  }
+  .cat.new {
+    color: var(--accent);
+    margin-top: 6px;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .cathead {
+    margin-bottom: 8px;
+  }
+  .cathead h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 15px;
+  }
+  button.danger {
+    border-color: #c42b1c;
+    color: #c42b1c;
+  }
+  .catform {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 4px 14px 12px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .catform label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .catform input {
+    font: inherit;
+    font-size: 14px;
+    color: var(--fg, inherit);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  .mono {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  .suggest {
+    padding: 4px 14px 10px;
+  }
+  .suggest li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 0;
+    border-top: 1px solid var(--line);
+  }
+  .suggest .preview {
+    flex: 1;
+    min-width: 0;
+  }
+  .picker {
+    position: fixed;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    min-width: 180px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  }
+  .picker button {
+    border: none;
+    text-align: left;
+    background: transparent;
+  }
+  .picker button:hover {
+    background: var(--line);
   }
   .count {
     color: var(--muted);

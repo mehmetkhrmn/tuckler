@@ -1,8 +1,7 @@
-//! Metin kopyaları için akıllı kategori tespiti.
+//! Kopyalar için akıllı kategori tespiti: metinler ve resimler.
 //!
-//! Kurallar tasarım dokümanındaki "Akıllı kategoriler" tablosundan gelir.
+//! Kurallar tasarım dokümanındaki "Smart categories" tablosundan gelir.
 //! Hepsi yerel ve deterministiktir; ağ ya da model kullanılmaz.
-//! Resim kategorileri (ekran görüntüsü / fotoğraf) burada değil.
 
 /// Bir metnin kategorisi. Hiçbirine uymayan metin düz metindir (`None`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -16,10 +15,14 @@ pub enum Category {
     Path,
     Number,
     Date,
+    /// Ekran görüntüsü: boyutu bir ekran çözünürlüğüne uyar ya da ekran alıntı aracından gelir.
+    Screenshot,
+    /// Ekran görüntüsü olmayan resim.
+    Photo,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 11] = [
         Category::Link,
         Category::Email,
         Category::Phone,
@@ -29,6 +32,8 @@ impl Category {
         Category::Path,
         Category::Number,
         Category::Date,
+        Category::Screenshot,
+        Category::Photo,
     ];
 
     pub fn id(self) -> &'static str {
@@ -42,6 +47,8 @@ impl Category {
             Category::Path => "path",
             Category::Number => "number",
             Category::Date => "date",
+            Category::Screenshot => "screenshot",
+            Category::Photo => "photo",
         }
     }
 
@@ -96,6 +103,84 @@ pub fn classify_on_disk(text: &str) -> Option<Category> {
         };
         expanded.exists()
     })
+}
+
+/// Ekran görüntüsü alan uygulamalar (exe adı, küçük harf, uzantısız).
+const SCREENSHOT_APPS: &[&str] = &[
+    "snippingtool",
+    "screenclippinghost",
+    "screensketch",
+    "sharex",
+    "greenshot",
+    "lightshot",
+];
+
+/// BMP dosyasının (BITMAPFILEHEADER + BITMAPINFOHEADER) genişlik ve yüksekliği.
+pub fn bmp_size(bmp: &[u8]) -> Option<(u32, u32)> {
+    if bmp.len() < 26 || &bmp[..2] != b"BM" {
+        return None;
+    }
+    let w = i32::from_le_bytes(bmp[18..22].try_into().ok()?);
+    // Yükseklik eksiyse satırlar yukarıdan aşağıya dizilidir.
+    let h = i32::from_le_bytes(bmp[22..26].try_into().ok()?);
+    (w > 0 && h != 0).then(|| (w as u32, h.unsigned_abs()))
+}
+
+/// Resmi ekran görüntüsü ya da fotoğraf diye ayırır. Okunamayan resim kategorisiz kalır.
+///
+/// Panodaki resimde (DIB) EXIF bulunmaz; bu yüzden "fotoğraf", ekran görüntüsü
+/// koşullarına uymayan resim demektir. `screens`: ekranların (ve tüm masaüstünün)
+/// piksel boyutları.
+pub fn classify_image(bmp: &[u8], source_app: Option<&str>, screens: &[(u32, u32)]) -> Option<Category> {
+    let size = bmp_size(bmp)?;
+    let app = source_app.map(|a| {
+        let name = a.rsplit(['\\', '/']).next().unwrap_or(a).to_ascii_lowercase();
+        name.strip_suffix(".exe").map(str::to_string).unwrap_or(name)
+    });
+    let from_tool = app.is_some_and(|a| SCREENSHOT_APPS.contains(&a.as_str()));
+    if from_tool || screens.contains(&size) {
+        Some(Category::Screenshot)
+    } else {
+        Some(Category::Photo)
+    }
+}
+
+/// Şu anki ekranlarla sınıflandırma.
+pub fn classify_image_now(bmp: &[u8], source_app: Option<&str>) -> Option<Category> {
+    classify_image(bmp, source_app, &screen_sizes())
+}
+
+/// Her ekranın ve tüm masaüstünün piksel boyutu.
+#[cfg(windows)]
+pub fn screen_sizes() -> Vec<(u32, u32)> {
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+    use windows::core::BOOL;
+
+    unsafe extern "system" fn add(_: HMONITOR, _: HDC, rect: *mut RECT, data: LPARAM) -> BOOL {
+        // SAFETY: Windows geçerli bir dikdörtgen verir; `data` aşağıdaki Vec'i gösterir.
+        let (r, out) = unsafe { (&*rect, &mut *(data.0 as *mut Vec<(u32, u32)>)) };
+        out.push(((r.right - r.left) as u32, (r.bottom - r.top) as u32));
+        BOOL(1)
+    }
+
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    // SAFETY: geri çağırma yalnızca bu çağrı sürerken `out`'a yazar.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut out as *mut _ as isize));
+        let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if w > 0 && h > 0 {
+            out.push((w as u32, h as u32));
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn screen_sizes() -> Vec<(u32, u32)> {
+    Vec::new()
 }
 
 /// Bağlantı kuralına uyan metni tarayıcıda açılacak adrese çevirir.
@@ -345,6 +430,41 @@ fn looks_like_path(t: &str) -> bool {
     let unc = t.starts_with("\\\\") && t.len() > 2;
     let home = t.starts_with("~/") || t.starts_with("~\\");
     (drive || unc || home) && !t.contains(['<', '>', '|', '"', '?', '*'])
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    fn bmp(w: i32, h: i32) -> Vec<u8> {
+        let mut b = vec![0u8; 54];
+        b[..2].copy_from_slice(b"BM");
+        b[18..22].copy_from_slice(&w.to_le_bytes());
+        b[22..26].copy_from_slice(&h.to_le_bytes());
+        b
+    }
+
+    #[test]
+    fn reads_bmp_size_including_top_down() {
+        assert_eq!(bmp_size(&bmp(1920, 1080)), Some((1920, 1080)));
+        assert_eq!(bmp_size(&bmp(800, -600)), Some((800, 600)));
+        assert_eq!(bmp_size(&[1, 2, 3]), None);
+        assert_eq!(bmp_size(&bmp(0, 10)), None);
+    }
+
+    #[test]
+    fn screen_sized_or_tool_images_are_screenshots() {
+        let screens = [(1920, 1080), (2560, 1440), (4480, 1440)];
+        assert_eq!(classify_image(&bmp(1920, 1080), None, &screens), Some(Category::Screenshot));
+        assert_eq!(classify_image(&bmp(4480, -1440), None, &screens), Some(Category::Screenshot));
+        assert_eq!(
+            classify_image(&bmp(412, 233), Some(r"C:\Windows\SystemApps\ScreenClippingHost.exe"), &screens),
+            Some(Category::Screenshot)
+        );
+        assert_eq!(classify_image(&bmp(412, 233), Some("SnippingTool.exe"), &screens), Some(Category::Screenshot));
+        assert_eq!(classify_image(&bmp(4032, 3024), Some("chrome.exe"), &screens), Some(Category::Photo));
+        assert_eq!(classify_image(&[0; 4], None, &screens), None);
+    }
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
 
-  type SliceInfo = { id: string; count: number };
+  type SliceInfo = { id: string; count: number; name?: string };
   type ProjectInfo = {
     id: number;
     name: string;
@@ -31,6 +31,8 @@
     text: "Text",
     link: "Links",
     image: "Images",
+    screenshot: "Screenshots",
+    photo: "Photos",
     files: "Files",
     email: "Email",
     phone: "Phones",
@@ -52,6 +54,8 @@
     path: "Path",
     number: "Number",
     date: "Date",
+    screenshot: "Screenshot",
+    photo: "Photo",
   };
 
   // Geometri: 420 px pencere, merkez 210.
@@ -561,7 +565,7 @@
 
   function label(id: string): string {
     if (id === "project") return project?.name ?? "Project";
-    return LABELS[id] ?? id;
+    return slices.find((s) => s.id === id)?.name ?? LABELS[id] ?? id;
   }
 
   function title(): string {

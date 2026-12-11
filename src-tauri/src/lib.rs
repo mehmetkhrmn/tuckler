@@ -5,6 +5,7 @@ pub mod paste;
 pub mod radial;
 pub mod settings;
 pub mod shortcuts;
+pub mod user_category;
 pub mod storage;
 pub mod watcher;
 
@@ -111,18 +112,67 @@ fn recent_items(state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>,
 /// Çemberdeki bir dilim: kimliği ve içindeki öğe sayısı.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SliceInfo {
-    pub id: &'static str,
+    pub id: String,
     pub count: usize,
+    /// Kullanıcı kategorisinin adı; diğer dilimlerin adını arayüz bilir.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// Dilimleri kullanım sırasıyla, öğe sayılarıyla birlikte verir.
 fn slices_in_order(store: &Store) -> Result<Vec<SliceInfo>, String> {
     let counts: std::collections::HashMap<_, _> = store.slice_counts().map_err(|e| e.to_string())?.into_iter().collect();
     let order = store.slice_order().map_err(|e| e.to_string())?;
+    let names: std::collections::HashMap<i64, String> =
+        store.user_categories().map_err(|e| e.to_string())?.into_iter().map(|c| (c.id, c.name)).collect();
     Ok(order
         .into_iter()
-        .map(|s| SliceInfo { id: s.id(), count: counts.get(&s).copied().unwrap_or(0) })
+        .map(|s| SliceInfo {
+            id: s.id(),
+            count: counts.get(&s).copied().unwrap_or(0),
+            name: match s {
+                Slice::User(id) => names.get(&id).cloned(),
+                _ => None,
+            },
+        })
         .collect())
+}
+
+/// Kullanıcı kategorileri (OQ-82 – OQ-87).
+#[tauri::command]
+fn user_categories(state: tauri::State<'_, StoreState>) -> Result<Vec<user_category::UserCategory>, String> {
+    lock(&state)?.user_categories().map_err(|e| e.to_string())
+}
+
+/// Oluşturur ya da günceller; bütün kopyalar yeniden taranır.
+#[tauri::command]
+fn save_user_category(
+    category: user_category::UserCategory,
+    state: tauri::State<'_, StoreState>,
+) -> Result<user_category::UserCategory, String> {
+    lock(&state)?.save_user_category(category).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_user_category(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    lock(&state)?.delete_user_category(id).map_err(|e| e.to_string())
+}
+
+/// Elle ekleme/çıkarma; öneriyi kabul ya da reddetme de budur.
+#[tauri::command]
+fn set_in_user_category(item: i64, category: i64, on: bool, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    lock(&state)?.set_in_user_category(item, category, on).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn item_user_categories(item: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<i64>, String> {
+    lock(&state)?.item_user_categories(item).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn user_category_suggestions(category: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ClipSummary>, String> {
+    let rows = lock(&state)?.user_category_suggestions(category, SLICE_ITEMS).map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(ClipSummary::from).collect())
 }
 
 fn parse_slice(id: &str) -> Result<Slice, String> {
@@ -808,6 +858,12 @@ pub fn run() {
             set_autostart,
             save_shortcuts,
             open_main,
+            user_categories,
+            save_user_category,
+            delete_user_category,
+            set_in_user_category,
+            item_user_categories,
+            user_category_suggestions,
             recent_items,
             menu_slices,
             slice_items,
@@ -1033,10 +1089,11 @@ mod tests {
         let store = s.lock().unwrap();
         store.note_slice_use(Slice::Category(category::Category::Link)).unwrap();
         let slices = slices_in_order(&store).unwrap();
-        assert_eq!(slices[0], SliceInfo { id: "recent", count: 2 });
-        assert_eq!(slices[1], SliceInfo { id: "project", count: 2 });
-        assert_eq!(slices[2], SliceInfo { id: "link", count: 1 });
-        assert!(slices.iter().any(|s| *s == SliceInfo { id: "files", count: 0 }));
+        let si = |id: &str, count| SliceInfo { id: id.into(), count, name: None };
+        assert_eq!(slices[0], si("recent", 2));
+        assert_eq!(slices[1], si("project", 2));
+        assert_eq!(slices[2], si("link", 1));
+        assert!(slices.iter().any(|s| *s == si("files", 0)));
         assert!(parse_slice("nope").is_err());
     }
 
