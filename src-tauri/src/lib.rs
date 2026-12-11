@@ -1018,6 +1018,7 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
     // "skipped" ve "notice" aynı dar boyutta.
     let skipped = info.kind != "saved";
+    let warning = info.kind == "skipped";
     // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
     if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
         return Ok(());
@@ -1062,7 +1063,9 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )?
     };
-    let duration = if skipped { TOAST_SKIPPED_DURATION } else { TOAST_SAVED_DURATION };
+    // Yalnızca "kaydedilmedi" uyarısı uzun kalır (düğmeye basmaya vakit olsun);
+    // gizli mod gibi kısa notlar "kaydedildi" kadar kalır.
+    let duration = if warning { TOAST_SKIPPED_DURATION } else { TOAST_SAVED_DURATION };
     schedule_toast_hide(app, duration);
     Ok(())
 }
@@ -1432,6 +1435,81 @@ struct WatcherState(#[allow(dead_code)] Mutex<Option<watcher::WatcherHandle>>);
 #[cfg(windows)]
 struct HotkeyState(Mutex<Option<hotkey::HotkeyHandle>>);
 
+/// Tucklet penceresi öndeyken tuşlar klavye kancasına ulaşmaz; pencere tuşlarını
+/// buraya iletir ve kısayollar kancadakiyle aynı durum makinesiyle tanınır.
+#[cfg(windows)]
+#[derive(Default)]
+struct WindowKeys(Mutex<hotkey::Engine>);
+
+/// Pencereden gelen bir tuş olayı. `vk` Windows sanal tuş kodu (sol/sağ değiştiriciler ayrı).
+#[tauri::command]
+fn window_key(vk: u32, down: bool, time: u32, app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let Some(state) = app.try_state::<HotkeyState>() else { return };
+        let Some((bindings, recording)) = state.0.lock().ok().and_then(|g| g.as_ref().and_then(|h| h.bindings())) else {
+            return;
+        };
+        if recording {
+            return;
+        }
+        let Some(keys) = app.try_state::<WindowKeys>() else { return };
+        let trigger = match keys.0.lock() {
+            Ok(mut engine) => engine.on_key(vk, down, time, &bindings).trigger,
+            Err(_) => return,
+        };
+        if let Some(t) = trigger {
+            fire_trigger(&app, t);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (vk, down, time, app);
+}
+
+/// Pencere odağı kaybedince basılı sanılan tuşlar unutulur.
+#[tauri::command]
+fn window_keys_reset(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        if let Some(keys) = app.try_state::<WindowKeys>()
+            && let Ok(mut engine) = keys.0.lock()
+        {
+            *engine = hotkey::Engine::default();
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// Kancadan ya da pencereden gelen kısayolu çalıştırır. Aynı basış iki yoldan
+/// gelirse (ör. gizli mod iki kez değişmesin) 300 ms içindeki tekrarı yok sayılır.
+#[cfg(windows)]
+fn fire_trigger(app: &tauri::AppHandle, trigger: hotkey::Trigger) {
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<(hotkey::Trigger, Instant)>> = Mutex::new(None);
+    if matches!(trigger, hotkey::Trigger::Menu | hotkey::Trigger::Incognito)
+        && let Ok(mut last) = LAST.lock()
+    {
+        let now = Instant::now();
+        if last.is_some_and(|(t, at)| t == trigger && now.duration_since(at) < Duration::from_millis(300)) {
+            return;
+        }
+        *last = Some((trigger, now));
+    }
+    match trigger {
+        hotkey::Trigger::Menu => {
+            if let Err(e) = open_menu(app) {
+                eprintln!("tucklet: could not open menu: {e}");
+            }
+        }
+        hotkey::Trigger::Incognito => toggle_incognito(app),
+        hotkey::Trigger::Recorded(b) => report_recorded(app, Some(b)),
+        hotkey::Trigger::RecordCancelled => report_recorded(app, None),
+    }
+}
+
 /// "Özel…" kaydını başlatır (`true`) ya da bırakır. Kayıt sürerken kısayollar
 /// çalışmaz; sonuç `hotkey-recorded` olayıyla gelir.
 #[tauri::command]
@@ -1468,6 +1546,8 @@ pub fn run() {
         .manage(IncognitoState::default())
         .manage(vault_cmd::VaultState::default())
         .invoke_handler(tauri::generate_handler![
+            window_key,
+            window_keys_reset,
             get_settings,
             change_setting,
             record_hotkey,
@@ -1657,18 +1737,10 @@ pub fn run() {
                 let bindings = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).map(|s| s.hotkeys).unwrap_or_default();
                 let hotkey = hotkey::spawn(bindings, move |trigger| {
                     let app = handle.clone();
-                    let _ = handle.run_on_main_thread(move || match trigger {
-                        hotkey::Trigger::Menu => {
-                            if let Err(e) = open_menu(&app) {
-                                eprintln!("tucklet: could not open menu: {e}");
-                            }
-                        }
-                        hotkey::Trigger::Incognito => toggle_incognito(&app),
-                        hotkey::Trigger::Recorded(b) => report_recorded(&app, Some(b)),
-                        hotkey::Trigger::RecordCancelled => report_recorded(&app, None),
-                    });
+                    let _ = handle.run_on_main_thread(move || fire_trigger(&app, trigger));
                 })?;
                 app.manage(HotkeyState(Mutex::new(Some(hotkey))));
+                app.manage(WindowKeys::default());
                 // Pencereler ekran kaydında ve paylaşımında görünmesin (varsayılan açık).
                 let hide = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).is_none_or(|p| p.hide_from_capture);
                 apply_capture_privacy(app.handle(), hide);

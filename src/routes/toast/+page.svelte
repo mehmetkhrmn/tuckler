@@ -249,6 +249,10 @@
     animation-duration: 5000ms;
   }
 
+  .toast.skipped.notice {
+    animation-duration: 1500ms;
+  }
+
   /* Fare üzerindeyken ya da liste açıkken solmasın; pencere de bu sürede gizlenmez. */
   .saved:hover .toast,
   .toast.open,

@@ -510,6 +510,11 @@ mod win {
             self.shutdown();
         }
 
+        /// Geçerli kısayollar ve kayıt sürüyor mu.
+        pub fn bindings(&self) -> Option<(Bindings, bool)> {
+            self.control.lock().ok().map(|c| (c.bindings, c.recording))
+        }
+
         /// Kısayolları hemen değiştirir.
         pub fn set_bindings(&self, bindings: Bindings) {
             if let Ok(mut c) = self.control.lock() {

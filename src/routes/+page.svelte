@@ -274,8 +274,35 @@
     setHotkey(key, code);
   }
 
+  // Pencere öndeyken menü ve gizli mod kısayolları da buradan Rust'a iletilir
+  // (kanca bu tuşları görmez). Değiştiriciler sol/sağ ayrı sanal tuş kodlarıyla gider.
+  const MOD_VK: Record<string, number> = {
+    ShiftLeft: 0xa0,
+    ShiftRight: 0xa1,
+    ControlLeft: 0xa2,
+    ControlRight: 0xa3,
+    AltLeft: 0xa4,
+    AltRight: 0xa5,
+    MetaLeft: 0x5b,
+    MetaRight: 0x5c,
+  };
+
+  function forwardKey(e: KeyboardEvent, down: boolean) {
+    if (e.repeat && down && MOD_VK[e.code] === undefined) return;
+    const vk = MOD_VK[e.code] ?? e.keyCode;
+    if (!vk) return;
+    invoke("window_key", { vk, down, time: Math.floor(e.timeStamp) >>> 0 }).catch(() => {});
+  }
+
+  function resetWindowKeys() {
+    invoke("window_keys_reset").catch(() => {});
+  }
+
   function onRecordKeyDown(e: KeyboardEvent) {
-    if (recordingFor === null) return;
+    if (recordingFor === null) {
+      forwardKey(e, true);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
@@ -300,7 +327,10 @@
   }
 
   function onRecordKeyUp(e: KeyboardEvent) {
-    if (recordingFor === null) return;
+    if (recordingFor === null) {
+      forwardKey(e, false);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const bit = MOD_BITS[e.code];
@@ -462,6 +492,22 @@
   type AppEntry = { name: string; key: string; exe: string };
   let apps = $state<AppEntry[] | null>(null);
   let appsOpen = $state(false);
+
+  // Liste, odak kutudan ve listeden çıkınca ya da kutu kaydırılıp görünmez olunca kapanır.
+  function closeAppsOnFocusOut(e: FocusEvent) {
+    const box = e.currentTarget as HTMLElement;
+    if (!box.contains(e.relatedTarget as Node | null)) appsOpen = false;
+  }
+
+  function closeAppsWhenHidden(node: HTMLElement) {
+    const io = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting || !appsOpen) return;
+      appsOpen = false;
+      if (node.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    });
+    io.observe(node.querySelector("input") ?? node);
+    return { destroy: () => io.disconnect() };
+  }
 
   async function loadApps() {
     if (apps) return;
@@ -782,6 +828,7 @@
     );
     // Pencere odağı kaybedince kayıt bırakılır; yoksa kısayollar kapalı kalırdı.
     window.addEventListener("blur", stopRecording);
+    window.addEventListener("blur", resetWindowKeys);
     window.addEventListener("keydown", onRecordKeyDown, true);
     window.addEventListener("keyup", onRecordKeyUp, true);
     loadSettings();
@@ -791,6 +838,7 @@
   onDestroy(() => {
     unlisten.forEach((u) => u());
     window.removeEventListener("blur", stopRecording);
+    window.removeEventListener("blur", resetWindowKeys);
     window.removeEventListener("keydown", onRecordKeyDown, true);
     window.removeEventListener("keyup", onRecordKeyUp, true);
     stopRecording();
@@ -1129,6 +1177,7 @@
             {/each}
           </ul>
         {/if}
+        <div class="app-picker" onfocusout={closeAppsOnFocusOut} use:closeAppsWhenHidden>
         <div class="add">
           <input
             bind:value={newApp}
@@ -1166,6 +1215,7 @@
             {/if}
           </ul>
         {/if}
+        </div>
         <div class="setting">
           <span class="label">{t(`Hide Tucklet from screenshots, recordings and screen sharing`)}</span>
           {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), t("Hide from screen capture"))}
