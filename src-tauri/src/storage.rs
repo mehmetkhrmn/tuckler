@@ -369,7 +369,15 @@ impl Store {
     /// en iyi eşleşen önce). `within` verilirse yalnızca o dilimin içinde aranır.
     /// Arama bütün projelere bakar.
     pub fn search(&self, query: &str, within: Option<Slice>, limit: usize) -> Result<Vec<Row>> {
+        self.search_with(query, within, limit, true)
+    }
+
+    /// `search` gibi; `fuzzy` kapalıysa yalnızca aynen geçenler döner (ayar).
+    pub fn search_with(&self, query: &str, within: Option<Slice>, limit: usize, fuzzy: bool) -> Result<Vec<Row>> {
         let mut rows = self.search_exact(query, within, limit)?;
+        if !fuzzy {
+            return Ok(rows);
+        }
         if rows.len() >= limit || query.trim().is_empty() {
             return Ok(rows);
         }
@@ -947,6 +955,8 @@ mod tests {
         assert!(s.search("gitlab", None, 10).unwrap().is_empty());
         // Sınır, aynen geçenler dolunca bulanık aramayı keser.
         assert_eq!(s.search("gihtub", None, 1).unwrap().len(), 1);
+        // Ayar kapalıyken yalnızca aynen geçenler.
+        assert!(s.search_with("githb", None, 10, false).unwrap().is_empty());
     }
 
     #[test]

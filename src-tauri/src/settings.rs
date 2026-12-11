@@ -25,6 +25,7 @@ const EXCLUDED_APPS: &str = "excluded_apps";
 const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
 const PLAIN_PASTE: &str = "plain_paste";
+const FUZZY_SEARCH: &str = "fuzzy_search";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
 const VAULT_ENABLED: &str = "vault_enabled";
 const VAULT_FORM: &str = "vault_form";
@@ -174,6 +175,8 @@ pub struct Settings {
     pub auto_paste: bool,
     /// Paste as plain text by default; Shift picks the other form.
     pub plain_paste: bool,
+    /// Search also finds copies with typos and missing letters.
+    pub fuzzy_search: bool,
     /// Total size limit for saved copies in MB; 0 = unlimited.
     pub disk_quota_mb: u32,
     pub vault_enabled: bool,
@@ -202,6 +205,7 @@ impl Default for Settings {
             sensitive_lifetime: Lifetime::default(),
             auto_paste: true,
             plain_paste: false,
+            fuzzy_search: true,
             disk_quota_mb: 0,
             vault_enabled: false,
             vault_form: crate::vault::VaultForm::default(),
@@ -227,6 +231,7 @@ pub enum Change {
     SensitiveLifetime(Lifetime),
     AutoPaste(bool),
     PlainPaste(bool),
+    FuzzySearch(bool),
     DiskQuotaMb(u32),
     VaultEnabled(bool),
     VaultForm(crate::vault::VaultForm),
@@ -240,6 +245,11 @@ pub enum Change {
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
     Ok(store.setting(key)?.map_or(default, |v| v == "1"))
+}
+
+/// Only the fuzzy search switch; read on every search, so not the whole settings.
+pub fn fuzzy_search(store: &Store) -> StoreResult<bool> {
+    flag(store, FUZZY_SEARCH, true)
 }
 
 pub fn load(store: &Store) -> StoreResult<Settings> {
@@ -266,6 +276,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
             .unwrap_or_default(),
         auto_paste: flag(store, AUTO_PASTE, true)?,
         plain_paste: flag(store, PLAIN_PASTE, false)?,
+        fuzzy_search: fuzzy_search(store)?,
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
         vault_enabled: flag(store, VAULT_ENABLED, false)?,
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
@@ -328,6 +339,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         }
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
+        Change::FuzzySearch(b) => store.set_setting(FUZZY_SEARCH, on(b)),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
         Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &clamp_quota(mb).to_string()),
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
@@ -424,6 +436,7 @@ mod tests {
                 sensitive_lifetime: Lifetime::TwoDays,
                 auto_paste: true,
                 plain_paste: false,
+                fuzzy_search: true,
                 disk_quota_mb: 0,
                 vault_enabled: false,
                 vault_form: crate::vault::VaultForm::Encrypted,
@@ -434,7 +447,10 @@ mod tests {
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();
+        apply(&s, Change::FuzzySearch(false)).unwrap();
+        assert!(!fuzzy_search(&s).unwrap());
         let now = load(&s).unwrap();
+        assert!(!now.fuzzy_search);
         assert!(!now.saved_toast);
         assert!(now.skipped_toast);
         assert_eq!(now.menu_view, MenuView::List);

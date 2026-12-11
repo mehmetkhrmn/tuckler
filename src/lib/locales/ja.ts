@@ -280,6 +280,9 @@ const dict: Record<string, string> = {
   "Needed to open your history after Windows is reinstalled.": "Windows の再インストール後に履歴を開くために必要です。",
   "That is not a valid recovery key": "有効な回復キーではありません",
   "This recovery key does not open your history": "この回復キーでは履歴を開けません",
+  "Search forgives typos": "検索で入力ミスを許容",
+  "Fuzzy search": "あいまい検索",
+  "Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.": "完全一致の後に、入力ミスや文字抜けのあるコピーも見つけます。完全一致だけを表示するにはオフにします。",
 };
 
 export default dict;

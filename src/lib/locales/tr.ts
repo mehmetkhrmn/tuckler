@@ -280,6 +280,9 @@ const dict: Record<string, string> = {
   "Needed to open your history after Windows is reinstalled.": "Windows yeniden kurulduktan sonra geçmişini açmak için gerekir.",
   "That is not a valid recovery key": "Bu geçerli bir kurtarma anahtarı değil",
   "This recovery key does not open your history": "Bu kurtarma anahtarı geçmişini açmıyor",
+  "Search forgives typos": "Arama yazım hatalarını tolere etsin",
+  "Fuzzy search": "Bulanık arama",
+  "Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.": "Aynen geçenlerden sonra, yazım hatası ya da eksik harfle eşleşen kopyaları da bulur. Yalnızca aynen geçenleri görmek için kapat.",
 };
 
 export default dict;

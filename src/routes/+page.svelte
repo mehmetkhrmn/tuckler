@@ -52,6 +52,7 @@
     sensitiveLifetime: "hour" | "day" | "twoDays" | "week" | "never";
     autoPaste: boolean;
     plainPaste: boolean;
+    fuzzySearch: boolean;
     diskQuotaMb: number;
     vaultEnabled: boolean;
     vaultForm: "encrypted" | "token";
@@ -391,7 +392,9 @@
       recSpoiled = true;
       return;
     }
-    const mods = (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+    // Ctrl+Alt birlikte basılınca WebView bunu AltGr sayar ve ctrlKey/altKey'i false
+    // verir; bu yüzden basılı değiştiriciler kendi tuttuğumuz listeden de alınır.
+    const mods = recHeld | (e.ctrlKey ? 1 : 0) | (e.altKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
     recSpoiled = true;
     finishRecording(`combo:${mods}:${e.keyCode}`);
   }
@@ -405,7 +408,7 @@
     e.stopPropagation();
     const bit = MOD_BITS[e.code];
     if (bit !== undefined) recHeld &= ~bit;
-    if (recHeld !== 0 && (e.ctrlKey || e.altKey || e.shiftKey)) return;
+    if (recHeld !== 0 && (e.ctrlKey || e.altKey || e.shiftKey || e.getModifierState("AltGraph"))) return;
     recHeld = 0;
     const peak = recPeak;
     const spoiled = recSpoiled;
@@ -1185,6 +1188,13 @@
         </div>
         <p class="note">
           {#if info.autoPaste}{t("Hold Shift while choosing to paste in the other format.")}{:else}{t("The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.")}{/if}
+        </p>
+        <div class="setting">
+          <span class="label">{t(`Search forgives typos`)}</span>
+          {@render toggle(info.fuzzySearch, (v) => change("fuzzySearch", v), t("Fuzzy search"))}
+        </div>
+        <p class="note">
+          {t("Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.")}
         </p>
         {@render soon("Menu")}
       </section>

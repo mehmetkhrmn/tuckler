@@ -280,6 +280,9 @@ const dict: Record<string, string> = {
   "Needed to open your history after Windows is reinstalled.": "重装 Windows 后打开历史记录时需要。",
   "That is not a valid recovery key": "这不是有效的恢复密钥",
   "This recovery key does not open your history": "此恢复密钥无法打开你的历史记录",
+  "Search forgives typos": "搜索容忍拼写错误",
+  "Fuzzy search": "模糊搜索",
+  "Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.": "在精确匹配之后，也会找到有拼写错误或缺少字母的复制内容。关闭后只显示精确匹配。",
 };
 
 export default dict;

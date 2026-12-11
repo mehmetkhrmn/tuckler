@@ -502,7 +502,8 @@ fn search_items(
         return Ok(Vec::new());
     }
     let store = lock(&state)?;
-    let rows = store.search(&query, within, SLICE_ITEMS).map_err(|e| e.to_string())?;
+    let fuzzy = settings::fuzzy_search(&store).unwrap_or(true);
+    let rows = store.search_with(&query, within, SLICE_ITEMS, fuzzy).map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(ClipSummary::from).collect())
 }
 

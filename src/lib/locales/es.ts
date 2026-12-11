@@ -280,6 +280,9 @@ const dict: Record<string, string> = {
   "Needed to open your history after Windows is reinstalled.": "Necesaria para abrir tu historial tras reinstalar Windows.",
   "That is not a valid recovery key": "No es una clave de recuperación válida",
   "This recovery key does not open your history": "Esta clave de recuperación no abre tu historial",
+  "Search forgives typos": "La búsqueda tolera errores",
+  "Fuzzy search": "Búsqueda aproximada",
+  "Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.": "Tras las coincidencias exactas, encuentra también copias con una errata o una letra de menos. Desactívala para ver solo coincidencias exactas.",
 };
 
 export default dict;

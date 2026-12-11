@@ -280,6 +280,9 @@ const dict: Record<string, string> = {
   "Needed to open your history after Windows is reinstalled.": "مطلوب لفتح سجلك بعد إعادة تثبيت Windows.",
   "That is not a valid recovery key": "هذا ليس مفتاح استرداد صالحًا",
   "This recovery key does not open your history": "مفتاح الاسترداد هذا لا يفتح سجلك",
+  "Search forgives typos": "البحث يتسامح مع الأخطاء",
+  "Fuzzy search": "البحث التقريبي",
+  "Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.": "بعد التطابقات التامة، يجد أيضًا النسخ التي فيها خطأ إملائي أو حرف ناقص. أوقفه لرؤية التطابقات التامة فقط.",
 };
 
 export default dict;
