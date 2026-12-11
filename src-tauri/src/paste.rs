@@ -4,7 +4,7 @@
 //! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
 
 #[cfg(windows)]
-pub use win::{foreground_window, paste_to, write_clipboard, WindowId};
+pub use win::{foreground_window, paste_to, write_clipboard, write_secret, WindowId};
 
 use crate::watcher::ClipContent;
 
@@ -35,6 +35,12 @@ mod win {
     /// Bir pencerenin tanıtıcısı; iş parçacıkları arasında taşınabilsin diye sayı.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct WindowId(isize);
+
+    impl WindowId {
+        pub fn raw(self) -> isize {
+            self.0
+        }
+    }
 
     /// Şu an öndeki pencere (popup açılmadan önce kaydedilir).
     pub fn foreground_window() -> Option<WindowId> {
@@ -77,6 +83,20 @@ mod win {
         let marker = raw::register_format(OWN_MARKER_FORMAT)
             .ok_or_else(|| io::Error::other("could not register marker format"))?;
         raw::set_without_clear(marker.get(), &[0]).map_err(to_io)?;
+        Ok(())
+    }
+
+    /// Kasadan gelen değeri yazar; Windows pano geçmişine (Win+V) ve bulut eşitlemesine
+    /// girmesin, diğer pano yöneticileri de kaydetmesin diye işaretlerle.
+    pub fn write_secret(text: &str) -> io::Result<()> {
+        write_clipboard(&ClipContent::Text { plain: text.to_string(), html: None, rtf: None })?;
+        let _clip = Clipboard::new_attempts(10).map_err(to_io)?;
+        let zero = 0u32.to_le_bytes();
+        for name in ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+            if let Some(fmt) = raw::register_format(name) {
+                raw::set_without_clear(fmt.get(), &zero).map_err(to_io)?;
+            }
+        }
         Ok(())
     }
 

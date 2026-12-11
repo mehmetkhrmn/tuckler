@@ -79,22 +79,62 @@ pub fn detect(text: &str, sensitivity: Sensitivity, personal: bool) -> Option<Se
         return Some(SecretKind::PrivateKey);
     }
     let t = text.trim();
-    if t.is_empty() || t.contains(['\n', '\r']) {
+    if t.is_empty() {
         return None;
     }
-    if is_known_key(t) {
-        return Some(SecretKind::Key);
+    if !t.contains(['\n', '\r']) {
+        if is_known_key(t) {
+            return Some(SecretKind::Key);
+        }
+        if personal {
+            if is_card_number(t) {
+                return Some(SecretKind::CardNumber);
+            }
+            if is_tc_kimlik(t) || is_ssn(t) || is_uk_nino(t) {
+                return Some(SecretKind::IdNumber);
+            }
+        }
     }
-    if personal {
-        if is_card_number(t) {
-            return Some(SecretKind::CardNumber);
-        }
-        if is_tc_kimlik(t) || is_ssn(t) || is_uk_nino(t) {
-            return Some(SecretKind::IdNumber);
-        }
+    // "şifre: …", "password=…", "api key: …" gibi etiketli değerler, metnin her yerinde.
+    if let Some(kind) = labeled_secret(t) {
+        return Some(kind);
     }
     let threshold = sensitivity.threshold()?;
-    (password_score(t) >= threshold).then_some(SecretKind::Password)
+    if password_score(t) >= threshold {
+        return Some(SecretKind::Password);
+    }
+    // Kısa, birkaç parçalı metin: ör. "mehmet Xk9#mP2$vL7q" ya da iki satır
+    // (kullanıcı adı + şifre). Parçalardan biri anahtar ya da şifre gibiyse gizlidir.
+    let parts: Vec<&str> = t.split_whitespace().collect();
+    if (2..=MAX_PARTS).contains(&parts.len()) && t.chars().count() <= MAX_SHORT_LEN {
+        if parts.iter().any(|p| is_known_key(p)) {
+            return Some(SecretKind::Key);
+        }
+        if parts.iter().any(|p| password_score(p) >= threshold) {
+            return Some(SecretKind::Password);
+        }
+    }
+    None
+}
+
+/// Birlikte kopyalanan kullanıcı adı + şifre gibi kısa metinlerde en çok bu kadar parça.
+const MAX_PARTS: usize = 4;
+const MAX_SHORT_LEN: usize = 160;
+
+/// Etiketin hemen ardından ":" ya da "=" ile gelen değer (en az 4 karakter).
+fn labeled_secret(t: &str) -> Option<SecretKind> {
+    use std::sync::OnceLock;
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?im)(?:^|[\s,;{("'])(password|passwd|pwd|pass|passcode|parola|şifre|sifre|pin|secret|token|api[ _-]?key|access[ _-]?key)["']?\s*[:=]\s*["']?(\S{4,})"#,
+        )
+        .expect("valid regex")
+    });
+    let caps = re.captures(t)?;
+    let label = caps.get(1)?.as_str().to_lowercase();
+    let key = label.contains("key") || label == "token" || label == "secret";
+    Some(if key { SecretKind::Key } else { SecretKind::Password })
 }
 
 /// `sk-…`, `ghp_…`, `AKIA…`, `xox…`, JWT.
@@ -283,7 +323,8 @@ mod tests {
             "2026-12-11",
             "hello world Xk9#",
             "short1!",
-            "line one\nXk9#mP2$vL7q",
+            // Uzun metnin içindeki şifreye benzer kelime: metin gizli sayılmaz.
+            "line one of a note\nline two of it\nXk9#mP2$vL7q",
         ] {
             assert_eq!(detect(s, Sensitivity::High, false), None, "{s}");
         }
@@ -301,5 +342,25 @@ mod tests {
         assert_eq!(detect("666-45-6789", N, true), None);
         assert_eq!(detect("AB 12 34 56 C", N, true), Some(SecretKind::IdNumber));
         assert_eq!(detect("QQ123456C", N, true), None);
+    }
+
+    #[test]
+    fn user_name_and_password_copied_together() {
+        assert_eq!(detect("mehmet Xk9#mP2$vL7q", N, false), Some(SecretKind::Password));
+        assert_eq!(detect("mehmet\nXk9#mP2$vL7q", N, false), Some(SecretKind::Password));
+        assert_eq!(detect("user: mehmet\nşifre: Xk9#mP2$vL7q", N, false), Some(SecretKind::Password));
+        assert_eq!(detect("Kullanıcı adı: mehmet Şifre: kedi1234", N, false), Some(SecretKind::Password));
+        assert_eq!(detect("password=hunter22", N, false), Some(SecretKind::Password));
+        assert_eq!(detect("API_KEY: abcd1234efgh", N, false), Some(SecretKind::Key));
+        assert_eq!(detect("login ghp_16C7e42F292c6912E7710c838347Ae178B4a", N, false), Some(SecretKind::Key));
+    }
+
+    #[test]
+    fn ordinary_short_text_and_prose_are_not_secret() {
+        assert_eq!(detect("merhaba dünya", N, false), None);
+        assert_eq!(detect("toplantı yarın saat 10:30", N, false), None);
+        assert_eq!(detect("the password is too weak, pick another one", N, false), None);
+        assert_eq!(detect("https://tucklet.app info@tucklet.app", N, false), None);
+        assert_eq!(detect("şifremi unuttum", N, false), None);
     }
 }

@@ -24,6 +24,7 @@
     lastUsedAtMs: number;
     pinned: boolean;
     sensitive: boolean;
+    vault: boolean;
     category: string | null;
   };
 
@@ -199,16 +200,35 @@
   // Shift basılı mı: seçerken basılıysa ayardaki biçimin tersiyle yapıştırılır.
   let shiftHeld = false;
 
+  // Kasa token'ı yapıştırılırken Windows Hello yoksa PIN burada sorulur.
+  let pinAsk = $state<{ id: number; slice: string; alternate: boolean } | null>(null);
+  let pinValue = $state("");
+  let pinError = $state<string | null>(null);
+
+  async function pasteWith(id: number, slice: string, alternate: boolean, pin: string | null) {
+    try {
+      await invoke("paste_item", { id, slice, alternate, pin });
+      pinAsk = null;
+    } catch (e) {
+      const code = String(e);
+      if (code === "pin-required" || code === "wrong-pin" || code === "pin-locked") {
+        pinAsk = { id, slice, alternate };
+        pinValue = "";
+        pinError =
+          code === "wrong-pin" ? "Wrong PIN" : code === "pin-locked" ? "Too many tries; wait 30 s" : null;
+        return;
+      }
+      pinAsk = null;
+      console.error("paste failed", e);
+    }
+  }
+
   async function paste(item: ClipSummary | undefined) {
     if (!item) return;
     const slice = openSlice ?? "recent";
     const alternate = shiftHeld;
     reset();
-    try {
-      await invoke("paste_item", { id: item.id, slice, alternate });
-    } catch (e) {
-      console.error("paste failed", e);
-    }
+    await pasteWith(item.id, slice, alternate, null);
   }
 
   // Links dilimindeki öğeye tıklamak bağlantıyı tarayıcıda açar; Enter ve 1–9 yine yapıştırır.
@@ -473,6 +493,15 @@
 
   function onKey(e: KeyboardEvent) {
     shiftHeld = e.shiftKey;
+    if (pinAsk) {
+      // PIN kutusu kendi tuşlarını işler; Esc vazgeçer ve menüyü kapatır.
+      if (e.key === "Escape") {
+        e.preventDefault();
+        pinAsk = null;
+        close();
+      }
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       stepBack();
@@ -626,6 +655,21 @@
 <svelte:window onkeydown={onKey} onkeyup={(e) => (shiftHeld = e.shiftKey)} onmousedown={onMouseDown} oncontextmenu={onContextMenu} />
 
 <main onwheel={onWheel} style:--hover={accent}>
+  {#if pinAsk}
+    <form
+      class="pin-ask"
+      onsubmit={(e) => {
+        e.preventDefault();
+        if (pinAsk) pasteWith(pinAsk.id, pinAsk.slice, pinAsk.alternate, pinValue);
+      }}
+    >
+      <span>🔐 Tucklet PIN</span>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label="Tucklet PIN" />
+      {#if pinError}<span class="pin-error">{pinError}</span>{/if}
+      <button type="submit" disabled={pinValue.length < 4}>Paste</button>
+    </form>
+  {/if}
   {#if view === "ring"}
     <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label="Tucklet menu">
       {#each visible as slice, i (slice.id)}
@@ -831,6 +875,26 @@
 </main>
 
 <style>
+  .pin-ask {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 200px;
+    padding: 12px;
+    border-radius: 10px;
+    background: #fff;
+    color: #1b1b1b;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+    font: 13px "Segoe UI Variable", "Segoe UI", sans-serif;
+  }
+  .pin-error {
+    color: #c42b1c;
+  }
   :global(html),
   :global(body) {
     margin: 0;

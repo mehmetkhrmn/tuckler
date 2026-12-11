@@ -24,7 +24,7 @@ impl Store {
             .query_row("SELECT id FROM items ORDER BY last_used_at_ms DESC, id DESC LIMIT 1", [], |r| r.get(0))
             .ok();
         let mut stmt = self.conn.prepare(
-            "SELECT id, size_bytes FROM items WHERE pinned = 0 ORDER BY last_used_at_ms ASC, id ASC",
+            "SELECT id, size_bytes FROM items WHERE pinned = 0 AND vault_id IS NULL ORDER BY last_used_at_ms ASC, id ASC",
         )?;
         let rows: Vec<(i64, i64)> = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

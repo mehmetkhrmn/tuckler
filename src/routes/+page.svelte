@@ -14,8 +14,12 @@
     lastUsedAtMs: number;
     pinned: boolean;
     sensitive: boolean;
+    vault: boolean;
     category: string | null;
   };
+
+  type VaultEntry = { id: number; name: string; sourceApp: string | null; createdAtMs: number };
+  type VaultStatus = { hello: boolean; pinSet: boolean; entries: VaultEntry[] };
 
   type SliceInfo = { id: string; count: number; name?: string };
 
@@ -44,6 +48,9 @@
     autoPaste: boolean;
     plainPaste: boolean;
     diskQuotaMb: number;
+    vaultEnabled: boolean;
+    vaultForm: "encrypted" | "token";
+    vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
@@ -79,6 +86,14 @@
   let related = $state<Record<number, ClipSummary[]>>({});
   // Elle bağlama: ilk seçilen öğe; sonra tıklanan öğe onunla bağlanır.
   let linkFrom = $state<ClipSummary | null>(null);
+  // Şifre kasası (OQ-90 – OQ-93).
+  let vault = $state<VaultStatus | null>(null);
+  let vaultError = $state<string | null>(null);
+  // Küçük soru penceresi: PIN ya da ad. `done` girilen değerle (vazgeçilirse null) çağrılır.
+  let ask = $state<{ title: string; pin: boolean; value: string; error: string | null; done: (v: string | null) => void } | null>(null);
+  let pinNew = $state("");
+  let pinCurrent = $state("");
+  let pinMsg = $state<string | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn[] = [];
 
@@ -91,6 +106,7 @@
     try {
       take(await invoke<SettingsInfo>("get_settings"));
       settingsError = null;
+      if (info?.vaultEnabled) await loadVault();
     } catch (e) {
       settingsError = String(e);
     }
@@ -178,6 +194,13 @@
     return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
+  const UNLOCKS = [
+    ["everyTime", "Every time"],
+    ["oneMinute", "1 min"],
+    ["fiveMinutes", "5 min"],
+    ["fifteenMinutes", "15 min"],
+  ] as const;
+
   const LIFETIMES = [
     ["hour", "1 hour"],
     ["day", "1 day"],
@@ -231,7 +254,109 @@
     if (typeof picked === "string") newTarget = picked;
   }
 
+  async function loadVault() {
+    try {
+      vault = await invoke<VaultStatus>("vault_status");
+      vaultError = null;
+    } catch (e) {
+      vaultError = String(e);
+    }
+  }
+
+  function askFor(title: string, pin: boolean, value = "", error: string | null = null): Promise<string | null> {
+    return new Promise((resolve) => {
+      ask = {
+        title,
+        pin,
+        value,
+        error,
+        done: (v) => {
+          ask = null;
+          resolve(v);
+        },
+      };
+    });
+  }
+
+  const VAULT_ERRORS: Record<string, string> = {
+    "wrong-pin": "Wrong PIN. Try again.",
+    "pin-locked": "Too many wrong PINs. Wait 30 seconds.",
+    "no-verifier": "Windows Hello is not set up. Set a Tucklet PIN in Settings → Password vault.",
+    "vault-disabled": "Turn on the password vault in Settings first.",
+    cancelled: "",
+  };
+
+  /// Kasa değeri isteyen bir komutu çalıştırır; Hello yoksa PIN sorar, yanlışsa yeniden sorar.
+  async function withUnlock(run: (pin: string | null) => Promise<void>): Promise<boolean> {
+    let pin: string | null = null;
+    for (;;) {
+      try {
+        await run(pin);
+        return true;
+      } catch (e) {
+        const code = String(e);
+        if (code === "pin-required" || code === "wrong-pin") {
+          pin = await askFor("Enter your Tucklet PIN", true, "", code === "wrong-pin" ? VAULT_ERRORS[code] : null);
+          if (pin === null) return false;
+          continue;
+        }
+        if (code in VAULT_ERRORS) {
+          if (VAULT_ERRORS[code]) error = VAULT_ERRORS[code];
+          return false;
+        }
+        error = code;
+        return false;
+      }
+    }
+  }
+
+  async function moveToVault(item: number) {
+    picker = null;
+    const name = await askFor("Name for this password (optional)", false);
+    if (name === null) return;
+    try {
+      await invoke("move_to_vault", { id: item, name });
+      await loadHistory();
+    } catch (e) {
+      error = VAULT_ERRORS[String(e)] || String(e);
+    }
+  }
+
+  async function vaultCopy(id: number) {
+    const ok = await withUnlock((pin) => invoke("vault_copy", { id, pin }));
+    if (ok) flashCopied(-id);
+  }
+
+  async function vaultRename(entry: VaultEntry) {
+    const name = await askFor("Rename", false, entry.name);
+    if (name === null) return;
+    await invoke("vault_rename", { id: entry.id, name }).catch((e) => (vaultError = String(e)));
+    await loadVault();
+  }
+
+  async function vaultDelete(entry: VaultEntry) {
+    await invoke("vault_delete", { id: entry.id }).catch((e) => (vaultError = String(e)));
+    await loadVault();
+  }
+
+  async function setPin() {
+    pinMsg = null;
+    try {
+      await invoke("vault_set_pin", { pin: pinNew, current: pinCurrent || null });
+      pinNew = "";
+      pinCurrent = "";
+      pinMsg = "PIN saved.";
+      await loadVault();
+    } catch (e) {
+      pinMsg = VAULT_ERRORS[String(e)] || String(e);
+    }
+  }
+
   async function loadHistory() {
+    if (slice === "vault") {
+      await loadVault();
+      return;
+    }
     try {
       const info = await invoke<{ slices: SliceInfo[] }>("menu_slices");
       // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
@@ -363,16 +488,16 @@
     }
   }
 
+  function flashCopied(id: number) {
+    copiedId = id;
+    setTimeout(() => {
+      if (copiedId === id) copiedId = null;
+    }, 1200);
+  }
+
   async function copy(id: number) {
-    try {
-      await invoke("copy_item", { id });
-      copiedId = id;
-      setTimeout(() => {
-        if (copiedId === id) copiedId = null;
-      }, 1200);
-    } catch (e) {
-      error = String(e);
-    }
+    // Kasa token'ı ise doğrulama (Hello ya da PIN) istenir.
+    if (await withUnlock((pin) => invoke("copy_item", { id, pin }))) flashCopied(id);
   }
 
   onMount(async () => {
@@ -437,10 +562,6 @@
     Menu: [
     ],
     Privacy: [
-    ],
-    "Password vault": [
-      { label: "Enable the vault", value: "Off" },
-      { label: "Storage form", value: "Encrypted" },
     ],
     Storage: [],
   };
@@ -730,7 +851,68 @@
 
       <section>
         <h2>Password vault</h2>
-        {@render soon("Password vault")}
+        <div class="setting">
+          <span class="label">Keep passwords in a vault</span>
+          {@render toggle(info.vaultEnabled, (v) => {
+            change("vaultEnabled", v);
+            if (v) loadVault();
+          }, "Password vault")}
+        </div>
+        {#if info.vaultEnabled}
+          <div class="setting">
+            <span class="label">In the copy history</span>
+            <div class="segmented" role="radiogroup" aria-label="Vault form">
+              <button
+                role="radio"
+                aria-checked={info.vaultForm === "encrypted"}
+                class:current={info.vaultForm === "encrypted"}
+                onclick={() => change("vaultForm", "encrypted")}>Only in the vault</button
+              >
+              <button
+                role="radio"
+                aria-checked={info.vaultForm === "token"}
+                class:current={info.vaultForm === "token"}
+                onclick={() => change("vaultForm", "token")}>Masked copy</button
+              >
+            </div>
+          </div>
+          <div class="setting">
+            <span class="label">Ask again after</span>
+            <div class="segmented" role="radiogroup" aria-label="Unlock duration">
+              {#each UNLOCKS as [value, text] (value)}
+                <button
+                  role="radio"
+                  aria-checked={info.vaultUnlock === value}
+                  class:current={info.vaultUnlock === value}
+                  onclick={() => change("vaultUnlock", value)}>{text}</button
+                >
+              {/each}
+            </div>
+          </div>
+          <div class="setting">
+            <span class="label">Tucklet PIN{#if vault && !vault.hello} (Windows Hello is not set up){/if}</span>
+            <form
+              class="row"
+              onsubmit={(e) => {
+                e.preventDefault();
+                setPin();
+              }}
+            >
+              {#if vault?.pinSet}
+                <input class="pin" type="password" inputmode="numeric" bind:value={pinCurrent} placeholder="Current PIN" aria-label="Current PIN" />
+              {/if}
+              <input class="pin" type="password" inputmode="numeric" bind:value={pinNew} placeholder={vault?.pinSet ? "New PIN" : "4–12 digits"} aria-label="New PIN" />
+              <button type="submit" disabled={pinNew.length < 4}>{vault?.pinSet ? "Change" : "Set PIN"}</button>
+            </form>
+          </div>
+          {#if pinMsg}<p class="note">{pinMsg}</p>{/if}
+          <p class="note">
+            Passwords are encrypted for your Windows account and opened only after Windows Hello{#if vault && !vault.hello}
+              (not available here, so your Tucklet PIN){/if} confirms it is you. Right click a copy and choose Move to vault,
+            or press Save to vault when Tucklet warns about a password. "Masked copy" keeps a row like "GitHub ••••••" in
+            the history and pastes the real password after the check.
+          </p>
+        {/if}
       </section>
 
       <section>
@@ -767,6 +949,12 @@
           </button>
         {/each}
         <button class="cat new" onclick={newCategory}>+ New category</button>
+        {#if info?.vaultEnabled}
+          <button class="cat" class:current={slice === "vault"} onclick={() => chooseSlice("vault")}>
+            <span>🔐 Vault</span>
+            <span class="count">{vault?.entries.length ?? ""}</span>
+          </button>
+        {/if}
       </aside>
       <div class="pane">
         {#if form}
@@ -836,6 +1024,32 @@
             </section>
           {/if}
         {/if}
+        {#if slice === "vault"}
+          <h2>Password vault</h2>
+          {#if vaultError}<p class="error">{vaultError}</p>{/if}
+          {#if error}<p class="error">{error}</p>{/if}
+          {#if !vault || vault.entries.length === 0}
+            <p class="empty">
+              The vault is empty. Right click a copied password and choose Move to vault, or press Save to vault when
+              Tucklet warns about a password.
+            </p>
+          {:else}
+            <ul class="history">
+              {#each vault.entries as v (v.id)}
+                <li>
+                  <span class="kind text">🔐</span>
+                  <span class="preview">{v.name || v.sourceApp || "Password"} ••••••</span>
+                  <span class="actions">
+                    <button onclick={() => vaultCopy(v.id)}>{copiedId === -v.id ? "Copied" : "Copy"}</button>
+                    <button onclick={() => vaultRename(v)} title="Rename">Rename</button>
+                    <button onclick={() => vaultDelete(v)} aria-label="Delete" title="Delete">×</button>
+                  </span>
+                  <span class="meta">{v.sourceApp ?? "added by hand"} · {timeOf(v.createdAtMs)}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else}
         <input
           class="search"
           type="search"
@@ -869,7 +1083,7 @@
                 }}
               >
                 <span class="kind {item.kind}"
-                  >{kindLabel[item.kind]}{#if item.sensitive}<span
+                  >{kindLabel[item.kind]}{#if item.vault}<span class="lock" title="Password in the vault; copying asks Windows Hello or your PIN">🔐</span>{/if}{#if item.sensitive}<span
                       class="lock"
                       title="Saved with Save anyway; deleted after the time set in Privacy">🔒</span
                     >{/if}</span
@@ -910,6 +1124,7 @@
             {/each}
           </ul>
         {/if}
+        {/if}
       </div>
     </div>
     {#if picker}
@@ -921,6 +1136,15 @@
             if (picker) startLink(picker.item);
           }}>Link with another copy…</button
         >
+        {#if info?.vaultEnabled && items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.vault}
+          <button
+            role="menuitem"
+            onclick={(e) => {
+              e.stopPropagation();
+              if (picker) moveToVault(picker.item);
+            }}>Move to vault…</button
+          >
+        {/if}
         {#if categories.length}<span class="group">Your categories</span>{/if}
         {#each categories as c (c.id)}
           <button
@@ -934,6 +1158,36 @@
         {/each}
       </div>
     {/if}
+  {/if}
+  {#if ask}
+    <div class="ask-backdrop" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <form
+        class="ask"
+        onsubmit={(e) => {
+          e.preventDefault();
+          ask?.done(ask.value);
+        }}
+      >
+        <h2>{ask.title}</h2>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          type={ask.pin ? "password" : "text"}
+          inputmode={ask.pin ? "numeric" : "text"}
+          bind:value={ask.value}
+          maxlength={ask.pin ? 12 : 60}
+          autofocus
+          aria-label={ask.title}
+          onkeydown={(e) => {
+            if (e.key === "Escape") ask?.done(null);
+          }}
+        />
+        {#if ask.error}<p class="error">{ask.error}</p>{/if}
+        <div class="row">
+          <button type="submit" class="primary">OK</button>
+          <button type="button" onclick={() => ask?.done(null)}>Cancel</button>
+        </div>
+      </form>
+    </div>
   {/if}
 </main>
 
@@ -1095,6 +1349,31 @@
     cursor: copy;
   }
 
+  .ask-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 25%);
+  }
+  .ask {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 280px;
+    padding: 16px;
+    background: var(--card);
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 25%);
+  }
+  .ask h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  input.pin {
+    width: 110px;
+  }
   .picker {
     position: fixed;
     z-index: 10;

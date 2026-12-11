@@ -11,6 +11,7 @@
     color: string;
     project: string;
     related: number;
+    vault: boolean;
   };
   type ProjectInfo = { id: number; name: string; color: string; active: boolean };
 
@@ -73,6 +74,19 @@
     }
   }
 
+  // Kasa açıksa: panodaki şifre geçmişe değil kasaya gider (OQ-90).
+  async function saveToVault() {
+    saving = true;
+    try {
+      await invoke("save_to_vault");
+    } catch (e) {
+      console.error("save to vault failed", e);
+      saveError = true;
+    } finally {
+      saving = false;
+    }
+  }
+
   async function togglePin() {
     if (!info || info.id === null) return;
     const pinned = !info.pinned;
@@ -129,6 +143,9 @@
           <path d="M9.2 11V9a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="#fff" stroke-width="1.6" />
         </svg>
         <span class="text">{saveError ? "Could not save" : `${info.label} not saved`}</span>
+        {#if info.vault}
+          <button onclick={saveToVault} disabled={saving}>Save to vault</button>
+        {/if}
         <button onclick={saveAnyway} disabled={saving}>Save anyway</button>
       </div>
     {:else}

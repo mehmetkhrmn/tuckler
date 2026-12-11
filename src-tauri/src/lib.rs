@@ -12,6 +12,9 @@ pub mod shortcuts;
 pub mod user_category;
 pub mod storage;
 pub mod thumbnail;
+pub mod vault;
+#[cfg(windows)]
+mod vault_cmd;
 pub mod watcher;
 
 use std::sync::Mutex;
@@ -71,6 +74,8 @@ pub struct ClipSummary {
     pub category: Option<&'static str>,
     /// "Save anyway" ile kaydedildi; süresi dolunca silinir.
     pub sensitive: bool,
+    /// Kasa token'ı; kopyalamak/yapıştırmak doğrulama ister.
+    pub vault: bool,
 }
 
 impl From<Row> for ClipSummary {
@@ -85,6 +90,7 @@ impl From<Row> for ClipSummary {
             pinned: r.pinned,
             category: r.category.map(category::Category::id),
             sensitive: r.sensitive,
+            vault: r.vault,
         }
     }
 }
@@ -547,9 +553,27 @@ fn open_main(tab: MainTab, app: tauri::AppHandle) -> Result<(), String> {
 /// Öğeyi yalnızca panoya kopyalar (ana pencereden); yapıştırmaz.
 #[cfg(windows)]
 #[tauri::command]
-fn copy_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
-    let content = lock(&state)?.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
-    paste::write_clipboard(&content).map_err(|e| e.to_string())
+async fn copy_item(
+    id: i64,
+    pin: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, StoreState>,
+    vault: tauri::State<'_, vault_cmd::VaultState>,
+) -> Result<(), String> {
+    let (content, vault_id) = {
+        let store = lock(&state)?;
+        (store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?, store.item_vault(id).map_err(|e| e.to_string())?)
+    };
+    match vault_id {
+        // Kasa token'ı: doğrulamadan sonra gerçek değer kopyalanır.
+        Some(vault_id) => {
+            let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+            vault_cmd::verify(&state, &vault, pin.as_deref(), owner, &|| {})?;
+            let text = vault_cmd::secret(&*lock(&state)?, vault_id)?;
+            paste::write_secret(&text).map_err(|e| e.to_string())
+        }
+        None => paste::write_clipboard(&content).map_err(|e| e.to_string()),
+    }
 }
 
 /// Gizli mod: açıkken hiçbir kopya kaydedilmez.
@@ -586,6 +610,7 @@ fn toggle_incognito(app: &tauri::AppHandle) {
         color: String::new(),
         project: String::new(),
         related: 0,
+        vault: false,
     };
     if let Err(e) = show_toast(app, info) {
         eprintln!("tucklet: could not show toast: {e}");
@@ -653,6 +678,8 @@ pub struct ToastInfo {
     pub project: String,
     /// Kopyanın "related" bağlı olduğu öğe sayısı; 0'dan büyükse bildirimde 🔗 görünür.
     pub related: usize,
+    /// Uyarıda "Save to vault" düğmesi gösterilsin mi (kasa açık).
+    pub vault: bool,
 }
 
 /// Kayıt bildirimi için etkin proje ve related sayısı.
@@ -670,6 +697,7 @@ fn saved_toast_info(store: &Store, summary: &ClipSummary) -> ToastInfo {
         color,
         project,
         related: store.related(summary.id).map(|r| r.len()).unwrap_or(0),
+        vault: false,
     }
 }
 
@@ -720,6 +748,10 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     if info.related > 0 {
         // 🔗 göstergesi için yer.
         lw += 48.0;
+    }
+    if info.vault {
+        // "Save to vault" düğmesi için yer.
+        lw += 104.0;
     }
     let scale = window.scale_factor()?;
     let size = tauri::PhysicalSize::new((lw * scale).round() as u32, (lh * scale).round() as u32);
@@ -1000,25 +1032,44 @@ fn open_link(
 /// Öğeyi panoya yazar, menüyü gizler ve önceki pencereye yapıştırır.
 #[cfg(windows)]
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri komutu: durumlar ayrı parametre olarak gelir.
 async fn paste_item(
     id: i64,
     slice: String,
     // Shift basılıysa ayardaki biçimin tersi (düz ↔ biçimli).
     alternate: Option<bool>,
+    // Kasa token'ı için, Windows Hello yoksa menüde girilen Tucklet PIN'i.
+    pin: Option<String>,
     window: tauri::WebviewWindow,
     store: tauri::State<'_, StoreState>,
     menu: tauri::State<'_, MenuState>,
+    vault: tauri::State<'_, vault_cmd::VaultState>,
 ) -> Result<(), String> {
     let slice = parse_slice(&slice)?;
-    let (content, prefs) = {
+    let (content, prefs, vault_id) = {
         let store = store.0.lock().map_err(|_| "store lock poisoned".to_string())?;
         let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
         store.note_slice_use(slice).map_err(|e| e.to_string())?;
-        (content, settings::load(&store).unwrap_or_default())
+        (content, settings::load(&store).unwrap_or_default(), store.item_vault(id).map_err(|e| e.to_string())?)
     };
-    let plain = prefs.plain_paste != alternate.unwrap_or(false);
-    let content = if plain { paste::plain_only(content) } else { content };
-    paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+    if let Some(vault_id) = vault_id {
+        // Token: doğrulamadan sonra gerçek değer yapıştırılır. Hello penceresi
+        // hedef uygulamanın üstünde açılır; menü önce gizlenir (odak kaybı onu zaten kapatır).
+        let owner = menu.0.lock().map_err(|_| "menu lock poisoned".to_string())?.map(|w| w.raw());
+        let owner = match owner {
+            Some(o) => o,
+            None => window.hwnd().map_err(|e| e.to_string())?.0 as isize,
+        };
+        vault_cmd::verify(&store, &vault, pin.as_deref(), owner, &|| {
+            let _ = window.hide();
+        })?;
+        let text = vault_cmd::secret(&*lock(&store)?, vault_id)?;
+        paste::write_secret(&text).map_err(|e| e.to_string())?;
+    } else {
+        let plain = prefs.plain_paste != alternate.unwrap_or(false);
+        let content = if plain { paste::plain_only(content) } else { content };
+        paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+    }
     let target = menu.0.lock().map_err(|_| "menu lock poisoned".to_string())?.take();
     window.hide().map_err(|e| e.to_string())?;
     match target {
@@ -1078,6 +1129,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(IncognitoState::default())
+        .manage(vault_cmd::VaultState::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             change_setting,
@@ -1103,6 +1155,14 @@ pub fn run() {
             delete_item,
             find_shortcuts,
             run_shortcut,
+            vault_cmd::vault_status,
+            vault_cmd::vault_set_pin,
+            vault_cmd::move_to_vault,
+            vault_cmd::save_to_vault,
+            vault_cmd::vault_copy,
+            vault_cmd::vault_delete,
+            vault_cmd::vault_rename,
+            vault_cmd::vault_lock,
             toast_switch_project,
             set_pinned,
             list_projects,
@@ -1172,6 +1232,8 @@ pub fn run() {
                                     color: String::new(),
                                     project: String::new(),
                                     related: 0,
+                                    // Kasa açıksa uyarıda "Save to vault" da görünür.
+                                    vault: prefs.vault_enabled,
                                 };
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {

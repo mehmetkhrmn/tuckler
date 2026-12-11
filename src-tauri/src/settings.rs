@@ -22,6 +22,11 @@ const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
 const PLAIN_PASTE: &str = "plain_paste";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
+const VAULT_ENABLED: &str = "vault_enabled";
+const VAULT_FORM: &str = "vault_form";
+const VAULT_UNLOCK: &str = "vault_unlock";
+/// Tucklet PIN'inin tuzlu özeti (Windows Hello yoksa kasayı açar).
+pub const VAULT_PIN: &str = "vault_pin";
 
 /// Quota choices on the settings screen, in MB; 0 means unlimited.
 pub const QUOTA_CHOICES_MB: [u32; 5] = [0, 100, 500, 1024, 5120];
@@ -158,6 +163,10 @@ pub struct Settings {
     pub plain_paste: bool,
     /// Total size limit for saved copies in MB; 0 = unlimited.
     pub disk_quota_mb: u32,
+    pub vault_enabled: bool,
+    pub vault_form: crate::vault::VaultForm,
+    /// How long one Windows Hello / PIN check lasts.
+    pub vault_unlock: crate::vault::UnlockFor,
 }
 
 impl Default for Settings {
@@ -174,6 +183,9 @@ impl Default for Settings {
             auto_paste: true,
             plain_paste: false,
             disk_quota_mb: 0,
+            vault_enabled: false,
+            vault_form: crate::vault::VaultForm::default(),
+            vault_unlock: crate::vault::UnlockFor::default(),
         }
     }
 }
@@ -193,6 +205,9 @@ pub enum Change {
     AutoPaste(bool),
     PlainPaste(bool),
     DiskQuotaMb(u32),
+    VaultEnabled(bool),
+    VaultForm(crate::vault::VaultForm),
+    VaultUnlock(crate::vault::UnlockFor),
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -224,6 +239,9 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         auto_paste: flag(store, AUTO_PASTE, true)?,
         plain_paste: flag(store, PLAIN_PASTE, false)?,
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
+        vault_enabled: flag(store, VAULT_ENABLED, false)?,
+        vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
+        vault_unlock: store.setting(VAULT_UNLOCK)?.as_deref().and_then(crate::vault::UnlockFor::parse).unwrap_or_default(),
     })
 }
 
@@ -245,6 +263,9 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
         Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &mb.to_string()),
+        Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
+        Change::VaultForm(f) => store.set_setting(VAULT_FORM, f.as_str()),
+        Change::VaultUnlock(u) => store.set_setting(VAULT_UNLOCK, u.as_str()),
     }
 }
 
@@ -290,6 +311,9 @@ mod tests {
                 auto_paste: true,
                 plain_paste: false,
                 disk_quota_mb: 0,
+                vault_enabled: false,
+                vault_form: crate::vault::VaultForm::Encrypted,
+                vault_unlock: crate::vault::UnlockFor::EveryTime,
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();

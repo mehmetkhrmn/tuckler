@@ -16,6 +16,8 @@ mod links;
 mod sensitive;
 mod settings;
 mod thumbnails;
+mod vault;
+pub use vault::VaultEntry;
 mod user_categories;
 pub use projects::{Project, DEFAULT_PROJECT_ID};
 
@@ -26,7 +28,7 @@ use crate::watcher::{ClipContent, ClipItem};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 10;
+const SCHEMA_VERSION: i32 = 11;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -113,6 +115,8 @@ pub struct Row {
     pub category: Option<Category>,
     /// "Save anyway" ile kaydedilen gizli içerik; süresi dolunca silinir.
     pub sensitive: bool,
+    /// Kasa token'ı: metin yalnızca maskeli etiket; gerçek değer kasada.
+    pub vault: bool,
 }
 
 pub struct Store {
@@ -253,6 +257,9 @@ impl Store {
         }
         if from < 10 {
             links::migrate_v10(&self.conn)?;
+        }
+        if from < 11 {
+            vault::migrate_v11(&self.conn)?;
         }
         Ok(())
     }
@@ -468,7 +475,7 @@ impl Store {
     pub fn purge_expired(&self, now: SystemTime) -> Result<usize> {
         let cutoff = to_ms(now.checked_sub(RETENTION).unwrap_or(UNIX_EPOCH));
         Ok(self.conn.execute(
-            "DELETE FROM items WHERE pinned = 0 AND last_used_at_ms < ?1",
+            "DELETE FROM items WHERE pinned = 0 AND vault_id IS NULL AND last_used_at_ms < ?1",
             [cutoff],
         )?)
     }
@@ -557,7 +564,7 @@ impl Slice {
 }
 
 const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
-                           created_at_ms, last_used_at_ms, pinned, category, sensitive";
+                           created_at_ms, last_used_at_ms, pinned, category, sensitive, vault_id";
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let kind: String = r.get(1)?;
@@ -575,6 +582,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         pinned: r.get::<_, i64>(8)? != 0,
         category: r.get::<_, Option<String>>(9)?.as_deref().and_then(Category::from_id),
         sensitive: r.get::<_, i64>(10)? != 0,
+        vault: r.get::<_, Option<i64>>(11)?.is_some(),
     })
 }
 
@@ -896,7 +904,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
