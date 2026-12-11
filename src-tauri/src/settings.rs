@@ -18,6 +18,12 @@ const SECRET_SENSITIVITY: &str = "secret_sensitivity";
 const PERSONAL_SECRETS: &str = "personal_secrets";
 const EXCLUDED_APPS: &str = "excluded_apps";
 const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
+const AUTO_PASTE: &str = "auto_paste";
+const PLAIN_PASTE: &str = "plain_paste";
+const DISK_QUOTA_MB: &str = "disk_quota_mb";
+
+/// Quota choices on the settings screen, in MB; 0 means unlimited.
+pub const QUOTA_CHOICES_MB: [u32; 5] = [0, 100, 500, 1024, 5120];
 
 /// How long items saved with "Save anyway" are kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +124,12 @@ pub struct Settings {
     /// Apps whose copies are never saved; empty at first (no question at first launch).
     pub excluded_apps: Vec<String>,
     pub sensitive_lifetime: Lifetime,
+    /// Choosing a copy in the menu pastes it into the app (otherwise it only goes to the clipboard).
+    pub auto_paste: bool,
+    /// Paste as plain text by default; Shift picks the other form.
+    pub plain_paste: bool,
+    /// Total size limit for saved copies in MB; 0 = unlimited.
+    pub disk_quota_mb: u32,
 }
 
 impl Default for Settings {
@@ -130,6 +142,9 @@ impl Default for Settings {
             personal_secrets: true,
             excluded_apps: Vec::new(),
             sensitive_lifetime: Lifetime::default(),
+            auto_paste: true,
+            plain_paste: false,
+            disk_quota_mb: 0,
         }
     }
 }
@@ -145,6 +160,9 @@ pub enum Change {
     PersonalSecrets(bool),
     ExcludedApps(Vec<String>),
     SensitiveLifetime(Lifetime),
+    AutoPaste(bool),
+    PlainPaste(bool),
+    DiskQuotaMb(u32),
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -172,6 +190,9 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
             .as_deref()
             .and_then(Lifetime::parse)
             .unwrap_or_default(),
+        auto_paste: flag(store, AUTO_PASTE, true)?,
+        plain_paste: flag(store, PLAIN_PASTE, false)?,
+        disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
     })
 }
 
@@ -189,6 +210,9 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
             store.set_setting(EXCLUDED_APPS, &json)
         }
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
+        Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
+        Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
+        Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &mb.to_string()),
     }
 }
 
@@ -230,6 +254,9 @@ mod tests {
                 personal_secrets: true,
                 excluded_apps: Vec::new(),
                 sensitive_lifetime: Lifetime::TwoDays,
+                auto_paste: true,
+                plain_paste: false,
+                disk_quota_mb: 0,
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();

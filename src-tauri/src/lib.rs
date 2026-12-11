@@ -103,6 +103,18 @@ pub fn skip_reason_code(reason: &SkipReason) -> &'static str {
 /// Uygulama boyunca paylaşılan depo.
 struct StoreState(Mutex<Store>);
 
+/// Ayarda bir disk kotası varsa aşan en eski öğeleri siler.
+fn enforce_quota(store: &Store) -> usize {
+    let mb = settings::load(store).map(|s| s.disk_quota_mb).unwrap_or(0);
+    if mb == 0 {
+        return 0;
+    }
+    store.enforce_quota(u64::from(mb) * 1024 * 1024).unwrap_or_else(|e| {
+        eprintln!("tucklet: quota check failed: {e}");
+        0
+    })
+}
+
 /// Kaydı depoya yazar ve arayüze bildirilecek özeti döndürür.
 fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<ClipSummary>, String> {
     let Decision::Record(item) = decision else {
@@ -110,6 +122,7 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
     };
     let mut store = store.lock().map_err(|_| "store lock poisoned".to_string())?;
     let id = store.record(&item).map_err(|e| e.to_string())?.id();
+    enforce_quota(&store);
     Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
 }
 
@@ -379,6 +392,8 @@ pub struct SettingsInfo {
     /// Windows açılışında başlat; kayıt defterindeki autostart girdisinden okunur.
     pub autostart: bool,
     pub shortcuts: Vec<shortcuts::Shortcut>,
+    /// Kayıtlı kopyaların toplam boyutu (bayt); kota satırında gösterilir.
+    pub used_bytes: u64,
 }
 
 fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, String> {
@@ -387,6 +402,7 @@ fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, 
         settings: settings::load(store).map_err(|e| e.to_string())?,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
+        used_bytes: store.total_size().map_err(|e| e.to_string())?,
     })
 }
 
@@ -404,7 +420,11 @@ fn change_setting(
 ) -> Result<SettingsInfo, String> {
     use tauri::Emitter;
     let store = lock(&state)?;
+    let quota = matches!(change, settings::Change::DiskQuotaMb(_));
     settings::apply(&store, change).map_err(|e| e.to_string())?;
+    if quota && enforce_quota(&store) > 0 {
+        let _ = app.emit(EVENT_ITEMS_CHANGED, ());
+    }
     let info = settings_info(&app, &store)?;
     app.emit(EVENT_SETTINGS_CHANGED, &info.settings).map_err(|e| e.to_string())?;
     Ok(info)
@@ -499,9 +519,43 @@ fn copy_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String>
 #[derive(Default)]
 struct IncognitoState(std::sync::atomic::AtomicBool);
 
+/// Tepsi menüsündeki "Incognito mode" onay kutusu; kısayolla değişince güncellenir.
+struct TrayIncognito(tauri::menu::CheckMenuItem<tauri::Wry>);
+
+/// Gizli modu açar/kapatır: durum, tepsi onay kutusu ve ipucu birlikte değişir.
+fn set_incognito(app: &tauri::AppHandle, on: bool) {
+    use tauri::Manager;
+    app.state::<IncognitoState>().0.store(on, std::sync::atomic::Ordering::SeqCst);
+    if let Some(item) = app.try_state::<TrayIncognito>() {
+        let _ = item.0.set_checked(on);
+    }
+    let tip = if on { "Tucklet (incognito: not saving)" } else { "Tucklet" };
+    if let Some(tray) = app.tray_by_id("tucklet") {
+        let _ = tray.set_tooltip(Some(tip));
+    }
+}
+
+/// Ctrl+Alt+Z: gizli modu değiştirir ve imlecin yanında kısa bir bildirim gösterir.
+#[cfg(windows)]
+fn toggle_incognito(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let on = !app.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst);
+    set_incognito(app, on);
+    let info = ToastInfo {
+        kind: "notice",
+        id: None,
+        pinned: false,
+        label: if on { "Incognito on: not saving" } else { "Incognito off: saving again" },
+        color: String::new(),
+        project: String::new(),
+    };
+    if let Err(e) = show_toast(app, info) {
+        eprintln!("tucklet: could not show toast: {e}");
+    }
+}
+
 /// Sistem tepsisi simgesi ve menüsü: Settings, Incognito mode, Quit (OQ-76).
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    use std::sync::atomic::Ordering;
     use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
@@ -512,6 +566,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit Tucklet", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open_item, &settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
     let incognito_item = incognito.clone();
+    app.manage(TrayIncognito(incognito.clone()));
 
     let mut tray = TrayIconBuilder::with_id("tucklet")
         .tooltip("Tucklet")
@@ -524,14 +579,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     eprintln!("tucklet: could not open the window: {e}");
                 }
             }
-            "incognito" => {
-                let on = incognito_item.is_checked().unwrap_or(false);
-                app.state::<IncognitoState>().0.store(on, Ordering::SeqCst);
-                let tip = if on { "Tucklet (incognito: not saving)" } else { "Tucklet" };
-                if let Some(tray) = app.tray_by_id("tucklet") {
-                    let _ = tray.set_tooltip(Some(tip));
-                }
-            }
+            "incognito" => set_incognito(app, incognito_item.is_checked().unwrap_or(false)),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -601,7 +649,8 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW};
 
     let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
-    let skipped = info.kind == "skipped";
+    // "skipped" ve "notice" aynı dar boyutta.
+    let skipped = info.kind != "saved";
     // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
     if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
         return Ok(());
@@ -866,22 +915,28 @@ fn open_link(
 async fn paste_item(
     id: i64,
     slice: String,
+    // Shift basılıysa ayardaki biçimin tersi (düz ↔ biçimli).
+    alternate: Option<bool>,
     window: tauri::WebviewWindow,
     store: tauri::State<'_, StoreState>,
     menu: tauri::State<'_, MenuState>,
 ) -> Result<(), String> {
     let slice = parse_slice(&slice)?;
-    let content = {
+    let (content, prefs) = {
         let store = store.0.lock().map_err(|_| "store lock poisoned".to_string())?;
         let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
         store.note_slice_use(slice).map_err(|e| e.to_string())?;
-        content
+        (content, settings::load(&store).unwrap_or_default())
     };
+    let plain = prefs.plain_paste != alternate.unwrap_or(false);
+    let content = if plain { paste::plain_only(content) } else { content };
     paste::write_clipboard(&content).map_err(|e| e.to_string())?;
     let target = menu.0.lock().map_err(|_| "menu lock poisoned".to_string())?.take();
     window.hide().map_err(|e| e.to_string())?;
     match target {
-        Some(target) => paste::paste_to(target).map_err(|e| e.to_string()),
+        // Otomatik yapıştırma kapalıysa içerik yalnızca panoya gider.
+        Some(target) if prefs.auto_paste => paste::paste_to(target).map_err(|e| e.to_string()),
+        Some(_) => Ok(()),
         // Hedef yoksa içerik panoda kalır; kullanıcı kendisi yapıştırabilir.
         None => Ok(()),
     }
@@ -900,6 +955,7 @@ fn open_store(app: &tauri::App) -> Result<Store, Box<dyn std::error::Error>> {
     if purged > 0 {
         eprintln!("tucklet: {purged} expired items removed");
     }
+    enforce_quota(&store);
     Ok(store)
 }
 
@@ -1113,12 +1169,15 @@ pub fn run() {
                 }
                 let handle = app.handle().clone();
                 // Kanca iş parçacığı bekletilmemeli; pencere işi ana iş parçacığına bırakılır.
-                let hotkey = hotkey::spawn(move || {
+                let hotkey = hotkey::spawn(move |trigger| {
                     let app = handle.clone();
-                    let _ = handle.run_on_main_thread(move || {
-                        if let Err(e) = open_menu(&app) {
-                            eprintln!("tucklet: could not open menu: {e}");
+                    let _ = handle.run_on_main_thread(move || match trigger {
+                        hotkey::Trigger::Menu => {
+                            if let Err(e) = open_menu(&app) {
+                                eprintln!("tucklet: could not open menu: {e}");
+                            }
                         }
+                        hotkey::Trigger::Incognito => toggle_incognito(&app),
                     });
                 })?;
                 app.manage(HotkeyState(Mutex::new(Some(hotkey))));

@@ -40,6 +40,10 @@
     personalSecrets: boolean;
     excludedApps: string[];
     sensitiveLifetime: "hour" | "day" | "twoDays" | "week" | "never";
+    autoPaste: boolean;
+    plainPaste: boolean;
+    diskQuotaMb: number;
+    usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
   };
@@ -152,6 +156,21 @@
       newName = "";
       newTarget = "";
     }
+  }
+
+  // Kota seçenekleri (MB); 0 = sınırsız. settings.rs QUOTA_CHOICES_MB ile aynı.
+  const QUOTAS = [
+    [0, "Unlimited"],
+    [100, "100 MB"],
+    [500, "500 MB"],
+    [1024, "1 GB"],
+    [5120, "5 GB"],
+  ] as const;
+
+  function sizeText(bytes: number) {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
   const LIFETIMES = [
@@ -396,12 +415,9 @@
     General: [{ label: "Interface language", value: "English" }],
     Shortcuts: [
       { label: "Menu shortcut", value: "Ctrl+Alt (left keys, on their own)" },
-      { label: "Incognito mode shortcut", value: "Ctrl+Alt+Z" },
     ],
     Menu: [
       { label: "Position", value: "Next to the cursor" },
-      { label: "Paste automatically on choice", value: "On" },
-      { label: "Default paste format", value: "Formatted" },
     ],
     Privacy: [
     ],
@@ -409,7 +425,7 @@
       { label: "Enable the vault", value: "Off" },
       { label: "Storage form", value: "Encrypted" },
     ],
-    Storage: [{ label: "Total disk quota", value: "Unlimited" }],
+    Storage: [],
   };
 </script>
 
@@ -473,7 +489,11 @@
       <section>
         <h2>Shortcuts</h2>
         {@render soon("Shortcuts")}
-        <p class="note">Incognito mode can be turned on from the Tucklet icon in the system tray.</p>
+        <div class="setting">
+          <span class="label">Incognito mode on / off</span>
+          <span class="value">Ctrl+Alt+Z</span>
+        </div>
+        <p class="note">While incognito mode is on nothing is saved. It can also be turned on from the Tucklet icon in the system tray.</p>
       </section>
 
       <section>
@@ -495,6 +515,30 @@
             >
           </div>
         </div>
+        <div class="setting">
+          <span class="label">Paste into the app when a copy is chosen</span>
+          {@render toggle(info.autoPaste, (v) => change("autoPaste", v), "Paste automatically")}
+        </div>
+        <div class="setting">
+          <span class="label">Default paste format</span>
+          <div class="segmented" role="radiogroup" aria-label="Default paste format">
+            <button
+              role="radio"
+              aria-checked={!info.plainPaste}
+              class:current={!info.plainPaste}
+              onclick={() => change("plainPaste", false)}>Formatted</button
+            >
+            <button
+              role="radio"
+              aria-checked={info.plainPaste}
+              class:current={info.plainPaste}
+              onclick={() => change("plainPaste", true)}>Plain text</button
+            >
+          </div>
+        </div>
+        <p class="note">
+          {#if info.autoPaste}Hold Shift while choosing to paste in the other format.{:else}The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.{/if}
+        </p>
         {@render soon("Menu")}
       </section>
 
@@ -647,12 +691,31 @@
         {@render soon("Privacy")}
       </section>
 
-      {#each ["Password vault", "Storage"] as group (group)}
-        <section>
-          <h2>{group}</h2>
-          {@render soon(group)}
-        </section>
-      {/each}
+      <section>
+        <h2>Password vault</h2>
+        {@render soon("Password vault")}
+      </section>
+
+      <section>
+        <h2>Storage</h2>
+        <div class="setting">
+          <span class="label">Total disk quota</span>
+          <div class="segmented" role="radiogroup" aria-label="Total disk quota">
+            {#each QUOTAS as [value, text] (value)}
+              <button
+                role="radio"
+                aria-checked={info.diskQuotaMb === value}
+                class:current={info.diskQuotaMb === value}
+                onclick={() => change("diskQuotaMb", value)}>{text}</button
+              >
+            {/each}
+          </div>
+        </div>
+        <p class="note">
+          Copies use {sizeText(info.usedBytes)} now. Over the limit, the oldest copies that are not pinned are deleted
+          first; pinned copies and the newest copy stay.
+        </p>
+      </section>
     {/if}
   {:else}
     <div class="copies">

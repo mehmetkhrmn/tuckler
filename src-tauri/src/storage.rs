@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
+mod quota;
 mod image_text;
 mod sensitive;
 mod settings;

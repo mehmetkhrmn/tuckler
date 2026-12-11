@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
 
   type ToastInfo = {
-    kind: "saved" | "skipped";
+    kind: "saved" | "skipped" | "notice";
     id: number | null;
     pinned: boolean;
     label: string;
@@ -103,7 +103,18 @@
 
 {#if info}
   {#key shown}
-    {#if info.kind === "skipped"}
+    {#if info.kind === "notice"}
+      <!-- Kısa bilgi, ör. gizli mod açıldı/kapandı -->
+      <div class="toast skipped notice" role="status" onmouseenter={() => hover(true)} onmouseleave={() => hover(false)}>
+        <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="1" y="1" width="22" height="22" rx="6" fill="#5b5b66" />
+          <circle cx="8.5" cy="13" r="2.6" fill="none" stroke="#fff" stroke-width="1.6" />
+          <circle cx="15.5" cy="13" r="2.6" fill="none" stroke="#fff" stroke-width="1.6" />
+          <path d="M11 13h2M5 9h14" stroke="#fff" stroke-width="1.6" />
+        </svg>
+        <span class="text">{info.label}</span>
+      </div>
+    {:else if info.kind === "skipped"}
       <div
         class="toast skipped"
         role="alert"

@@ -6,6 +6,16 @@
 #[cfg(windows)]
 pub use win::{foreground_window, paste_to, write_clipboard, WindowId};
 
+use crate::watcher::ClipContent;
+
+/// Düz metin yapıştırma: metnin HTML ve RTF biçimleri atılır; diğer içerik aynen kalır.
+pub fn plain_only(content: ClipContent) -> ClipContent {
+    match content {
+        ClipContent::Text { plain, .. } => ClipContent::Text { plain, html: None, rtf: None },
+        other => other,
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::io;
@@ -100,5 +110,18 @@ mod win {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_only_drops_rich_formats() {
+        let rich = ClipContent::Text { plain: "a".into(), html: Some("<b>a</b>".into()), rtf: Some("{\\rtf a}".into()) };
+        assert_eq!(plain_only(rich), ClipContent::Text { plain: "a".into(), html: None, rtf: None });
+        let files = ClipContent::Files(vec!["C:/x".into()]);
+        assert_eq!(plain_only(files.clone()), files);
     }
 }

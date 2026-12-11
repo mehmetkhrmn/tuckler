@@ -4,6 +4,8 @@
 //! desteklemez; bu yüzden düşük seviye klavye kancası (WH_KEYBOARD_LL)
 //! kullanılır. Kanca olayları yutmaz, sadece izler.
 //!
+//! Gizli mod kısayolu Ctrl+Alt+Z de aynı kancayla yakalanır (sol tuşlarla).
+//!
 //! Sağ Alt (AltGr) Windows'ta "sol Ctrl + sağ Alt" olarak gelir; yalnızca
 //! *sol* Alt'ı saydığımız için Türkçe klavyede @, # yazarken tetiklenmez.
 
@@ -12,7 +14,18 @@
 pub enum Key {
     LeftCtrl,
     LeftAlt,
+    /// Z tuşu: sol Ctrl + sol Alt basılıyken gizli modu açar/kapatır.
+    Z,
     Other,
+}
+
+/// Kancanın tetiklediği iş.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    /// Popup'ı aç (Ctrl+Alt tek başına).
+    Menu,
+    /// Gizli modu aç/kapat (Ctrl+Alt+Z).
+    Incognito,
 }
 
 /// Kısayolun durum makinesi. Saf mantık; Windows'a bağlı değil.
@@ -24,20 +37,36 @@ pub struct Chord {
     armed: bool,
     /// Kısayol basılıyken başka bir tuşa basıldı (ör. Ctrl+Alt+Z).
     spoiled: bool,
+    /// Z basılı tutuluyor; otomatik tekrar gizli modu tekrar tekrar değiştirmesin.
+    z_down: bool,
 }
 
 impl Chord {
-    /// Bir tuş olayını işler; kısayol tamamlandıysa `true` döner.
+    /// Bir tuş olayını işler ve tetiklenen işi döndürür.
+    pub fn on_key(&mut self, key: Key, down: bool) -> Option<Trigger> {
+        let incognito = key == Key::Z && down && !self.z_down && self.ctrl && self.alt;
+        if key == Key::Z {
+            self.z_down = down;
+        }
+        let menu = self.on_event(key, down);
+        if incognito {
+            Some(Trigger::Incognito)
+        } else {
+            menu.then_some(Trigger::Menu)
+        }
+    }
+
+    /// Bir tuş olayını işler; popup kısayolu tamamlandıysa `true` döner.
     pub fn on_event(&mut self, key: Key, down: bool) -> bool {
         match (key, down) {
             (Key::LeftCtrl, true) => self.ctrl = true,
             (Key::LeftAlt, true) => self.alt = true,
-            (Key::Other, true) => {
+            (Key::Other | Key::Z, true) => {
                 if self.ctrl || self.alt {
                     self.spoiled = true;
                 }
             }
-            (Key::Other, false) => {}
+            (Key::Other | Key::Z, false) => {}
             (Key::LeftCtrl, false) | (Key::LeftAlt, false) => {
                 let fire = self.armed && !self.spoiled;
                 if key == Key::LeftCtrl {
@@ -75,16 +104,16 @@ mod win {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_LMENU};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_LMENU, VK_Z};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
         HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
         WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
-    use super::{Chord, Key};
+    use super::{Chord, Key, Trigger};
 
-    type Callback = Box<dyn FnMut() + Send>;
+    type Callback = Box<dyn FnMut(Trigger) + Send>;
 
     thread_local! {
         // Kanca, onu kuran iş parçacığında çağrılır.
@@ -127,12 +156,13 @@ mod win {
                     let key = match info.vkCode {
                         v if v == VK_LCONTROL.0 as u32 => Key::LeftCtrl,
                         v if v == VK_LMENU.0 as u32 => Key::LeftAlt,
+                        v if v == VK_Z.0 as u32 => Key::Z,
                         _ => Key::Other,
                     };
                     STATE.with(|s| {
                         if let Some((chord, cb)) = s.borrow_mut().as_mut() {
-                            if chord.on_event(key, down) {
-                                cb();
+                            if let Some(trigger) = chord.on_key(key, down) {
+                                cb(trigger);
                             }
                         }
                     });
@@ -146,7 +176,7 @@ mod win {
     /// çağrılır; kanca zaman aşımına düşmesin diye kısa tutulmalıdır.
     pub fn spawn<F>(on_trigger: F) -> io::Result<HotkeyHandle>
     where
-        F: FnMut() + Send + 'static,
+        F: FnMut(Trigger) + Send + 'static,
     {
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<u32>>();
         let thread = std::thread::Builder::new()
@@ -256,5 +286,21 @@ mod tests {
     fn altgr_is_left_ctrl_plus_other_and_never_fires() {
         // AltGr = sol Ctrl + sağ Alt; sağ Alt "Other" sayılır.
         assert_eq!(run(&[(LeftCtrl, true), (Other, true), (Other, false), (LeftCtrl, false)]), 0);
+    }
+
+    #[test]
+    fn ctrl_alt_z_toggles_incognito_once_and_opens_no_menu() {
+        let mut c = Chord::default();
+        let seq = [(LeftCtrl, true), (LeftAlt, true), (Z, true), (Z, true), (Z, false), (LeftAlt, false), (LeftCtrl, false)];
+        let fired: Vec<Trigger> = seq.iter().filter_map(|(k, d)| c.on_key(*k, *d)).collect();
+        assert_eq!(fired, [Trigger::Incognito]);
+        // Yalnız Ctrl+Z ya da Alt+Z gizli modu değiştirmez.
+        let mut c = Chord::default();
+        let seq = [(LeftCtrl, true), (Z, true), (Z, false), (LeftCtrl, false)];
+        assert!(seq.iter().all(|(k, d)| c.on_key(*k, *d).is_none()));
+        // Sonra popup yine çalışır.
+        let seq = [(LeftCtrl, true), (LeftAlt, true), (LeftAlt, false), (LeftCtrl, false)];
+        let fired: Vec<Trigger> = seq.iter().filter_map(|(k, d)| c.on_key(*k, *d)).collect();
+        assert_eq!(fired, [Trigger::Menu]);
     }
 }

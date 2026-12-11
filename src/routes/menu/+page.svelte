@@ -196,12 +196,16 @@
     }
   }
 
+  // Shift basılı mı: seçerken basılıysa ayardaki biçimin tersiyle yapıştırılır.
+  let shiftHeld = false;
+
   async function paste(item: ClipSummary | undefined) {
     if (!item) return;
     const slice = openSlice ?? "recent";
+    const alternate = shiftHeld;
     reset();
     try {
-      await invoke("paste_item", { id: item.id, slice });
+      await invoke("paste_item", { id: item.id, slice, alternate });
     } catch (e) {
       console.error("paste failed", e);
     }
@@ -333,6 +337,7 @@
 
   // Orta tık (tekerleğe basma) menü açıkken proje ekranını açar.
   function onMouseDown(e: MouseEvent) {
+    shiftHeld = e.shiftKey;
     if (e.button !== 1) return;
     // Tarayıcının otomatik kaydırmasını engelle.
     e.preventDefault();
@@ -450,6 +455,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    shiftHeld = e.shiftKey;
     if (e.key === "Escape") {
       e.preventDefault();
       stepBack();
@@ -600,7 +606,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKey} onmousedown={onMouseDown} oncontextmenu={onContextMenu} />
+<svelte:window onkeydown={onKey} onkeyup={(e) => (shiftHeld = e.shiftKey)} onmousedown={onMouseDown} oncontextmenu={onContextMenu} />
 
 <main onwheel={onWheel} style:--hover={accent}>
   {#if view === "ring"}
