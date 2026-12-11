@@ -505,13 +505,38 @@ fn change_setting(
     use tauri::Emitter;
     let store = lock(&state)?;
     let quota = matches!(change, settings::Change::DiskQuotaMb(_));
+    let capture = match change {
+        settings::Change::HideFromCapture(b) => Some(b),
+        _ => None,
+    };
     settings::apply(&store, change).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Some(hide) = capture {
+        apply_capture_privacy(&app, hide);
+    }
     if quota && enforce_quota(&store) > 0 {
         let _ = app.emit(EVENT_ITEMS_CHANGED, ());
     }
     let info = settings_info(&app, &store)?;
     app.emit(EVENT_SETTINGS_CHANGED, &info.settings).map_err(|e| e.to_string())?;
     Ok(info)
+}
+
+/// Tucklet pencerelerini ekran görüntüsü, kayıt ve ekran paylaşımından gizler
+/// (Windows 10 2004+; yakalamada pencerenin yeri boş görünür) ya da geri açar.
+#[cfg(windows)]
+fn apply_capture_privacy(app: &tauri::AppHandle, hide: bool) {
+    use tauri::Manager;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+    let affinity = if hide { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    for window in app.webview_windows().values() {
+        if let Ok(handle) = window.hwnd()
+            && let Err(e) = unsafe { SetWindowDisplayAffinity(HWND(handle.0 as *mut _), affinity) }
+        {
+            eprintln!("tucklet: could not change capture privacy for {}: {e}", window.label());
+        }
+    }
 }
 
 #[tauri::command]
@@ -1384,6 +1409,9 @@ pub fn run() {
                     });
                 })?;
                 app.manage(HotkeyState(Mutex::new(Some(hotkey))));
+                // Pencereler ekran kaydında ve paylaşımında görünmesin (varsayılan açık).
+                let hide = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).is_none_or(|p| p.hide_from_capture);
+                apply_capture_privacy(app.handle(), hide);
             }
             #[cfg(not(windows))]
             let _ = app;

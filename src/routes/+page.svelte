@@ -51,6 +51,7 @@
     vaultEnabled: boolean;
     vaultForm: "encrypted" | "token";
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
+    hideFromCapture: boolean;
     usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
@@ -848,6 +849,14 @@
             {/if}
           </ul>
         {/if}
+        <div class="setting">
+          <span class="label">Hide Tucklet from screenshots, recordings and screen sharing</span>
+          {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), "Hide from screen capture")}
+        </div>
+        <p class="note">
+          Teams, Zoom, Discord, OBS and screenshots see an empty area where Tucklet's windows are. Turn it off to take a
+          screenshot of Tucklet itself.
+        </p>
         {@render soon("Privacy")}
       </section>
 

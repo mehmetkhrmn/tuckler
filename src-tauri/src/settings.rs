@@ -17,6 +17,7 @@ const MENU_POSITION: &str = "menu_position";
 const SHORTCUTS: &str = "shortcuts";
 const SECRET_SENSITIVITY: &str = "secret_sensitivity";
 const PERSONAL_SECRETS: &str = "personal_secrets";
+const HIDE_FROM_CAPTURE: &str = "hide_from_capture";
 const EXCLUDED_APPS: &str = "excluded_apps";
 const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
@@ -167,6 +168,8 @@ pub struct Settings {
     pub vault_form: crate::vault::VaultForm,
     /// How long one Windows Hello / PIN check lasts.
     pub vault_unlock: crate::vault::UnlockFor,
+    /// Tucklet's windows are left out of screenshots, recordings and screen sharing.
+    pub hide_from_capture: bool,
 }
 
 impl Default for Settings {
@@ -186,6 +189,7 @@ impl Default for Settings {
             vault_enabled: false,
             vault_form: crate::vault::VaultForm::default(),
             vault_unlock: crate::vault::UnlockFor::default(),
+            hide_from_capture: true,
         }
     }
 }
@@ -208,6 +212,7 @@ pub enum Change {
     VaultEnabled(bool),
     VaultForm(crate::vault::VaultForm),
     VaultUnlock(crate::vault::UnlockFor),
+    HideFromCapture(bool),
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -242,6 +247,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         vault_enabled: flag(store, VAULT_ENABLED, false)?,
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
         vault_unlock: store.setting(VAULT_UNLOCK)?.as_deref().and_then(crate::vault::UnlockFor::parse).unwrap_or_default(),
+        hide_from_capture: flag(store, HIDE_FROM_CAPTURE, true)?,
     })
 }
 
@@ -266,6 +272,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
         Change::VaultForm(f) => store.set_setting(VAULT_FORM, f.as_str()),
         Change::VaultUnlock(u) => store.set_setting(VAULT_UNLOCK, u.as_str()),
+        Change::HideFromCapture(b) => store.set_setting(HIDE_FROM_CAPTURE, on(b)),
     }
 }
 
@@ -314,6 +321,7 @@ mod tests {
                 vault_enabled: false,
                 vault_form: crate::vault::VaultForm::Encrypted,
                 vault_unlock: crate::vault::UnlockFor::EveryTime,
+                hide_from_capture: true,
             });
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();
