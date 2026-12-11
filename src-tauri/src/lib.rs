@@ -3,6 +3,7 @@ pub mod hotkey;
 pub mod keystore;
 pub mod paste;
 pub mod radial;
+pub mod shortcuts;
 pub mod storage;
 pub mod watcher;
 
@@ -34,7 +35,7 @@ const TOAST_LEAVE_DURATION: std::time::Duration = std::time::Duration::from_mill
 const TOAST_SKIPPED_DURATION: std::time::Duration = std::time::Duration::from_millis(5000);
 
 /// Bildirim penceresinin mantıksal boyutları (CSS pikseli).
-const TOAST_SAVED_SIZE: (f64, f64) = (230.0, 40.0);
+const TOAST_SAVED_SIZE: (f64, f64) = (340.0, 40.0);
 const TOAST_SKIPPED_SIZE: (f64, f64) = (300.0, 40.0);
 
 /// Bir dilimde listelenen en fazla öğe sayısı.
@@ -218,9 +219,60 @@ fn search_items(
     state: tauri::State<'_, StoreState>,
 ) -> Result<Vec<ClipSummary>, String> {
     let within = slice.as_deref().map(parse_slice).transpose()?;
+    // ">" ile başlayan yazı yalnızca kısayol arar (OQ-72).
+    if within.is_none() && shortcuts::shortcuts_only(&query) {
+        return Ok(Vec::new());
+    }
     let store = lock(&state)?;
     let rows = store.search(&query, within, SLICE_ITEMS).map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(ClipSummary::from).collect())
+}
+
+/// Menü listesinde gösterilen kısayol.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ShortcutInfo {
+    pub name: &'static str,
+    pub title: &'static str,
+}
+
+/// Arama yazısına uyan kısayollar; dilim içi aramada çağrılmaz.
+#[tauri::command]
+fn find_shortcuts(query: String) -> Vec<ShortcutInfo> {
+    shortcuts::matching(&query)
+        .into_iter()
+        .map(|s| ShortcutInfo { name: s.name, title: s.title })
+        .collect()
+}
+
+/// Kısayolu açar ve menüyü gizler. Hedefler sırayla denenir (ör. Windows
+/// Terminal yoksa cmd). Yalnızca açar; komut satırı çalıştırmaz.
+#[tauri::command]
+fn run_shortcut(name: String, window: tauri::WebviewWindow) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let shortcut = shortcuts::find(&name).ok_or("unknown shortcut")?;
+    window.hide().map_err(|e| e.to_string())?;
+    let mut last = String::new();
+    for target in shortcut.targets {
+        match window.opener().open_url(*target, None::<&str>) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(format!("could not open {}: {last}", shortcut.title))
+}
+
+/// Bildirimden proje değiştirme (OQ-70): etkin proje değişir, az önce
+/// kaydedilen kopya yeni projeye taşınır. Yeni etkin projeyi döndürür.
+#[tauri::command]
+fn toast_switch_project(
+    item_id: i64,
+    project_id: i64,
+    state: tauri::State<'_, StoreState>,
+) -> Result<ProjectInfo, String> {
+    let store = lock(&state)?;
+    let p = store.switch_project_for(item_id, project_id).map_err(|e| e.to_string())?;
+    let id = p.id;
+    Ok(project_info(p, id))
 }
 
 /// İmlecin yanındaki bildirimde gösterilen bilgi.
@@ -236,6 +288,8 @@ pub struct ToastInfo {
     pub label: &'static str,
     /// Etkin projenin rengi; logo bu renkte yanıp söner.
     pub color: String,
+    /// Etkin projenin adı; Pin'in yanında görünür ve tıklanınca proje listesi açılır.
+    pub project: String,
 }
 
 /// Bildirimde gösterilecek kategori adı: akıllı kategori varsa o, yoksa tür.
@@ -344,6 +398,34 @@ fn hide_toast(app: &tauri::AppHandle) {
         unsafe {
             let _ = ShowWindow(HWND(handle.0 as *mut _), SW_HIDE);
         }
+    }
+}
+
+/// Bildirimin yüksekliğini değiştirir (proje listesi açılıp kapanınca).
+/// Pencere ekranın altına taşarsa yukarı kaydırılır; odak alınmaz.
+#[cfg(windows)]
+#[tauri::command]
+fn toast_resize(app: tauri::AppHandle, height: f64) -> Result<(), String> {
+    use tauri::Manager;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let h = (height.clamp(TOAST_SAVED_SIZE.1, 400.0) * scale).round() as i32;
+    let mut y = pos.y;
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let a = monitor.work_area();
+        let bottom = a.position.y + a.size.height as i32;
+        if y + h > bottom {
+            y = (bottom - h).max(a.position.y);
+        }
+    }
+    let hwnd = HWND(window.hwnd().map_err(|e| e.to_string())?.0 as *mut _);
+    unsafe {
+        SetWindowPos(hwnd, None, pos.x, y, size.width as i32, h, SWP_NOACTIVATE | SWP_NOZORDER)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -562,6 +644,9 @@ pub fn run() {
             search_items,
             open_link,
             delete_item,
+            find_shortcuts,
+            run_shortcut,
+            toast_switch_project,
             set_pinned,
             list_projects,
             create_project,
@@ -575,7 +660,9 @@ pub fn run() {
             #[cfg(windows)]
             save_anyway,
             #[cfg(windows)]
-            toast_hover
+            toast_hover,
+            #[cfg(windows)]
+            toast_resize
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -596,6 +683,7 @@ pub fn run() {
                                     pinned: false,
                                     label: "Password",
                                     color: String::new(),
+                                    project: String::new(),
                                 };
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {
@@ -610,19 +698,20 @@ pub fn run() {
                             let state = handle.state::<StoreState>();
                             match record_decision(&state.0, decision) {
                                 Ok(Some(summary)) => {
-                                    let color = state
+                                    let (color, project) = state
                                         .0
                                         .lock()
                                         .ok()
                                         .and_then(|s| s.active_project().ok())
-                                        .map(|p| p.color)
-                                        .unwrap_or_else(|| "#0a64d8".into());
+                                        .map(|p| (p.color, p.name))
+                                        .unwrap_or_else(|| ("#0a64d8".into(), String::new()));
                                     let info = ToastInfo {
                                         kind: "saved",
                                         id: Some(summary.id),
                                         pinned: summary.pinned,
                                         label: toast_label(&summary),
                                         color,
+                                        project,
                                     };
                                     let app = handle.clone();
                                     let _ = handle.run_on_main_thread(move || {

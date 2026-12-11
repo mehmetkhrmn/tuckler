@@ -114,6 +114,7 @@
     selected = 0;
     openSlice = null;
     items = [];
+    shortcuts = [];
     cursor = 0;
     query = "";
     error = null;
@@ -158,7 +159,7 @@
     try {
       await invoke("delete_item", { id: item.id });
       items = items.filter((x) => x.id !== item.id);
-      cursor = Math.min(cursor, Math.max(items.length - 1, 0));
+      cursor = Math.min(cursor, Math.max(rowCount() - 1, 0));
       // Çemberdeki sayılar ve boş dilimlerin sırası güncellensin.
       loadSlices();
     } catch (e) {
@@ -174,7 +175,7 @@
       await invoke("set_pinned", { id: item.id, pinned });
       if (!pinned && openSlice === "pinned") {
         items = items.filter((x) => x.id !== item.id);
-        cursor = Math.min(cursor, Math.max(items.length - 1, 0));
+        cursor = Math.min(cursor, Math.max(rowCount() - 1, 0));
       } else {
         items = items.map((x) => (x.id === item.id ? { ...x, pinned } : x));
       }
@@ -216,6 +217,35 @@
     tick().then(() => searchInput?.focus());
   }
 
+  // --- Uygulama kısayolları (OQ-72) ---
+  // Genel aramada listenin en üstünde durur; imleç önce bunların üzerinden geçer.
+  type ShortcutInfo = { name: string; title: string };
+  let shortcuts = $state<ShortcutInfo[]>([]);
+
+  function rowCount() {
+    return shortcuts.length + items.length;
+  }
+
+  /// İmlecin üzerindeki kopya; imleç bir kısayoldaysa yok.
+  function currentItem(): ClipSummary | undefined {
+    return items[cursor - shortcuts.length];
+  }
+
+  /// Enter: imleç kısayoldaysa onu açar, kopyadaysa yapıştırır.
+  function activate() {
+    if (cursor < shortcuts.length) runShortcut(shortcuts[cursor]);
+    else paste(currentItem());
+  }
+
+  async function runShortcut(sc: ShortcutInfo) {
+    reset();
+    try {
+      await invoke("run_shortcut", { name: sc.name });
+    } catch (e) {
+      console.error("shortcut failed", e);
+    }
+  }
+
   function runSearch() {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => {
@@ -226,6 +256,8 @@
         } else {
           items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice });
         }
+        // Dilim içi aramada kısayol çıkmaz.
+        shortcuts = openSlice ? [] : await invoke<ShortcutInfo[]>("find_shortcuts", { query });
         cursor = 0;
       } catch (e) {
         error = String(e);
@@ -258,10 +290,12 @@
       const row = (e.target as Element | null)?.closest<HTMLElement>("li.row");
       if (row?.dataset.index !== undefined) {
         const i = Number(row.dataset.index);
-        cursor = i;
+        cursor = i + shortcuts.length;
         togglePin(items[i]);
         return;
       }
+      // Kısayol satırı sabitlenemez; orta tık orada bir şey yapmaz.
+      if (row) return;
     }
     // Çemberde ya da boş bir yerde: proje ekranı.
     if (view === "projects") back();
@@ -357,6 +391,7 @@
       openSlice = null;
       view = "ring";
       items = [];
+      shortcuts = [];
       query = "";
     }
   }
@@ -414,24 +449,24 @@
     // Liste ve arama görünümü.
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      cursor = Math.min(cursor + 1, items.length - 1);
+      cursor = Math.min(cursor + 1, rowCount() - 1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       cursor = Math.max(cursor - 1, 0);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      paste(items[cursor]);
+      activate();
     } else if (e.key === "Delete" && (view === "list" || e.shiftKey)) {
       // Aramada düz Delete kutudaki metni siler; orada Shift+Delete.
       e.preventDefault();
-      removeItem(items[cursor]);
+      removeItem(currentItem());
     } else if (
       e.key.toLowerCase() === "p" &&
       ((view === "list" && !e.ctrlKey && !e.altKey) || (e.ctrlKey && !e.altKey))
     ) {
       // Listede P; aramada P yazıya gider, orada Ctrl+P.
       e.preventDefault();
-      togglePin(items[cursor]);
+      togglePin(currentItem());
     } else if (view === "list" && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
       paste(items[Number(e.key) - 1]);
@@ -609,12 +644,26 @@
         {/if}
       </header>
       <ul>
+        {#each shortcuts as sc, i (sc.name)}
+          <li class="row">
+            <button
+              class="shortcut"
+              class:active={i === cursor}
+              onclick={() => runShortcut(sc)}
+              onmouseenter={() => (cursor = i)}
+            >
+              <span class="run" aria-hidden="true">▶</span>
+              <span class="preview">Open {sc.title}</span>
+              <span class="tag">{sc.name}</span>
+            </button>
+          </li>
+        {/each}
         {#each items as item, i (item.id)}
           <li class="row" data-index={i}>
             <button
-              class:active={i === cursor}
+              class:active={i + shortcuts.length === cursor}
               onclick={() => (clickOpensLinks ? openLink(item) : paste(item))}
-              onmouseenter={() => (cursor = i)}
+              onmouseenter={() => (cursor = i + shortcuts.length)}
               title={clickOpensLinks ? "Click to open · Enter to paste" : undefined}
             >
               {#if view === "list" && i < 9}<span class="num">{i + 1}</span>{/if}
@@ -627,7 +676,7 @@
             </button>
             <button
               class="pin-toggle"
-              class:shown={i === cursor}
+              class:shown={i + shortcuts.length === cursor}
               class:on={item.pinned}
               onclick={() => togglePin(item)}
               tabindex="-1"
@@ -637,7 +686,7 @@
             >
             <button
               class="remove"
-              class:shown={i === cursor}
+              class:shown={i + shortcuts.length === cursor}
               onclick={() => removeItem(item)}
               tabindex="-1"
               title="Delete from history (Delete)"
@@ -645,7 +694,15 @@
             >
           </li>
         {:else}
-          <li class="none">{view === "search" && query.trim() ? "No matches" : "Nothing here yet"}</li>
+          {#if shortcuts.length === 0}
+            <li class="none">
+              {view === "search" && query.trim().startsWith(">")
+                ? "No shortcut with that name"
+                : view === "search" && query.trim()
+                  ? "No matches"
+                  : "Nothing here yet"}
+            </li>
+          {/if}
         {/each}
       </ul>
     </section>
@@ -876,6 +933,14 @@
   li button.active .tag {
     color: inherit;
     border-color: rgba(255, 255, 255, 0.5);
+  }
+  .run {
+    width: 14px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  li button.active .run {
+    color: inherit;
   }
   .open {
     font-size: 12px;

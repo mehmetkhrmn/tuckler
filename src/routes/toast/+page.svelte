@@ -9,13 +9,56 @@
     pinned: boolean;
     label: string;
     color: string;
+    project: string;
   };
+  type ProjectInfo = { id: number; name: string; color: string; active: boolean };
+
+  const ROW = 40; // Bildirim satırının yüksekliği.
+  const ITEM = 30; // Proje listesindeki bir satır.
 
   let info = $state<ToastInfo | null>(null);
   // Her bildirimde artar; {#key} animasyonu baştan başlatır.
   let shown = $state(0);
   let saving = $state(false);
   let saveError = $state(false);
+  // Proje listesi açık mı (OQ-71).
+  let open = $state(false);
+  let projects = $state<ProjectInfo[]>([]);
+
+  async function resize(height: number) {
+    await invoke("toast_resize", { height }).catch(() => {});
+  }
+
+  async function toggleProjects() {
+    if (open) {
+      open = false;
+      await resize(ROW);
+      return;
+    }
+    try {
+      projects = await invoke<ProjectInfo[]>("list_projects");
+    } catch (e) {
+      console.error("list projects failed", e);
+      return;
+    }
+    // Pencereyi önce büyüt, sonra listeyi göster; liste kesik görünmesin.
+    await resize(ROW + 6 + projects.length * ITEM + 8);
+    open = true;
+  }
+
+  // Etkin projeyi değiştirir ve bu kopyayı yeni projeye taşır (OQ-70).
+  async function chooseProject(p: ProjectInfo) {
+    if (!info || info.id === null) return;
+    try {
+      const active = await invoke<ProjectInfo>("toast_switch_project", { itemId: info.id, projectId: p.id });
+      info.project = active.name;
+      info.color = active.color;
+    } catch (e) {
+      console.error("switch project failed", e);
+    }
+    open = false;
+    await resize(ROW);
+  }
 
   async function saveAnyway() {
     saving = true;
@@ -49,6 +92,7 @@
     const unlisten = listen<ToastInfo>("toast", (e) => {
       info = e.payload;
       saveError = false;
+      open = false;
       shown += 1;
     });
     return () => {
@@ -77,12 +121,13 @@
       </div>
     {:else}
     <div
-      class="toast"
-      role="status"
+      class="saved"
+      role="group"
       style:--accent={info.color}
       onmouseenter={() => hover(true)}
       onmouseleave={() => hover(false)}
     >
+    <div class="toast" class:open role="status">
       <!-- Tucklet logosu: kıvrık köşeli pano kâğıdı -->
       <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
@@ -94,6 +139,25 @@
       <button class="pin" class:on={info.pinned} onclick={togglePin} aria-pressed={info.pinned}>
         {info.pinned ? "Pinned" : "Pin"}
       </button>
+      {#if info.project}
+        <button class="project" onclick={toggleProjects} aria-expanded={open} title="Change project">
+          <span class="dot"></span><span class="name">{info.project}</span><span class="caret">▾</span>
+        </button>
+      {/if}
+    </div>
+    {#if open}
+      <ul class="projects">
+        {#each projects as p (p.id)}
+          <li>
+            <button onclick={() => chooseProject(p)} style:--dot={p.color}>
+              <span class="dot"></span>
+              <span class="name">{p.name}</span>
+              {#if p.name === info.project}<span class="check">✓</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     </div>
     {/if}
   {/key}
@@ -130,7 +194,8 @@
   }
 
   @media (prefers-color-scheme: dark) {
-    .toast {
+    .toast,
+    .projects {
       --bg: rgba(32, 32, 36, 0.95);
       --fg: #f2f2f7;
       --line: rgba(255, 255, 255, 0.12);
@@ -141,7 +206,9 @@
     animation-duration: 5000ms;
   }
 
-  /* Fare üzerindeyken solmasın; pencere de bu sürede gizlenmez. */
+  /* Fare üzerindeyken ya da liste açıkken solmasın; pencere de bu sürede gizlenmez. */
+  .saved:hover .toast,
+  .toast.open,
   .toast:hover {
     animation: none;
     opacity: 1;
@@ -165,6 +232,66 @@
 
   button:hover {
     background: rgba(127, 127, 127, 0.15);
+  }
+
+  .saved {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  button.project {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 120px;
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dot, var(--accent));
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .caret {
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  .projects {
+    list-style: none;
+    margin: 0;
+    padding: 4px;
+    max-height: 340px;
+    overflow-y: auto;
+    border-radius: 12px;
+    background: var(--bg, rgba(250, 250, 252, 0.95));
+    border: 1px solid var(--line, rgba(0, 0, 0, 0.1));
+    color: var(--fg, #1d1d1f);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+  }
+
+  .projects button {
+    width: 100%;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .check {
+    margin-left: auto;
   }
 
   button.pin.on {

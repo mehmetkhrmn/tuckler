@@ -186,6 +186,26 @@ impl Store {
     }
 
     /// Bir öğenin etiketli olduğu projelerin kimlikleri.
+    /// Bildirimden proje değiştirme (OQ-70): etkin proje `to` olur ve az önce
+    /// kaydedilen öğe eski etkin projeden çıkıp `to`'ya geçer. Yeni etkin projeyi döndürür.
+    pub fn switch_project_for(&self, item_id: i64, to: i64) -> Result<Project> {
+        let from = self.active_project_id()?;
+        let tx = self.conn.unchecked_transaction()?;
+        self.set_active_project(to)?;
+        if from != to {
+            tx.execute(
+                "DELETE FROM item_projects WHERE item_id = ?1 AND project_id = ?2",
+                [item_id, from],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO item_projects (item_id, project_id) VALUES (?1, ?2)",
+                [item_id, to],
+            )?;
+        }
+        tx.commit()?;
+        self.active_project()
+    }
+
     pub fn item_projects(&self, item_id: i64) -> Result<Vec<i64>> {
         let mut stmt = self
             .conn
@@ -227,6 +247,26 @@ mod tests {
         // Genel'e dönünce proje dilimi Genel'i gösterir.
         s.set_active_project(DEFAULT_PROJECT_ID).unwrap();
         assert_eq!(s.by_slice(Slice::Project, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn switching_from_the_toast_moves_the_item_and_later_copies() {
+        let mut s = store();
+        let tez = s.create_project("Tez").unwrap();
+        let a = s.record(&text_item("yanlış projede", at(1))).unwrap().id();
+        assert_eq!(s.item_projects(a).unwrap(), [DEFAULT_PROJECT_ID]);
+
+        let active = s.switch_project_for(a, tez.id).unwrap();
+        assert_eq!(active.id, tez.id);
+        assert_eq!(s.item_projects(a).unwrap(), [tez.id]);
+        let b = s.record(&text_item("sonraki", at(2))).unwrap().id();
+        assert_eq!(s.item_projects(b).unwrap(), [tez.id]);
+
+        // Aynı projeyi seçmek bir şey değiştirmez; olmayan proje reddedilir.
+        s.switch_project_for(a, tez.id).unwrap();
+        assert_eq!(s.item_projects(a).unwrap(), [tez.id]);
+        assert!(matches!(s.switch_project_for(a, 999), Err(StoreError::ProjectNotFound)));
+        assert_eq!(s.item_projects(a).unwrap(), [tez.id]);
     }
 
     #[test]
