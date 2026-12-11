@@ -1,5 +1,6 @@
 <script lang="ts">
   import Thumb from "$lib/Thumb.svelte";
+  import { LANGUAGES, locale, t } from "$lib/i18n.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -22,6 +23,7 @@
   type VaultStatus = { hello: boolean; pinSet: boolean; entries: VaultEntry[] };
 
   type SliceInfo = { id: string; count: number; name?: string };
+  type ProjectInfo = { id: number; name: string; color: string; active: boolean };
 
   type UserCategory = { id: number; name: string; keywords: string[]; apps: string[]; pattern: string | null };
 
@@ -52,6 +54,7 @@
     vaultForm: "encrypted" | "token";
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     hideFromCapture: boolean;
+    language: string;
     usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
@@ -74,6 +77,8 @@
   let skipped = $state(0);
   let error = $state<string | null>(null);
   let copiedId = $state<number | null>(null);
+  // Projeler ayrı durur: dilimler etkin projenin kopyalarını gösterir, arama hepsine bakar.
+  let projects = $state<ProjectInfo[]>([]);
 
   // Kullanıcı kategorileri (OQ-82 – OQ-87).
   let categories = $state<UserCategory[]>([]);
@@ -244,14 +249,14 @@
   async function chooseExcluded() {
     const picked = await open({
       multiple: false,
-      title: "Choose an app",
-      filters: [{ name: "Programs", extensions: ["exe"] }],
+      title: t("Choose an app"),
+      filters: [{ name: t("Programs"), extensions: ["exe"] }],
     });
     if (typeof picked === "string") await addExcluded(picked);
   }
 
   async function browse(directory: boolean) {
-    const picked = await open({ directory, multiple: false, title: directory ? "Choose a folder" : "Choose a program or file" });
+    const picked = await open({ directory, multiple: false, title: directory ? t("Choose a folder") : t("Choose a program or file") });
     if (typeof picked === "string") newTarget = picked;
   }
 
@@ -297,12 +302,12 @@
       } catch (e) {
         const code = String(e);
         if (code === "pin-required" || code === "wrong-pin") {
-          pin = await askFor("Enter your Tucklet PIN", true, "", code === "wrong-pin" ? VAULT_ERRORS[code] : null);
+          pin = await askFor(t("Enter your Tucklet PIN"), true, "", code === "wrong-pin" ? t(VAULT_ERRORS[code]) : null);
           if (pin === null) return false;
           continue;
         }
         if (code in VAULT_ERRORS) {
-          if (VAULT_ERRORS[code]) error = VAULT_ERRORS[code];
+          if (VAULT_ERRORS[code]) error = t(VAULT_ERRORS[code]);
           return false;
         }
         error = code;
@@ -313,13 +318,13 @@
 
   async function moveToVault(item: number) {
     picker = null;
-    const name = await askFor("Name for this password (optional)", false);
+    const name = await askFor(t("Name for this password (optional)"), false);
     if (name === null) return;
     try {
       await invoke("move_to_vault", { id: item, name });
       await loadHistory();
     } catch (e) {
-      error = VAULT_ERRORS[String(e)] || String(e);
+      error = VAULT_ERRORS[String(e)] ? t(VAULT_ERRORS[String(e)]) : String(e);
     }
   }
 
@@ -329,7 +334,7 @@
   }
 
   async function vaultRename(entry: VaultEntry) {
-    const name = await askFor("Rename", false, entry.name);
+    const name = await askFor(t("Rename"), false, entry.name);
     if (name === null) return;
     await invoke("vault_rename", { id: entry.id, name }).catch((e) => (vaultError = String(e)));
     await loadVault();
@@ -346,10 +351,10 @@
       await invoke("vault_set_pin", { pin: pinNew, current: pinCurrent || null });
       pinNew = "";
       pinCurrent = "";
-      pinMsg = "PIN saved.";
+      pinMsg = t("PIN saved.");
       await loadVault();
     } catch (e) {
-      pinMsg = VAULT_ERRORS[String(e)] || String(e);
+      pinMsg = VAULT_ERRORS[String(e)] ? t(VAULT_ERRORS[String(e)]) : String(e);
     }
   }
 
@@ -359,6 +364,7 @@
       return;
     }
     try {
+      projects = await invoke<ProjectInfo[]>("list_projects");
       const info = await invoke<{ slices: SliceInfo[] }>("menu_slices");
       // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
       const order = Object.keys(LABELS);
@@ -385,6 +391,15 @@
     }
   }
 
+  async function switchProject(id: number) {
+    try {
+      projects = await invoke<ProjectInfo[]>("set_active_project", { id });
+    } catch (e) {
+      error = String(e);
+    }
+    await loadHistory();
+  }
+
   function chooseSlice(id: string) {
     slice = id;
     form = null;
@@ -397,7 +412,8 @@
   }
 
   function sliceName(id: string): string {
-    return slices.find((x) => x.id === id)?.name ?? LABELS[id] ?? id;
+    const name = slices.find((x) => x.id === id)?.name;
+    return name ?? (LABELS[id] ? t(LABELS[id]) : id);
   }
 
   const splitList = (s: string) =>
@@ -551,14 +567,14 @@
     const d = new Date(ms);
     const sameDay = d.toDateString() === new Date().toDateString();
     return sameDay
-      ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleDateString([], { day: "numeric", month: "short" });
+      ? d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(locale(), { day: "numeric", month: "short" });
   }
 
   // Henüz olmayan özelliklerin ayarları gri ve "Coming soon" yazılı görünür (OQ-77).
   type Soon = { label: string; value: string };
   const SOON: Record<string, Soon[]> = {
-    General: [{ label: "Interface language", value: "English" }],
+    General: [],
     Shortcuts: [
       { label: "Menu shortcut", value: "Ctrl+Alt (left keys, on their own)" },
     ],
@@ -572,10 +588,10 @@
 
 {#snippet soon(group: string)}
   {#each SOON[group] ?? [] as s (s.label)}
-    <div class="setting disabled" title="Coming soon">
-      <span class="label">{s.label}</span>
-      <span class="value">{s.value}</span>
-      <span class="badge">Coming soon</span>
+    <div class="setting disabled" title={t("Coming soon")}>
+      <span class="label">{t(s.label)}</span>
+      <span class="value">{t(s.value)}</span>
+      <span class="badge">{t("Coming soon")}</span>
     </div>
   {/each}
 {/snippet}
@@ -606,14 +622,14 @@
         onclick={() => {
           tab = "history";
           loadHistory();
-        }}>Copies</button
+        }}>{t("Copies")}</button
       >
       <button
         class:current={tab === "settings"}
         onclick={() => {
           tab = "settings";
           loadSettings();
-        }}>Settings</button
+        }}>{t("Settings")}</button
       >
     </nav>
   </header>
@@ -622,102 +638,111 @@
     {#if settingsError}<p class="error">{settingsError}</p>{/if}
     {#if info}
       <section>
-        <h2>General</h2>
+        <h2>{t("General")}</h2>
         {@render soon("General")}
         <div class="setting">
-          <span class="label">Start with Windows</span>
-          {@render toggle(info.autostart, setAutostart, "Start with Windows")}
+          <span class="label">{t("Interface language")}</span>
+          <select value={info.language} onchange={(e) => change("language", e.currentTarget.value)} aria-label={t("Interface language")}>
+            <option value="auto">{t("Same as Windows")}</option>
+            {#each LANGUAGES as [code, name] (code)}
+              <option value={code}>{name}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="setting">
+          <span class="label">{t(`Start with Windows`)}</span>
+          {@render toggle(info.autostart, setAutostart, t("Start with Windows"))}
         </div>
       </section>
 
       <section>
-        <h2>Shortcuts</h2>
+        <h2>{t("Shortcuts")}</h2>
         {@render soon("Shortcuts")}
         <div class="setting">
-          <span class="label">Incognito mode on / off</span>
+          <span class="label">{t(`Incognito mode on / off`)}</span>
           <span class="value">Ctrl+Alt+Z</span>
         </div>
-        <p class="note">While incognito mode is on nothing is saved. It can also be turned on from the Tucklet icon in the system tray.</p>
+        <p class="note">{t("While incognito mode is on nothing is saved. It can also be turned on from the Tucklet icon in the system tray.")}</p>
       </section>
 
       <section>
-        <h2>Menu</h2>
+        <h2>{t("Menu")}</h2>
         <div class="setting">
-          <span class="label">View</span>
-          <div class="segmented" role="radiogroup" aria-label="Menu view">
+          <span class="label">{t(`View`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Menu view")}>
             <button
               role="radio"
               aria-checked={info.menuView === "ring"}
               class:current={info.menuView === "ring"}
-              onclick={() => change("menuView", "ring")}>Ring</button
+              onclick={() => change("menuView", "ring")}>{t("Ring")}</button
             >
             <button
               role="radio"
               aria-checked={info.menuView === "list"}
               class:current={info.menuView === "list"}
-              onclick={() => change("menuView", "list")}>List</button
+              onclick={() => change("menuView", "list")}>{t("List")}</button
             >
           </div>
         </div>
         <div class="setting">
-          <span class="label">Position</span>
-          <div class="segmented" role="radiogroup" aria-label="Menu position">
+          <span class="label">{t(`Position`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Menu position")}>
             <button
               role="radio"
               aria-checked={info.menuPosition === "cursor"}
               class:current={info.menuPosition === "cursor"}
-              onclick={() => change("menuPosition", "cursor")}>Next to the cursor</button
+              onclick={() => change("menuPosition", "cursor")}>{t("Next to the cursor")}</button
             >
             <button
               role="radio"
               aria-checked={info.menuPosition === "center"}
               class:current={info.menuPosition === "center"}
-              onclick={() => change("menuPosition", "center")}>Center of the screen</button
+              onclick={() => change("menuPosition", "center")}>{t("Center of the screen")}</button
             >
           </div>
         </div>
         <div class="setting">
-          <span class="label">Paste into the app when a copy is chosen</span>
-          {@render toggle(info.autoPaste, (v) => change("autoPaste", v), "Paste automatically")}
+          <span class="label">{t(`Paste into the app when a copy is chosen`)}</span>
+          {@render toggle(info.autoPaste, (v) => change("autoPaste", v), t("Paste automatically"))}
         </div>
         <div class="setting">
-          <span class="label">Default paste format</span>
-          <div class="segmented" role="radiogroup" aria-label="Default paste format">
+          <span class="label">{t(`Default paste format`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Default paste format")}>
             <button
               role="radio"
               aria-checked={!info.plainPaste}
               class:current={!info.plainPaste}
-              onclick={() => change("plainPaste", false)}>Formatted</button
+              onclick={() => change("plainPaste", false)}>{t("Formatted")}</button
             >
             <button
               role="radio"
               aria-checked={info.plainPaste}
               class:current={info.plainPaste}
-              onclick={() => change("plainPaste", true)}>Plain text</button
+              onclick={() => change("plainPaste", true)}>{t("Plain text")}</button
             >
           </div>
         </div>
         <p class="note">
-          {#if info.autoPaste}Hold Shift while choosing to paste in the other format.{:else}The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.{/if}
+          {#if info.autoPaste}{t("Hold Shift while choosing to paste in the other format.")}{:else}{t("The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.")}{/if}
         </p>
         {@render soon("Menu")}
       </section>
 
       <section>
-        <h2>Notifications</h2>
+        <h2>{t("Notifications")}</h2>
         <div class="setting">
-          <span class="label">"Saved" toast next to the cursor</span>
-          {@render toggle(info.savedToast, (v) => change("savedToast", v), "Saved toast")}
+          <span class="label">{t(`"Saved" toast next to the cursor`)}</span>
+          {@render toggle(info.savedToast, (v) => change("savedToast", v), t("Saved toast"))}
         </div>
         <div class="setting">
-          <span class="label">"Not saved" warning for passwords, keys and ID numbers</span>
-          {@render toggle(info.skippedToast, (v) => change("skippedToast", v), "Not saved warning")}
+          <span class="label">{t(`"Not saved" warning for passwords, keys and ID numbers`)}</span>
+          {@render toggle(info.skippedToast, (v) => change("skippedToast", v), t("Not saved warning"))}
         </div>
       </section>
 
       <section>
-        <h2>App shortcuts</h2>
-        <p class="note">Type a name in the menu search and press Enter to open it. Start with ">" to list them all.</p>
+        <h2>{t("App shortcuts")}</h2>
+        <p class="note">{t('Type a name in the menu search and press Enter to open it. Start with ">" to list them all.')}</p>
         <ul class="shortcuts">
           {#each info.shortcuts as s, i (s.builtin ?? `custom:${s.name}`)}
             <li class:off={!s.enabled}>
@@ -726,78 +751,76 @@
                 bind:value={names[i]}
                 maxlength="20"
                 spellcheck="false"
-                aria-label="Name for {s.title}"
+                aria-label={t("Name for {name}", { name: t(s.title) })}
                 onblur={() => rename(i)}
                 onkeydown={(e) => {
                   if (e.key === "Enter") e.currentTarget.blur();
                 }}
               />
-              <span class="what" title={s.target ?? s.title}>{s.title}</span>
+              <span class="what" title={s.target ?? t(s.title)}>{t(s.title)}</span>
               {#if s.builtin}
-                {@render toggle(s.enabled, () => toggleShortcut(i), `Turn ${s.title} on or off`)}
+                {@render toggle(s.enabled, () => toggleShortcut(i), t("Turn {name} on or off", { name: t(s.title) }))}
               {:else}
-                <button class="icon" onclick={() => removeShortcut(i)} aria-label="Remove {s.name}">×</button>
+                <button class="icon" onclick={() => removeShortcut(i)} aria-label={t("Remove {name}", { name: s.name })}>×</button>
               {/if}
             </li>
           {/each}
         </ul>
         <div class="add">
-          <input bind:value={newName} maxlength="20" placeholder="Name" spellcheck="false" aria-label="New shortcut name" />
+          <input bind:value={newName} maxlength="20" placeholder={t("Name")} spellcheck="false" aria-label={t("New shortcut name")} />
           <input
             bind:value={newTarget}
-            placeholder="Program, folder, file or https:// address"
+            placeholder={t("Program, folder, file or https:// address")}
             spellcheck="false"
-            aria-label="New shortcut target"
+            aria-label={t("New shortcut target")}
             onkeydown={(e) => {
               if (e.key === "Enter") addShortcut();
             }}
           />
-          <button onclick={() => browse(false)}>File…</button>
-          <button onclick={() => browse(true)}>Folder…</button>
-          <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>Add</button>
+          <button onclick={() => browse(false)}>{t("File…")}</button>
+          <button onclick={() => browse(true)}>{t("Folder…")}</button>
+          <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>{t("Add")}</button>
         </div>
         {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
       </section>
 
       <section>
-        <h2>Privacy</h2>
+        <h2>{t("Privacy")}</h2>
         <div class="setting">
-          <span class="label">Secret detector sensitivity</span>
-          <div class="segmented" role="radiogroup" aria-label="Secret detector sensitivity">
+          <span class="label">{t(`Secret detector sensitivity`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Secret detector sensitivity")}>
             {#each ["off", "low", "normal", "high"] as const as level (level)}
               <button
                 role="radio"
                 aria-checked={info.secretSensitivity === level}
                 class:current={info.secretSensitivity === level}
-                onclick={() => change("secretSensitivity", level)}>{level[0].toUpperCase() + level.slice(1)}</button
+                onclick={() => change("secretSensitivity", level)}>{t(level[0].toUpperCase() + level.slice(1))}</button
               >
             {/each}
           </div>
         </div>
         <p class="note">
-          Copies that look like passwords or API keys are not saved. Known key formats (sk-…, ghp_…, AKIA…, JWT,
-          private keys) are always caught unless this is Off. Higher means more look-alike passwords are caught, and
-          more ordinary text by mistake. "Save anyway" on the warning keeps a copy.
+          {t('Copies that look like passwords or API keys are not saved. Known key formats (sk-…, ghp_…, AKIA…, JWT, private keys) are always caught unless this is Off. Higher means more look-alike passwords are caught, and more ordinary text by mistake. "Save anyway" on the warning keeps a copy.')}
         </p>
         <div class="setting">
-          <span class="label">Count card numbers and national ID numbers (TC kimlik, SSN, UK NINO) as secret</span>
-          {@render toggle(info.personalSecrets, (v) => change("personalSecrets", v), "Card and ID numbers")}
+          <span class="label">{t(`Count card numbers and national ID numbers (TC kimlik, SSN, UK NINO) as secret`)}</span>
+          {@render toggle(info.personalSecrets, (v) => change("personalSecrets", v), t("Card and ID numbers"))}
         </div>
         <div class="setting">
-          <span class="label">Keep items saved with "Save anyway" for</span>
-          <div class="segmented" role="radiogroup" aria-label="Lifetime of sensitive items">
+          <span class="label">{t(`Keep items saved with "Save anyway" for`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Lifetime of sensitive items")}>
             {#each LIFETIMES as [value, text] (value)}
               <button
                 role="radio"
                 aria-checked={info.sensitiveLifetime === value}
                 class:current={info.sensitiveLifetime === value}
-                onclick={() => change("sensitiveLifetime", value)}>{text}</button
+                onclick={() => change("sensitiveLifetime", value)}>{t(text)}</button
               >
             {/each}
           </div>
         </div>
-        <h3>Excluded apps</h3>
-        <p class="note">Nothing copied in these apps is saved, and no warning is shown.</p>
+        <h3>{t("Excluded apps")}</h3>
+        <p class="note">{t("Nothing copied in these apps is saved, and no warning is shown.")}</p>
         {#if info.excludedApps.length}
           <ul class="shortcuts">
             {#each info.excludedApps as app (app)}
@@ -806,7 +829,7 @@
                 <button
                   class="icon"
                   onclick={() => change("excludedApps", info!.excludedApps.filter((a) => a !== app))}
-                  aria-label="Remove {app}">×</button
+                  aria-label={t("Remove {name}", { name: app })}>×</button
                 >
               </li>
             {/each}
@@ -815,9 +838,9 @@
         <div class="add">
           <input
             bind:value={newApp}
-            placeholder="Search your apps"
+            placeholder={t("Search your apps")}
             spellcheck="false"
-            aria-label="Search apps to exclude"
+            aria-label={t("Search apps to exclude")}
             onfocus={() => {
               appsOpen = true;
               loadApps();
@@ -827,12 +850,12 @@
               if (e.key === "Escape") appsOpen = false;
             }}
           />
-          <button onclick={chooseExcluded} title="Pick a program file that is not in the list">Choose file…</button>
+          <button onclick={chooseExcluded} title={t("Pick a program file that is not in the list")}>{t("Choose file…")}</button>
         </div>
         {#if appsOpen}
-          <ul class="apps" aria-label="Apps">
+          <ul class="apps" aria-label={t("Apps")}>
             {#if apps === null}
-              <li class="muted">Loading apps…</li>
+              <li class="muted">{t("Loading apps…")}</li>
             {:else}
               {#each appMatches.slice(0, 50) as a (a.key)}
                 <li>
@@ -843,65 +866,64 @@
                 </li>
               {:else}
                 <li class="muted">
-                  {#if newApp.trim()}No app found. Press Enter to add "{newApp.trim()}" by name.{:else}No apps found.{/if}
+                  {#if newApp.trim()}{t('No app found. Press Enter to add "{name}" by name.', { name: newApp.trim() })}{:else}{t("No apps found.")}{/if}
                 </li>
               {/each}
             {/if}
           </ul>
         {/if}
         <div class="setting">
-          <span class="label">Hide Tucklet from screenshots, recordings and screen sharing</span>
-          {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), "Hide from screen capture")}
+          <span class="label">{t(`Hide Tucklet from screenshots, recordings and screen sharing`)}</span>
+          {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), t("Hide from screen capture"))}
         </div>
         <p class="note">
-          Teams, Zoom, Discord, OBS and screenshots see an empty area where Tucklet's windows are. Turn it off to take a
-          screenshot of Tucklet itself.
+          {t("Teams, Zoom, Discord, OBS and screenshots see an empty area where Tucklet's windows are. Turn it off to take a screenshot of Tucklet itself.")}
         </p>
         {@render soon("Privacy")}
       </section>
 
       <section>
-        <h2>Password vault</h2>
+        <h2>{t("Password vault")}</h2>
         <div class="setting">
-          <span class="label">Keep passwords in a vault</span>
+          <span class="label">{t(`Keep passwords in a vault`)}</span>
           {@render toggle(info.vaultEnabled, (v) => {
             change("vaultEnabled", v);
             if (v) loadVault();
-          }, "Password vault")}
+          }, t("Password vault"))}
         </div>
         {#if info.vaultEnabled}
           <div class="setting">
-            <span class="label">In the copy history</span>
-            <div class="segmented" role="radiogroup" aria-label="Vault form">
+            <span class="label">{t(`In the copy history`)}</span>
+            <div class="segmented" role="radiogroup" aria-label={t("Vault form")}>
               <button
                 role="radio"
                 aria-checked={info.vaultForm === "encrypted"}
                 class:current={info.vaultForm === "encrypted"}
-                onclick={() => change("vaultForm", "encrypted")}>Only in the vault</button
+                onclick={() => change("vaultForm", "encrypted")}>{t("Only in the vault")}</button
               >
               <button
                 role="radio"
                 aria-checked={info.vaultForm === "token"}
                 class:current={info.vaultForm === "token"}
-                onclick={() => change("vaultForm", "token")}>Masked copy</button
+                onclick={() => change("vaultForm", "token")}>{t("Masked copy")}</button
               >
             </div>
           </div>
           <div class="setting">
-            <span class="label">Ask again after</span>
-            <div class="segmented" role="radiogroup" aria-label="Unlock duration">
+            <span class="label">{t(`Ask again after`)}</span>
+            <div class="segmented" role="radiogroup" aria-label={t("Unlock duration")}>
               {#each UNLOCKS as [value, text] (value)}
                 <button
                   role="radio"
                   aria-checked={info.vaultUnlock === value}
                   class:current={info.vaultUnlock === value}
-                  onclick={() => change("vaultUnlock", value)}>{text}</button
+                  onclick={() => change("vaultUnlock", value)}>{t(text)}</button
                 >
               {/each}
             </div>
           </div>
           <div class="setting">
-            <span class="label">Tucklet PIN{#if vault && !vault.hello} (Windows Hello is not set up){/if}</span>
+            <span class="label">{t("Tucklet PIN")}{#if vault && !vault.hello} {t("(Windows Hello is not set up)")}{/if}</span>
             <form
               class="row"
               onsubmit={(e) => {
@@ -910,59 +932,70 @@
               }}
             >
               {#if vault?.pinSet}
-                <input class="pin" type="password" inputmode="numeric" bind:value={pinCurrent} placeholder="Current PIN" aria-label="Current PIN" />
+                <input class="pin" type="password" inputmode="numeric" bind:value={pinCurrent} placeholder={t("Current PIN")} aria-label={t("Current PIN")} />
               {/if}
-              <input class="pin" type="password" inputmode="numeric" bind:value={pinNew} placeholder={vault?.pinSet ? "New PIN" : "4–12 digits"} aria-label="New PIN" />
-              <button type="submit" disabled={pinNew.length < 4}>{vault?.pinSet ? "Change" : "Set PIN"}</button>
+              <input class="pin" type="password" inputmode="numeric" bind:value={pinNew} placeholder={vault?.pinSet ? t("New PIN") : t("4–12 digits")} aria-label={t("New PIN")} />
+              <button type="submit" disabled={pinNew.length < 4}>{vault?.pinSet ? t("Change") : t("Set PIN")}</button>
             </form>
           </div>
           {#if pinMsg}<p class="note">{pinMsg}</p>{/if}
           <p class="note">
-            Passwords are encrypted for your Windows account and opened only after Windows Hello{#if vault && !vault.hello}
-              (not available here, so your Tucklet PIN){/if} confirms it is you. Right click a copy and choose Move to vault,
-            or press Save to vault when Tucklet warns about a password. "Masked copy" keeps a row like "GitHub ••••••" in
-            the history and pastes the real password after the check.
+            {#if vault && !vault.hello}{t("Passwords are encrypted for your Windows account and opened only after your Tucklet PIN confirms it is you (Windows Hello is not available here).")}{:else}{t("Passwords are encrypted for your Windows account and opened only after Windows Hello confirms it is you.")}{/if}
+            {t('Right click a copy and choose Move to vault, or press Save to vault when Tucklet warns about a password. "Masked copy" keeps a row like "GitHub ••••••" in the history and pastes the real password after the check.')}
           </p>
         {/if}
       </section>
 
       <section>
-        <h2>Storage</h2>
+        <h2>{t("Storage")}</h2>
         <div class="setting">
-          <span class="label">Total disk quota</span>
-          <div class="segmented" role="radiogroup" aria-label="Total disk quota">
+          <span class="label">{t(`Total disk quota`)}</span>
+          <div class="segmented" role="radiogroup" aria-label={t("Total disk quota")}>
             {#each QUOTAS as [value, text] (value)}
               <button
                 role="radio"
                 aria-checked={info.diskQuotaMb === value}
                 class:current={info.diskQuotaMb === value}
-                onclick={() => change("diskQuotaMb", value)}>{text}</button
+                onclick={() => change("diskQuotaMb", value)}>{t(text)}</button
               >
             {/each}
           </div>
         </div>
         <p class="note">
-          Copies use {sizeText(info.usedBytes)} now. Over the limit, the oldest copies that are not pinned are deleted
-          first; pinned copies and the newest copy stay.
+          {t("Copies use {size} now. Over the limit, the oldest copies that are not pinned are deleted first; pinned copies and the newest copy stay.", { size: sizeText(info.usedBytes) })}
         </p>
       </section>
     {/if}
   {:else}
     <div class="copies">
-      <aside aria-label="Categories">
+      <aside aria-label={t("Categories")}>
+        {#if projects.length > 1}
+          <label class="project-pick" style="--dot: {projects.find((p) => p.active)?.color ?? '#0a64d8'}">
+            <span class="group">{t("Project")}</span>
+            <select
+              value={projects.find((p) => p.active)?.id}
+              onchange={(e) => switchProject(Number(e.currentTarget.value))}
+              aria-label={t("Project")}
+            >
+              {#each projects as p (p.id)}
+                <option value={p.id}>{p.name}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
         {#each slices as x, i (x.id)}
           {#if x.id.startsWith("user-") && !slices[i - 1]?.id.startsWith("user-")}
-            <span class="group">Your categories</span>
+            <span class="group">{t("Your categories")}</span>
           {/if}
           <button class="cat" class:current={slice === x.id} onclick={() => chooseSlice(x.id)}>
             <span>{sliceName(x.id)}</span>
             <span class="count">{x.count}</span>
           </button>
         {/each}
-        <button class="cat new" onclick={newCategory}>+ New category</button>
+        <button class="cat new" onclick={newCategory}>{t("+ New category")}</button>
         {#if info?.vaultEnabled}
           <button class="cat" class:current={slice === "vault"} onclick={() => chooseSlice("vault")}>
-            <span>🔐 Vault</span>
+            <span>🔐 {t("Vault")}</span>
             <span class="count">{vault?.entries.length ?? ""}</span>
           </button>
         {/if}
@@ -976,16 +1009,16 @@
               saveCategory();
             }}
           >
-            <h2>{form.id ? "Edit category" : "New category"}</h2>
-            <label>Name <input bind:value={form.name} maxlength="40" required /></label>
+            <h2>{form.id ? t("Edit category") : t("New category")}</h2>
+            <label>{t("Name")} <input bind:value={form.name} maxlength="40" required /></label>
             <label
-              >Keywords <input bind:value={form.keywords} placeholder="invoice, receipt" spellcheck="false" /></label
+              >{t("Keywords")} <input bind:value={form.keywords} placeholder={t("invoice, receipt")} spellcheck="false" /></label
             >
             <label
-              >From apps <input bind:value={form.apps} placeholder="slack.exe, outlook.exe" spellcheck="false" /></label
+              >{t("From apps")} <input bind:value={form.apps} placeholder="slack.exe, outlook.exe" spellcheck="false" /></label
             >
             <label
-              >Pattern (regex) <input
+              >{t("Pattern (regex)")} <input
                 bind:value={form.pattern}
                 placeholder="^JIRA-\d+$"
                 spellcheck="false"
@@ -993,41 +1026,39 @@
               /></label
             >
             <p class="note">
-              A copy goes in when it contains one of the keywords or matches the pattern. If apps are given, it must
-              also come from one of them. Saved copies are checked again when you save. Right click a copy to add or
-              remove it by hand.
+              {t("A copy goes in when it contains one of the keywords or matches the pattern. If apps are given, it must also come from one of them. Saved copies are checked again when you save. Right click a copy to add or remove it by hand.")}
             </p>
             {#if formError}<p class="error">{formError}</p>{/if}
             <div class="row">
-              <button type="submit" class="primary">Save</button>
-              <button type="button" onclick={() => (form = null)}>Cancel</button>
+              <button type="submit" class="primary">{t("Save")}</button>
+              <button type="button" onclick={() => (form = null)}>{t("Cancel")}</button>
             </div>
           </form>
         {/if}
         {#if userId(slice) !== null && !form}
           <div class="row cathead">
             <h2>{sliceName(slice)}</h2>
-            <button onclick={editCategory}>Edit</button>
+            <button onclick={editCategory}>{t("Edit")}</button>
             {#if confirmDelete}
-              <button class="danger" onclick={deleteCategory}>Delete category (copies stay)</button>
-              <button onclick={() => (confirmDelete = false)}>Keep</button>
+              <button class="danger" onclick={deleteCategory}>{t("Delete category (copies stay)")}</button>
+              <button onclick={() => (confirmDelete = false)}>{t("Keep")}</button>
             {:else}
-              <button onclick={() => (confirmDelete = true)}>Delete…</button>
+              <button onclick={() => (confirmDelete = true)}>{t("Delete…")}</button>
             {/if}
           </div>
           {#if suggestions.length}
             <section class="suggest">
-              <h2>Suggested ({suggestions.length})</h2>
-              <p class="note">These look like the copies you added by hand.</p>
+              <h2>{t("Suggested ({count})", { count: suggestions.length })}</h2>
+              <p class="note">{t("These look like the copies you added by hand.")}</p>
               <ul>
                 {#each suggestions as s (s.id)}
                   <li>
                     <span class="preview" title={s.preview}>{s.preview}</span>
                     <button onclick={() => act("set_in_user_category", { item: s.id, category: userId(slice), on: true })}
-                      >Add</button
+                      >{t("Add")}</button
                     >
                     <button onclick={() => act("set_in_user_category", { item: s.id, category: userId(slice), on: false })}
-                      >Not this</button
+                      >{t("Not this")}</button
                     >
                   </li>
                 {/each}
@@ -1036,26 +1067,25 @@
           {/if}
         {/if}
         {#if slice === "vault"}
-          <h2>Password vault</h2>
+          <h2>{t("Password vault")}</h2>
           {#if vaultError}<p class="error">{vaultError}</p>{/if}
           {#if error}<p class="error">{error}</p>{/if}
           {#if !vault || vault.entries.length === 0}
             <p class="empty">
-              The vault is empty. Right click a copied password and choose Move to vault, or press Save to vault when
-              Tucklet warns about a password.
+              {t("The vault is empty. Right click a copied password and choose Move to vault, or press Save to vault when Tucklet warns about a password.")}
             </p>
           {:else}
             <ul class="history">
               {#each vault.entries as v (v.id)}
                 <li>
                   <span class="kind text">🔐</span>
-                  <span class="preview">{v.name || v.sourceApp || "Password"} ••••••</span>
+                  <span class="preview">{v.name || v.sourceApp || t("Password")} ••••••</span>
                   <span class="actions">
-                    <button onclick={() => vaultCopy(v.id)}>{copiedId === -v.id ? "Copied" : "Copy"}</button>
-                    <button onclick={() => vaultRename(v)} title="Rename">Rename</button>
-                    <button onclick={() => vaultDelete(v)} aria-label="Delete" title="Delete">×</button>
+                    <button onclick={() => vaultCopy(v.id)}>{copiedId === -v.id ? t("Copied") : t("Copy")}</button>
+                    <button onclick={() => vaultRename(v)} title={t("Rename")}>{t("Rename")}</button>
+                    <button onclick={() => vaultDelete(v)} aria-label={t("Delete")} title={t("Delete")}>×</button>
                   </span>
-                  <span class="meta">{v.sourceApp ?? "added by hand"} · {timeOf(v.createdAtMs)}</span>
+                  <span class="meta">{v.sourceApp ?? t("added by hand")} · {timeOf(v.createdAtMs)}</span>
                 </li>
               {/each}
             </ul>
@@ -1066,20 +1096,21 @@
           type="search"
           bind:value={query}
           oninput={onQuery}
-          placeholder="Search in {sliceName(slice)}"
+          placeholder={t("Search in {name}", { name: sliceName(slice) })}
           spellcheck="false"
-          aria-label="Search copies"
+          aria-label={t("Search copies")}
         />
-        {#if skipped}<p class="meta">{skipped} not saved this session (password)</p>{/if}
+        {#if query.trim() && projects.length > 1}<p class="meta">{t("Searching every project")}</p>{/if}
+        {#if skipped}<p class="meta">{t("{count} not saved this session (password)", { count: skipped })}</p>{/if}
         {#if error}
-          <p class="empty">Could not open history: {error}</p>
+          <p class="empty">{t("Could not open history: {error}", { error })}</p>
         {:else if items.length === 0}
-          <p class="empty">{query.trim() ? "Nothing found." : "Copy something and it will show up here."}</p>
+          <p class="empty">{query.trim() ? t("Nothing found.") : t("Copy something and it will show up here.")}</p>
         {:else}
           {#if linkFrom}
             <p class="linking">
-              Click a copy to link it with “{linkFrom.preview.slice(0, 40)}”.
-              <button onclick={() => (linkFrom = null)}>Cancel</button>
+              {t("Click a copy to link it with “{name}”.", { name: linkFrom.preview.slice(0, 40) })}
+              <button onclick={() => (linkFrom = null)}>{t("Cancel")}</button>
             </p>
           {/if}
           <ul class="history" class:linking-mode={linkFrom}>
@@ -1094,38 +1125,38 @@
                 }}
               >
                 <span class="kind {item.kind}"
-                  >{kindLabel[item.kind]}{#if item.vault}<span class="lock" title="Password in the vault; copying asks Windows Hello or your PIN">🔐</span>{/if}{#if item.sensitive}<span
+                  >{t(kindLabel[item.kind])}{#if item.vault}<span class="lock" title={t("Password in the vault; copying asks Windows Hello or your PIN")}>🔐</span>{/if}{#if item.sensitive}<span
                       class="lock"
-                      title="Saved with Save anyway; deleted after the time set in Privacy">🔒</span
+                      title={t("Saved with Save anyway; deleted after the time set in Privacy")}>🔒</span
                     >{/if}</span
                 >
                 <span class="preview" title={item.preview}>
                   {#if item.kind === "image"}<Thumb id={item.id} height={48} />{:else}{item.preview}{/if}
                 </span>
                 <span class="actions">
-                  <button onclick={() => copy(item.id)}>{copiedId === item.id ? "Copied" : "Copy"}</button>
+                  <button onclick={() => copy(item.id)}>{copiedId === item.id ? t("Copied") : t("Copy")}</button>
                   <button
                     class:current={item.pinned}
                     onclick={() => act("set_pinned", { id: item.id, pinned: !item.pinned })}
-                    aria-label={item.pinned ? "Unpin" : "Pin"}
-                    title={item.pinned ? "Unpin" : "Pin"}>●</button
+                    aria-label={item.pinned ? t("Unpin") : t("Pin")}
+                    title={item.pinned ? t("Unpin") : t("Pin")}>●</button
                   >
-                  <button onclick={() => act("delete_item", { id: item.id })} aria-label="Delete" title="Delete"
+                  <button onclick={() => act("delete_item", { id: item.id })} aria-label={t("Delete")} title={t("Delete")}
                     >×</button
                   >
                 </span>
-                <span class="meta">{item.sourceApp ?? "unknown"} · {timeOf(item.lastUsedAtMs)}</span>
+                <span class="meta">{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}</span>
                 {#if related[item.id]?.length}
                   <div class="related">
-                    <span class="group">Related</span>
+                    <span class="group">{t("Related")}</span>
                     {#each related[item.id] as r (r.id)}
                       <span class="chip" title={r.preview}>
                         {#if r.sensitive}🔒{/if}{r.preview.slice(0, 32)}
-                        <button onclick={() => copy(r.id)} title="Copy">{copiedId === r.id ? "Copied" : "Copy"}</button>
+                        <button onclick={() => copy(r.id)} title={t("Copy")}>{copiedId === r.id ? t("Copied") : t("Copy")}</button>
                         <button
                           onclick={() => act("set_related", { a: item.id, b: r.id, linked: false })}
-                          aria-label="Unlink"
-                          title="Unlink">×</button
+                          aria-label={t("Unlink")}
+                          title={t("Unlink")}>×</button
                         >
                       </span>
                     {/each}
@@ -1145,7 +1176,7 @@
           onclick={(e) => {
             e.stopPropagation();
             if (picker) startLink(picker.item);
-          }}>Link with another copy…</button
+          }}>{t("Link with another copy…")}</button
         >
         {#if info?.vaultEnabled && items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.vault}
           <button
@@ -1153,10 +1184,10 @@
             onclick={(e) => {
               e.stopPropagation();
               if (picker) moveToVault(picker.item);
-            }}>Move to vault…</button
+            }}>{t("Move to vault…")}</button
           >
         {/if}
-        {#if categories.length}<span class="group">Your categories</span>{/if}
+        {#if categories.length}<span class="group">{t("Your categories")}</span>{/if}
         {#each categories as c (c.id)}
           <button
             role="menuitemcheckbox"
@@ -1194,8 +1225,8 @@
         />
         {#if ask.error}<p class="error">{ask.error}</p>{/if}
         <div class="row">
-          <button type="submit" class="primary">OK</button>
-          <button type="button" onclick={() => ask?.done(null)}>Cancel</button>
+          <button type="submit" class="primary">{t("OK")}</button>
+          <button type="button" onclick={() => ask?.done(null)}>{t("Cancel")}</button>
         </div>
       </form>
     </div>
@@ -1221,6 +1252,16 @@
   }
   main.wide {
     max-width: none;
+  }
+
+  .project-pick {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .project-pick select {
+    border-inline-start: 4px solid var(--dot);
   }
 
   .copies {

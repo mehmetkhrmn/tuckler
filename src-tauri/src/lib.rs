@@ -1,6 +1,7 @@
 pub mod apps;
 pub mod category;
 pub mod hotkey;
+pub mod i18n;
 pub mod keystore;
 #[cfg(windows)]
 pub mod ocr;
@@ -351,11 +352,18 @@ fn list_projects(state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>
 
 /// Yeni projeyi oluşturur ve etkin yapar.
 #[tauri::command]
-fn create_project(name: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+fn create_project(name: String, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
     let store = lock(&state)?;
     let project = store.create_project(&name).map_err(|e| e.to_string())?;
     store.set_active_project(project.id).map_err(|e| e.to_string())?;
+    project_changed(&app);
     projects_with_active(&store)
+}
+
+/// Etkin proje değişti: dilimler artık başka projenin kopyalarını gösterir.
+fn project_changed(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    let _ = app.emit(EVENT_ITEMS_CHANGED, ());
 }
 
 #[tauri::command]
@@ -366,16 +374,18 @@ fn rename_project(id: i64, name: String, state: tauri::State<'_, StoreState>) ->
 }
 
 #[tauri::command]
-fn delete_project(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+fn delete_project(id: i64, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
     let store = lock(&state)?;
     store.delete_project(id).map_err(|e| e.to_string())?;
+    project_changed(&app);
     projects_with_active(&store)
 }
 
 #[tauri::command]
-fn set_active_project(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
+fn set_active_project(id: i64, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
     let store = lock(&state)?;
     store.set_active_project(id).map_err(|e| e.to_string())?;
+    project_changed(&app);
     projects_with_active(&store)
 }
 
@@ -444,10 +454,12 @@ fn run_shortcut(
 fn toast_switch_project(
     item_id: i64,
     project_id: i64,
+    app: tauri::AppHandle,
     state: tauri::State<'_, StoreState>,
 ) -> Result<ProjectInfo, String> {
     let store = lock(&state)?;
     let p = store.switch_project_for(item_id, project_id).map_err(|e| e.to_string())?;
+    project_changed(&app);
     let id = p.id;
     Ok(project_info(p, id))
 }
@@ -478,12 +490,16 @@ pub struct SettingsInfo {
     pub shortcuts: Vec<shortcuts::Shortcut>,
     /// Kayıtlı kopyaların toplam boyutu (bayt); kota satırında gösterilir.
     pub used_bytes: u64,
+    /// Gösterilen arayüz dili ("auto" ise Windows dilinden çözülmüş hali).
+    pub ui_language: &'static str,
 }
 
 fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, String> {
     use tauri_plugin_autostart::ManagerExt;
+    let settings = settings::load(store).map_err(|e| e.to_string())?;
     Ok(SettingsInfo {
-        settings: settings::load(store).map_err(|e| e.to_string())?,
+        ui_language: i18n::current(&settings.language),
+        settings,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
         used_bytes: store.total_size().map_err(|e| e.to_string())?,
@@ -509,6 +525,7 @@ fn change_setting(
         settings::Change::HideFromCapture(b) => Some(b),
         _ => None,
     };
+    let language = matches!(change, settings::Change::Language(_));
     settings::apply(&store, change).map_err(|e| e.to_string())?;
     #[cfg(windows)]
     if let Some(hide) = capture {
@@ -518,7 +535,10 @@ fn change_setting(
         let _ = app.emit(EVENT_ITEMS_CHANGED, ());
     }
     let info = settings_info(&app, &store)?;
-    app.emit(EVENT_SETTINGS_CHANGED, &info.settings).map_err(|e| e.to_string())?;
+    if language {
+        retitle_tray(&app, info.ui_language);
+    }
+    app.emit(EVENT_SETTINGS_CHANGED, &info).map_err(|e| e.to_string())?;
     Ok(info)
 }
 
@@ -649,6 +669,27 @@ struct IncognitoState(std::sync::atomic::AtomicBool);
 /// Tepsi menüsündeki "Incognito mode" onay kutusu; kısayolla değişince güncellenir.
 struct TrayIncognito(tauri::menu::CheckMenuItem<tauri::Wry>);
 
+/// Tepsi menüsünün diğer satırları; dil değişince yazıları yenilenir.
+struct TrayItems {
+    open: tauri::menu::MenuItem<tauri::Wry>,
+    settings: tauri::menu::MenuItem<tauri::Wry>,
+    quit: tauri::menu::MenuItem<tauri::Wry>,
+}
+
+/// Tepsi menüsünü verilen dilde yazar.
+fn retitle_tray(app: &tauri::AppHandle, lang: &str) {
+    use i18n::Text;
+    use tauri::Manager;
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let _ = items.open.set_text(i18n::text(lang, Text::Open));
+        let _ = items.settings.set_text(i18n::text(lang, Text::Settings));
+        let _ = items.quit.set_text(i18n::text(lang, Text::Quit));
+    }
+    if let Some(item) = app.try_state::<TrayIncognito>() {
+        let _ = item.0.set_text(i18n::text(lang, Text::Incognito));
+    }
+}
+
 /// Gizli modu açar/kapatır: durum, tepsi onay kutusu ve ipucu birlikte değişir.
 fn set_incognito(app: &tauri::AppHandle, on: bool) {
     use tauri::Manager;
@@ -689,13 +730,24 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
 
-    let open_item = MenuItem::with_id(app, "open", "Open Tucklet", true, None::<&str>)?;
-    let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
-    let incognito = CheckMenuItem::with_id(app, "incognito", "Incognito mode", true, false, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Tucklet", true, None::<&str>)?;
+    use i18n::Text;
+
+    let lang = {
+        let state = app.state::<StoreState>();
+        lock(&state)
+            .ok()
+            .and_then(|store| settings::load(&store).ok())
+            .map_or("en", |s| i18n::current(&s.language))
+    };
+    let open_item = MenuItem::with_id(app, "open", i18n::text(lang, Text::Open), true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", i18n::text(lang, Text::Settings), true, None::<&str>)?;
+    let incognito =
+        CheckMenuItem::with_id(app, "incognito", i18n::text(lang, Text::Incognito), true, false, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", i18n::text(lang, Text::Quit), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open_item, &settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
     let incognito_item = incognito.clone();
     app.manage(TrayIncognito(incognito.clone()));
+    app.manage(TrayItems { open: open_item.clone(), settings: settings_item.clone(), quit: quit.clone() });
 
     let mut tray = TrayIconBuilder::with_id("tucklet")
         .tooltip("Tucklet")
@@ -1489,8 +1541,8 @@ mod tests {
         let slices = slices_in_order(&store).unwrap();
         let si = |id: &str, count| SliceInfo { id: id.into(), count, name: None };
         assert_eq!(slices[0], si("recent", 2));
-        assert_eq!(slices[1], si("project", 2));
-        assert_eq!(slices[2], si("link", 1));
+        assert_eq!(slices[1], si("link", 1));
+        assert!(!slices.iter().any(|s| s.id == "project"));
         assert!(slices.iter().any(|s| *s == si("files", 0)));
         assert!(parse_slice("nope").is_err());
     }

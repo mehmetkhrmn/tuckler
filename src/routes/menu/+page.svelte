@@ -726,7 +726,13 @@
       {/each}
       <g class="center" role="button" tabindex="-1" aria-label="Close" onclick={close} onkeydown={() => {}}>
         <circle cx={C} cy={C} r={INNER - 8} />
-        <text x={C} y={pageCount > 1 ? C - 2 : C + 5}>{error ? "Error" : "Esc"}</text>
+        {#if project}
+          <!-- Hangi projede olunduğu, Esc'in üstünde ve projenin renginde. -->
+          <text class="project-name" x={C} y={pageCount > 1 ? C - 20 : C - 13}
+            >{project.name.length > 12 ? project.name.slice(0, 11) + "…" : project.name}<title>{project.name}</title></text
+          >
+        {/if}
+        <text x={C} y={pageCount > 1 ? C - 2 : C + 9}>{error ? "Error" : "Esc"}</text>
         {#if pageCount > 1}
           {#each Array(pageCount) as _, p}
             <circle
@@ -1026,6 +1032,10 @@
     font-size: 13px;
     fill: var(--muted);
     pointer-events: none;
+  }
+  .center text.project-name {
+    font-weight: 600;
+    fill: var(--hover);
   }
 
   .panel {

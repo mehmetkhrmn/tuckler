@@ -250,6 +250,30 @@ mod tests {
     }
 
     #[test]
+    fn slices_show_only_the_active_project_but_genel_and_search_see_all() {
+        let mut s = store();
+        let genel = s.record(&text_item("genel notu", at(1))).unwrap().id();
+        let tez = s.create_project("Tez").unwrap();
+        s.set_active_project(tez.id).unwrap();
+        let t = s.record(&text_item("tez notu", at(2))).unwrap().id();
+        let ids = |rows: Vec<super::super::Row>| rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(s.by_slice(Slice::Recent, 10).unwrap()), [t]);
+        assert_eq!(ids(s.by_slice(Slice::Text, 10).unwrap()), [t]);
+        let counts: std::collections::HashMap<_, _> = s.slice_counts().unwrap().into_iter().collect();
+        assert_eq!(counts[&Slice::Recent], 1);
+        // Yazarak arama bütün projelere bakar, dilim içinde de.
+        assert_eq!(ids(s.search("notu", None, 10).unwrap()), [t, genel]);
+        assert_eq!(ids(s.search("notu", Some(Slice::Text), 10).unwrap()), [t, genel]);
+
+        // Genel bütün kopyaları gösterir.
+        s.set_active_project(DEFAULT_PROJECT_ID).unwrap();
+        assert_eq!(ids(s.by_slice(Slice::Recent, 10).unwrap()), [t, genel]);
+        let counts: std::collections::HashMap<_, _> = s.slice_counts().unwrap().into_iter().collect();
+        assert_eq!(counts[&Slice::Recent], 2);
+    }
+
+    #[test]
     fn switching_from_the_toast_moves_the_item_and_later_copies() {
         let mut s = store();
         let tez = s.create_project("Tez").unwrap();

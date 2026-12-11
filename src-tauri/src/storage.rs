@@ -336,11 +336,13 @@ impl Store {
             .map_err(Into::into)
     }
 
-    /// Bir dilimdeki öğeler, en son kullanılan önce.
+    /// Bir dilimdeki öğeler, en son kullanılan önce. Yalnızca etkin projenin
+    /// kopyaları gelir; projeler birbirinden ayrı durur (aramada değil).
     pub fn by_slice(&self, slice: Slice, limit: usize) -> Result<Vec<Row>> {
         let filter = slice.sql_filter();
+        let project = project_scope();
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {ROW_COLUMNS} FROM items WHERE {filter}
+            "SELECT {ROW_COLUMNS} FROM items WHERE ({filter}) AND {project}
              ORDER BY last_used_at_ms DESC, id DESC LIMIT ?1"
         ))?;
         let rows = stmt.query_map([limit as i64], read_row)?;
@@ -348,7 +350,7 @@ impl Store {
     }
 
     /// Metin ve dosya adlarında büyük/küçük harf duyarsız arama, en son kullanılan önce.
-    /// `within` verilirse yalnızca o dilimin içinde aranır.
+    /// `within` verilirse yalnızca o dilimin içinde aranır. Arama bütün projelere bakar.
     pub fn search(&self, query: &str, within: Option<Slice>, limit: usize) -> Result<Vec<Row>> {
         let query = query.trim();
         if query.is_empty() {
@@ -373,13 +375,14 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Her dilimdeki öğe sayısı (boş dilimleri soluk göstermek için).
+    /// Her dilimdeki öğe sayısı (boş dilimleri soluk göstermek için); etkin projede.
     pub fn slice_counts(&self) -> Result<Vec<(Slice, usize)>> {
+        let project = project_scope();
         self.all_slices()?
             .into_iter()
             .map(|slice| {
                 let n: i64 = self.conn.query_row(
-                    &format!("SELECT COUNT(*) FROM items WHERE {}", slice.sql_filter()),
+                    &format!("SELECT COUNT(*) FROM items WHERE ({}) AND {project}", slice.sql_filter()),
                     [],
                     |r| r.get(0),
                 )?;
@@ -420,15 +423,15 @@ impl Store {
             let empty = counts.get(s).copied().unwrap_or(0) == 0;
             (empty, std::cmp::Reverse(uses.get(&s.id()).copied().unwrap_or(0)))
         });
-        // Etkin projenin dilimi hep ikinci sıradadır.
-        let mut order = vec![Slice::Recent, Slice::Project];
+        // Ayrı bir proje dilimi yok: bütün dilimler zaten etkin projenin.
+        let mut order = vec![Slice::Recent];
         order.extend(rest);
         Ok(order)
     }
 
     /// Sabit dilimler ve her kullanıcı kategorisi için bir dilim.
     pub fn all_slices(&self) -> Result<Vec<Slice>> {
-        let mut all = Slice::ALL.to_vec();
+        let mut all: Vec<Slice> = Slice::ALL.into_iter().filter(|s| *s != Slice::Project).collect();
         all.extend(self.user_categories()?.into_iter().map(|c| Slice::User(c.id)));
         Ok(all)
     }
@@ -561,6 +564,17 @@ impl Slice {
             Slice::User(id) => user_categories::member_sql(id),
         }
     }
+}
+
+/// Dilimlerin proje sınırı: varsayılan proje ("Genel") etkinse bütün kopyalar,
+/// başka bir proje etkinse yalnızca onun kopyaları.
+fn project_scope() -> String {
+    format!(
+        "({active} = {default} OR {own})",
+        active = projects::ACTIVE_SQL,
+        default = DEFAULT_PROJECT_ID,
+        own = Slice::Project.sql_filter()
+    )
 }
 
 const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
@@ -833,7 +847,8 @@ mod tests {
     #[test]
     fn slice_order_follows_usage_but_recent_stays_first() {
         let s = store();
-        assert_eq!(s.slice_order().unwrap(), Slice::ALL.to_vec());
+        assert_eq!(s.slice_order().unwrap(), s.all_slices().unwrap());
+        assert!(!s.slice_order().unwrap().contains(&Slice::Project));
         let link = Slice::Category(Category::Link);
         for _ in 0..3 {
             s.note_slice_use(Slice::Files).unwrap();
@@ -841,7 +856,7 @@ mod tests {
         s.note_slice_use(link).unwrap();
         s.note_slice_use(Slice::Recent).unwrap();
         // Hepsi boşken yalnızca kullanım sayısı belirler.
-        assert_eq!(s.slice_order().unwrap()[..5], [Slice::Recent, Slice::Project, Slice::Files, link, Slice::Pinned]);
+        assert_eq!(s.slice_order().unwrap()[..5], [Slice::Recent, Slice::Files, link, Slice::Pinned, Slice::Text]);
     }
 
     #[test]
@@ -851,9 +866,9 @@ mod tests {
         s.record(&text_item("info@tucklet.app", at(1))).unwrap();
         s.record(&text_item("selam", at(2))).unwrap();
         let order = s.slice_order().unwrap();
-        // Recent ve proje sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
-        assert_eq!(order[..5], [Slice::Recent, Slice::Project, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
-        assert_eq!(order.len(), Slice::ALL.len());
+        // Recent sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
+        assert_eq!(order[..4], [Slice::Recent, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
+        assert_eq!(order.len(), Slice::ALL.len() - 1);
     }
 
     #[test]

@@ -31,10 +31,14 @@ pub fn verify(
     owner: isize,
     before_hello: &dyn Fn(),
 ) -> Result<(), String> {
-    let (unlock_for, stored_pin) = {
+    let (unlock_for, stored_pin, lang) = {
         let store = lock(store)?;
         let prefs = settings::load(&store).map_err(|e| e.to_string())?;
-        (prefs.vault_unlock, store.setting(settings::VAULT_PIN).map_err(|e| e.to_string())?)
+        (
+            prefs.vault_unlock,
+            store.setting(settings::VAULT_PIN).map_err(|e| e.to_string())?,
+            crate::i18n::current(&prefs.language),
+        )
     };
     let now = Instant::now();
     if unlock_lock(state)?.is_open(unlock_for, now) {
@@ -58,7 +62,7 @@ pub fn verify(
     }
     if vault::hello_available() {
         before_hello();
-        return if vault::verify_hello(owner, "Tucklet: unlock the password vault").map_err(|e| e.to_string())? {
+        return if vault::verify_hello(owner, crate::i18n::text(lang, crate::i18n::Text::Unlock)).map_err(|e| e.to_string())? {
             unlock_lock(state)?.verified(Instant::now());
             Ok(())
         } else {
