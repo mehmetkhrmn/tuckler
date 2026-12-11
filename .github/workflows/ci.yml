@@ -1,0 +1,58 @@
+# Her push ve pull request'te: arayüz denetimi ve derlemesi, Rust testleri ve clippy.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    # Tucklet yalnızca Windows 11 hedefler; pano ve kısayol kodu Windows API'si kullanır.
+    runs-on: windows-latest
+    env:
+      # SQLCipher için OpenSSL kaynaktan derlenir; GitHub'ın Windows makinesinde Strawberry Perl kurulu gelir.
+      OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check the frontend (svelte-check)
+        run: npm run check
+
+      # Tauri, derlenmiş arayüzü (build/) ikili dosyaya gömer; Rust adımlarından önce gerekir.
+      - name: Build the frontend
+        run: npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets
+
+      # Panoyu değiştiren entegrasyon testleri (#[ignore]) burada çalışmaz.
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Build the benchmarks
+        working-directory: src-tauri
+        run: cargo bench --no-run

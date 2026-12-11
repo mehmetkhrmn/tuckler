@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an idea for Tucklet.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tucklet stays offline and privacy-first: ideas that need a network connection, an account or telemetry will not be accepted.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or the situation, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Tucklet help?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?

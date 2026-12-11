@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in Tucklet does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **do not paste real clipboard contents, passwords or personal data** here; describe them instead (e.g. "a 20-character password copied from KeePass").
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Copy … in …
+        2. Press Ctrl+Alt
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tucklet version
+      placeholder: e.g. 0.1.0 or commit 3e6ca81
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 11 24H2 (Settings › System › About)
+  - type: input
+    id: layout
+    attributes:
+      label: Keyboard layout and interface language
+      placeholder: e.g. Turkish Q, interface in English
+  - type: textarea
+    id: log
+    attributes:
+      label: Error text or log
+      description: Anything Tucklet printed or showed. Remove personal data first.
+      render: text
