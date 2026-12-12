@@ -135,6 +135,37 @@
   let snipEdit = $state<{ id: number | null; name: string; body: string; error: string | null } | null>(null);
   let snipConfirmDelete = $state<number | null>(null);
   let snipNameInput = $state<HTMLInputElement | null>(null);
+  let snipBodyInput = $state<HTMLTextAreaElement | null>(null);
+
+  // Snippet değişkenleri (snippet.rs): tıklanınca imlecin olduğu yere eklenir.
+  const SNIPPET_VARS: { token: string; help: string }[] = [
+    { token: "{date}", help: "Today's date" },
+    { token: "{time}", help: "The time now" },
+    { token: "{weekday}", help: "Day of the week" },
+    { token: "{month}", help: "Month name" },
+    { token: "{year}", help: "Year" },
+    { token: "{iso}", help: "Date as 2026-12-31" },
+    { token: "{date+7}", help: "Date 7 days from today; use any number, or - for days ago" },
+    { token: "{user}", help: "Your Windows user name" },
+    { token: "{computer}", help: "This computer's name" },
+    { token: "{clipboard}", help: "Text on the clipboard" },
+    { token: "{clipboard:upper}", help: "Clipboard text in capitals; also :lower and :trim" },
+    { token: "{uuid}", help: "A random unique ID" },
+    { token: "{random}", help: "A random number from 0 to 9999" },
+    { token: "{cursor}", help: "Where the caret goes after pasting" },
+  ];
+
+  function insertVariable(token: string) {
+    const area = snipBodyInput;
+    if (!snipEdit || !area) return;
+    const start = area.selectionStart ?? snipEdit.body.length;
+    const end = area.selectionEnd ?? start;
+    snipEdit.body = snipEdit.body.slice(0, start) + token + snipEdit.body.slice(end);
+    tick().then(() => {
+      area.focus();
+      area.setSelectionRange(start + token.length, start + token.length);
+    });
+  }
 
   async function loadSnippets() {
     try {
@@ -1809,7 +1840,7 @@
     <section>
       <h2>{t("Snippets")}</h2>
       <p class="note">
-        {t("Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. {date}, {time} and {clipboard} in the text are filled in when it is pasted.")}
+        {t("Type a snippet's name in the menu search and press Enter to paste it, or open the Snippets slice. Variables in the text are filled in when it is pasted.")}
       </p>
       {#if snippetsError}<p class="error">{snippetsError}</p>{/if}
       {#if snipEdit}
@@ -1834,6 +1865,7 @@
           <label>
             <span class="label">{t("Text")}</span>
             <textarea
+              bind:this={snipBodyInput}
               bind:value={snipEdit.body}
               rows="8"
               onkeydown={(e) => {
@@ -1842,6 +1874,12 @@
               }}
             ></textarea>
           </label>
+          <div class="vars" role="group" aria-label={t("Variables")}>
+            <span class="label">{t("Variables")}</span>
+            {#each SNIPPET_VARS as v (v.token)}
+              <button type="button" class="var" title={t(v.help)} onclick={() => insertVariable(v.token)}>{v.token}</button>
+            {/each}
+          </div>
           {#if snipEdit.error}<p class="error">{t(snipEdit.error)}</p>{/if}
           <div class="row">
             <button type="submit" class="primary">{t("Save")}</button>
@@ -2705,6 +2743,19 @@
   }
   .snippet-edit input {
     max-width: 240px;
+  }
+  .snippet-edit .vars {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .snippet-edit .vars .label {
+    margin-right: 4px;
+  }
+  button.var {
+    padding: 1px 6px;
+    font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
   .snippet-edit .row {
     display: flex;

@@ -14,7 +14,7 @@ Built with Rust, Tauri 2 and Svelte 5.
   - Run app shortcuts from the same search box (type `calc` and press Enter).
 - **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tucklet suggests them from examples.
 - **Projects:** tag everything you copy while a project is active, and switch projects from the toast.
-- **Snippets:** frequently used text under a short name.
+- **Snippets:** frequently used text under a short name, with variables such as the date, the clipboard, your user name, a random ID and where the caret should land.
   - Type the name in the menu to paste it.
   - `{date}`, `{time}` and `{clipboard}` are filled in when it is pasted.
 - **Image text:** text in copied images is read with Windows OCR and becomes searchable.

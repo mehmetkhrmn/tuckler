@@ -358,9 +358,9 @@ fn find_snippets(query: String, state: tauri::State<'_, StoreState>) -> Result<V
 
 /// Snippetin yapıştırılacak metni: değişkenler şimdi doldurulur.
 #[cfg(windows)]
-fn snippet_text(body: &str) -> String {
-    let (date, time) = snippet::local_date_time();
-    let clipboard = if snippet::wants_clipboard(body) {
+fn snippet_text(body: &str) -> snippet::Expanded {
+    let mut vars = snippet::local_vars();
+    vars.clipboard = if snippet::wants_clipboard(body) {
         match watcher::read_snapshot().ok().and_then(|s| s.content) {
             Some(watcher::ClipContent::Text { plain, .. }) => plain,
             _ => String::new(),
@@ -368,7 +368,7 @@ fn snippet_text(body: &str) -> String {
     } else {
         String::new()
     };
-    snippet::expand(body, &snippet::Vars { date, time, clipboard })
+    snippet::expand(body, &vars)
 }
 
 fn parse_slice(id: &str) -> Result<Slice, String> {
@@ -1468,6 +1468,8 @@ async fn paste_item(
     menu: tauri::State<'_, MenuState>,
     vault: tauri::State<'_, vault_cmd::VaultState>,
 ) -> Result<(), String> {
+    // Snippetteki `{cursor}`: yapıştırmadan sonra imleç bu kadar sola gider.
+    let mut cursor_back: Option<usize> = None;
     let (content, prefs, vault_id) = {
         let store = store.0.lock().map_err(|_| "store lock poisoned".to_string())?;
         let prefs = settings::load(&store).unwrap_or_default();
@@ -1479,7 +1481,9 @@ async fn paste_item(
             let body = store.snippet(id).map_err(|e| e.to_string())?.ok_or("snippet not found")?.body;
             store.touch_snippet(id).map_err(|e| e.to_string())?;
             drop(store);
-            let plain = snippet_text(&body);
+            let expanded = snippet_text(&body);
+            cursor_back = expanded.cursor_back;
+            let plain = expanded.text;
             (Some(watcher::ClipContent::Text { plain, html: None, rtf: None }), prefs, None)
         } else {
             let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
@@ -1514,6 +1518,11 @@ async fn paste_item(
         // Otomatik yapıştırma kapalıysa içerik yalnızca panoya gider.
         Some(target) if prefs.auto_paste => {
             paste::paste_to(target).map_err(|e| e.to_string())?;
+            if let Some(n) = cursor_back {
+                // Hedef yapıştırmayı bitirsin; sonra imleç `{cursor}` noktasına.
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                paste::press_left(n).map_err(|e| e.to_string())?;
+            }
             if let Some(previous) = restore {
                 // Hedef uygulama panoyu Ctrl+V'den biraz sonra okur; ondan sonra geri yükle.
                 std::thread::sleep(std::time::Duration::from_millis(400));

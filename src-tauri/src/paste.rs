@@ -4,7 +4,7 @@
 //! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
 
 #[cfg(windows)]
-pub use win::{foreground_window, paste_to, write_clipboard, write_secret, clear_clipboard, WindowId};
+pub use win::{foreground_window, paste_to, press_left, write_clipboard, write_secret, clear_clipboard, WindowId};
 
 use crate::watcher::ClipContent;
 
@@ -25,8 +25,8 @@ mod win {
     use clipboard_win::{formats, raw, Clipboard};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-        VIRTUAL_KEY, VK_CONTROL, VK_V,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_SHIFT, VK_V,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
 
@@ -136,6 +136,33 @@ mod win {
         std::thread::sleep(Duration::from_millis(60));
 
         let inputs = [key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)];
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != inputs.len() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// Sol oku `n` kez gönderir (snippetteki `{cursor}` için). Çok uzun metinde
+    /// tuş yağmuru olmasın diye en çok 2000.
+    pub fn press_left(n: usize) -> io::Result<()> {
+        // Ok tuşu "genişletilmiş" tuştur; bayraksız NumLock kapalıyken sayı tuşu 4 sanılabilir.
+        let left = |up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_LEFT,
+                    dwFlags: KEYEVENTF_EXTENDEDKEY | if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                    ..Default::default()
+                },
+            },
+        };
+        let mut inputs: Vec<INPUT> = Vec::with_capacity(2 * n.min(2000) + 1);
+        // Seçerken basılı tutulan Shift, sol oku metin seçimine çevirmesin.
+        if unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) } < 0 {
+            inputs.push(key(VK_SHIFT, true));
+        }
+        inputs.extend((0..n.min(2000)).flat_map(|_| [left(false), left(true)]));
         let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
         if sent as usize != inputs.len() {
             return Err(io::Error::last_os_error());
