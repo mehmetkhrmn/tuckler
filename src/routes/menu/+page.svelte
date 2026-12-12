@@ -231,7 +231,7 @@
     }
   }
 
-  // Shift basılı mı: seçerken basılıysa ayardaki biçimin tersiyle yapıştırılır.
+  // Shift basılı mı: seçerken basılıysa biçimsiz (düz metin) yapıştırılır.
   let shiftHeld = false;
 
   // Kasa token'ı yapıştırılırken Windows Hello yoksa PIN burada sorulur.

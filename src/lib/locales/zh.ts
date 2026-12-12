@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "默认粘贴格式",
   "Formatted": "带格式",
   "Plain text": "纯文本",
-  "Hold Shift while choosing to paste in the other format.": "选择时按住 Shift 可用另一种格式粘贴。",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "所选内容会放到剪贴板上；请自己按 Ctrl+V 粘贴。按住 Shift 使用另一种格式。",
   "Notifications": "通知",
   "\"Saved\" toast next to the cursor": "光标旁的“已保存”提示",
   "Saved toast": "已保存提示",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "辉光",
   "Page flip": "翻页",
   "Sparkle": "闪光",
+  "Show PIN": "显示 PIN",
+  "Hide PIN": "隐藏 PIN",
+  "Hold Shift while choosing to paste without formatting.": "选择时按住 Shift 可粘贴为无格式文本。",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "所选内容会放到剪贴板；请用 Ctrl+V 自行粘贴。选择时按住 Shift 可放入无格式文本。",
 };
 
 export default dict;

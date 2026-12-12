@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "既定の貼り付け形式",
   "Formatted": "書式付き",
   "Plain text": "プレーン テキスト",
-  "Hold Shift while choosing to paste in the other format.": "選ぶときに Shift を押したままにすると、もう一方の形式で貼り付けます。",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "選んだコピーはクリップボードに入ります。Ctrl+V で自分で貼り付けてください。もう一方の形式は Shift を押したままにします。",
   "Notifications": "通知",
   "\"Saved\" toast next to the cursor": "カーソルの横に「保存しました」を表示",
   "Saved toast": "保存の通知",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "グロー",
   "Page flip": "ページめくり",
   "Sparkle": "キラキラ",
+  "Show PIN": "PIN を表示",
+  "Hide PIN": "PIN を隠す",
+  "Hold Shift while choosing to paste without formatting.": "Shift を押しながら選ぶと書式なしで貼り付けます。",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "選んだコピーはクリップボードに入ります。Ctrl+V で貼り付けてください。Shift を押しながら選ぶと書式なしで入ります。",
 };
 
 export default dict;

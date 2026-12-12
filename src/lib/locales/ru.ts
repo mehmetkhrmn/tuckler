@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "Формат вставки по умолчанию",
   "Formatted": "С форматированием",
   "Plain text": "Обычный текст",
-  "Hold Shift while choosing to paste in the other format.": "Удерживайте Shift при выборе, чтобы вставить в другом формате.",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "Выбранная копия помещается в буфер обмена; вставьте её сами с помощью Ctrl+V. Удерживайте Shift для другого формата.",
   "Notifications": "Уведомления",
   "\"Saved\" toast next to the cursor": "Уведомление «Сохранено» рядом с курсором",
   "Saved toast": "Уведомление о сохранении",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "Сияние",
   "Page flip": "Перелистывание",
   "Sparkle": "Искры",
+  "Show PIN": "Показать PIN",
+  "Hide PIN": "Скрыть PIN",
+  "Hold Shift while choosing to paste without formatting.": "Удерживайте Shift при выборе, чтобы вставить без форматирования.",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "Выбранная копия помещается в буфер обмена; вставьте её сами через Ctrl+V. Удерживайте Shift при выборе, чтобы поместить её без форматирования.",
 };
 
 export default dict;

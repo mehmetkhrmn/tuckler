@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "تنسيق اللصق الافتراضي",
   "Formatted": "منسق",
   "Plain text": "نص عادي",
-  "Hold Shift while choosing to paste in the other format.": "اضغط مع الاستمرار على Shift أثناء الاختيار للصق بالتنسيق الآخر.",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "توضع النسخة المختارة في الحافظة؛ الصقها بنفسك باستخدام Ctrl+V. اضغط مع الاستمرار على Shift للتنسيق الآخر.",
   "Notifications": "الإشعارات",
   "\"Saved\" toast next to the cursor": "إشعار \"تم الحفظ\" بجانب المؤشر",
   "Saved toast": "إشعار الحفظ",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "توهج",
   "Page flip": "قلب الصفحة",
   "Sparkle": "بريق",
+  "Show PIN": "إظهار رمز PIN",
+  "Hide PIN": "إخفاء رمز PIN",
+  "Hold Shift while choosing to paste without formatting.": "اضغط مع الاستمرار على Shift أثناء الاختيار للّصق دون تنسيق.",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "توضع النسخة المختارة في الحافظة؛ الصقها بنفسك بـ Ctrl+V. اضغط مع الاستمرار على Shift أثناء الاختيار لوضعها دون تنسيق.",
 };
 
 export default dict;

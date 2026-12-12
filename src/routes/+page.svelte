@@ -235,6 +235,8 @@
   let ask = $state<{ title: string; pin: boolean; value: string; error: string | null; done: (v: string | null) => void } | null>(null);
   let pinNew = $state("");
   let pinCurrent = $state("");
+  /// PIN alanlarını göster/gizle (göz düğmesi); kaydedilince yeniden gizlenir.
+  let showPin = $state(false);
   let pinMsg = $state<string | null>(null);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: UnlistenFn[] = [];
@@ -319,6 +321,32 @@
   const LAYOUT_SWITCH = ["mods:5", "mods:6"];
   // Kopyalar sekmesinde açılmış satırların tam metni (önizleme 200 karakterde kesilir).
   let fullText = $state<Record<number, string>>({});
+
+  /// Satıra sığmayan önizlemeler (yazı "…" ile kesiliyor). Pencere daralınca güncellenir.
+  let overflowing = $state<Record<number, boolean>>({});
+  function measure(node: HTMLElement, id: number) {
+    const check = () => {
+      const over = node.scrollWidth > node.clientWidth + 1;
+      if (overflowing[id] !== over) overflowing[id] = over;
+    };
+    const ro = new ResizeObserver(check);
+    ro.observe(node);
+    check();
+    return {
+      // Kayıt silinmez: düğme ile yazı yer değiştirirken değer gidip gelmesin.
+      destroy() {
+        ro.disconnect();
+      },
+    };
+  }
+
+  /// Genişletmek yalnızca gösterilmeyen bir şey varsa anlamlı: önizleme kısaltılmış
+  /// (200 karakter), birden çok satır var, satıra sığmıyor ya da dosyaların tam yolları.
+  function expandable(item: ClipSummary): boolean {
+    if (item.kind === "image" || item.vault) return false;
+    if (item.kind === "files") return true;
+    return item.preview.endsWith("…") || /\n/.test(item.preview) || !!overflowing[item.id];
+  }
 
   async function toggleFull(item: ClipSummary) {
     if (item.kind === "image" || item.vault) return;
@@ -831,6 +859,7 @@
     try {
       await invoke("vault_set_pin", { pin: pinNew, current: pinCurrent || null });
       pinNew = "";
+      showPin = false;
       pinCurrent = "";
       pinMsg = t("PIN saved.");
       await loadVault();
@@ -1355,7 +1384,7 @@
           </div>
         </div>
         <p class="note">
-          {#if info.autoPaste}{t("Hold Shift while choosing to paste in the other format.")}{:else}{t("The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.")}{/if}
+          {#if info.autoPaste}{t("Hold Shift while choosing to paste without formatting.")}{:else}{t("The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.")}{/if}
         </p>
         <div class="setting">
           <span class="label">{t(`Search forgives typos`)}</span>
@@ -1686,9 +1715,23 @@
               }}
             >
               {#if vault?.pinSet}
-                <input class="pin" type="password" inputmode="numeric" bind:value={pinCurrent} placeholder={t("Current PIN")} aria-label={t("Current PIN")} />
+                <input class="pin" type={showPin ? "text" : "password"} inputmode="numeric" autocomplete="off" bind:value={pinCurrent} placeholder={t("Current PIN")} aria-label={t("Current PIN")} />
               {/if}
-              <input class="pin" type="password" inputmode="numeric" bind:value={pinNew} placeholder={vault?.pinSet ? t("New PIN") : t("4–12 digits")} aria-label={t("New PIN")} />
+              <input class="pin" type={showPin ? "text" : "password"} inputmode="numeric" autocomplete="off" bind:value={pinNew} placeholder={vault?.pinSet ? t("New PIN") : t("4–12 digits")} aria-label={t("New PIN")} />
+              <button
+                type="button"
+                class="reveal"
+                aria-pressed={showPin}
+                title={showPin ? t("Hide PIN") : t("Show PIN")}
+                aria-label={showPin ? t("Hide PIN") : t("Show PIN")}
+                onclick={() => (showPin = !showPin)}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                  <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="2.8" />
+                  {#if !showPin}<path d="M4 20 20 4" />{/if}
+                </svg>
+              </button>
               <button type="submit" disabled={pinNew.length < 4}>{vault?.pinSet ? t("Change") : t("Set PIN")}</button>
             </form>
           </div>
@@ -1998,13 +2041,13 @@
                   <span class="preview"><Thumb id={item.id} height={48} /></span>
                 {:else if item.id in fullText}
                   <pre class="preview full">{fullText[item.id]}</pre>
-                {:else}
-                  <button
-                    class="preview expand"
-                    disabled={item.vault}
-                    title={item.vault ? undefined : t("Click to show all")}
-                    onclick={() => toggleFull(item)}>{item.preview}</button
+                {:else if expandable(item)}
+                  <button class="preview expand" use:measure={item.id} title={t("Click to show all")} onclick={() => toggleFull(item)}
+                    >{item.preview}</button
                   >
+                {:else}
+                  <!-- Tamamı zaten görünüyor: genişletilecek bir şey yok. -->
+                  <span class="preview" use:measure={item.id}>{item.preview}</span>
                 {/if}
                 <span class="actions">
                   <button onclick={() => copy(item.id)}>{copiedId === item.id ? t("Copied") : t("Copy")}</button>
@@ -2364,6 +2407,10 @@
 
   input.pin {
     width: 110px;
+  }
+  /* Edge'in kendi göz simgesi bizimkiyle çift görünmesin. */
+  input.pin::-ms-reveal {
+    display: none;
   }
   .picker {
     position: fixed;
@@ -2803,6 +2850,16 @@
   input[type="password"]:focus,
   select:focus {
     border-color: var(--accent);
+  }
+  /* PIN göz düğmesi: kare, yazı yerine simge. */
+  button.reveal {
+    display: inline-grid;
+    place-items: center;
+    padding: 4px 6px;
+    color: var(--muted);
+  }
+  button.reveal[aria-pressed="true"] {
+    color: var(--accent);
   }
   input::placeholder {
     color: var(--muted);

@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "Format de collage par défaut",
   "Formatted": "Mis en forme",
   "Plain text": "Texte brut",
-  "Hold Shift while choosing to paste in the other format.": "Maintiens Maj en choisissant pour coller dans l'autre format.",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "La copie choisie est placée dans le presse-papiers ; colle-la toi-même avec Ctrl+V. Maintiens Maj pour l'autre format.",
   "Notifications": "Notifications",
   "\"Saved\" toast next to the cursor": "Notification « Enregistré » à côté du curseur",
   "Saved toast": "Notification d'enregistrement",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "Lueur",
   "Page flip": "Tourner la page",
   "Sparkle": "Scintillement",
+  "Show PIN": "Afficher le PIN",
+  "Hide PIN": "Masquer le PIN",
+  "Hold Shift while choosing to paste without formatting.": "Maintenez Maj en choisissant pour coller sans mise en forme.",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "La copie choisie est placée dans le presse-papiers ; collez-la avec Ctrl+V. Maintenez Maj en choisissant pour la placer sans mise en forme.",
 };
 
 export default dict;

@@ -33,8 +33,6 @@ const dict: Record<string, string> = {
   "Default paste format": "Varsayılan yapıştırma biçimi",
   "Formatted": "Biçimli",
   "Plain text": "Düz metin",
-  "Hold Shift while choosing to paste in the other format.": "Diğer biçimde yapıştırmak için seçerken Shift'e basılı tut.",
-  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift for the other format.": "Seçilen kopya panoya konur; Ctrl+V ile kendin yapıştır. Diğer biçim için Shift'e basılı tut.",
   "Notifications": "Bildirimler",
   "\"Saved\" toast next to the cursor": "İmlecin yanında \"Kaydedildi\" bildirimi",
   "Saved toast": "Kaydedildi bildirimi",
@@ -319,6 +317,10 @@ const dict: Record<string, string> = {
   "Glow": "Parıltı",
   "Page flip": "Sayfa çevir",
   "Sparkle": "Işıltı",
+  "Show PIN": "PIN'i göster",
+  "Hide PIN": "PIN'i gizle",
+  "Hold Shift while choosing to paste without formatting.": "Biçimsiz yapıştırmak için seçerken Shift'e basılı tut.",
+  "The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.": "Seçilen kopya panoya konur; Ctrl+V ile kendin yapıştır. Biçimsiz koymak için seçerken Shift'e basılı tut.",
 };
 
 export default dict;

@@ -1093,6 +1093,11 @@ pub fn toast_label(summary: &ClipSummary) -> &'static str {
 #[derive(Default)]
 struct ToastState(std::sync::atomic::AtomicU64);
 
+/// Biçimsiz mi yapıştırılır: ayar düzse ya da seçerken Shift basılıysa.
+fn paste_plain(setting: bool, shift: bool) -> bool {
+    setting || shift
+}
+
 /// Kaydedilmeyen kopya için bildirim türü ve yazısı; yazı yoksa bildirim çıkmaz.
 /// Gizli sekme kendi bildirimini alır: kilit uyarısı değil, ama "Yine de kaydet" var.
 fn skip_toast(reason: &SkipReason) -> (&'static str, Option<&'static str>) {
@@ -1454,7 +1459,7 @@ fn open_link(
 async fn paste_item(
     id: i64,
     slice: String,
-    // Shift basılıysa ayardaki biçimin tersi (düz ↔ biçimli).
+    // Shift basılıysa ayar ne olursa olsun biçimsiz (düz metin).
     alternate: Option<bool>,
     // Kasa token'ı için, Windows Hello yoksa menüde girilen Tucklet PIN'i.
     pin: Option<String>,
@@ -1499,7 +1504,7 @@ async fn paste_item(
         restore = Some(watcher::read_snapshot().ok().and_then(|s| s.content));
         paste::write_secret(&text).map_err(|e| e.to_string())?;
     } else if let Some(content) = content {
-        let plain = prefs.plain_paste != alternate.unwrap_or(false);
+        let plain = paste_plain(prefs.plain_paste, alternate.unwrap_or(false));
         let content = if plain { paste::plain_only(content) } else { content };
         paste::write_clipboard(&content).map_err(|e| e.to_string())?;
     }
@@ -2144,6 +2149,15 @@ mod tests {
         assert!(list.iter().any(|x| x.active && x.name == "Tez"));
         let json = serde_json::to_value(&list[0]).unwrap();
         assert!(json.get("isDefault").is_some());
+    }
+
+    #[test]
+    fn shift_always_pastes_plain() {
+        // (ayar düz mü, Shift) -> düz yapıştır
+        assert!(!paste_plain(false, false));
+        assert!(paste_plain(true, false));
+        assert!(paste_plain(false, true));
+        assert!(paste_plain(true, true));
     }
 
     #[test]
