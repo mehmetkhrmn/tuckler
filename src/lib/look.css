@@ -1,0 +1,56 @@
+/* Ortak hareket ve biçim değerleri (Cam görünüm). Klasik görünümde ve Windows'ta
+   animasyon efektleri kapalıyken süreler 0'dır: hiçbir şey hareket etmez. */
+:root {
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --t-fast: 120ms;
+  --t-med: 160ms;
+  --t-slow: 220ms;
+  /* Dilim ve satırların sırayla gelmesi için adım. */
+  --stagger: 12ms;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+
+:root[data-motion="off"] {
+  --t-fast: 0ms;
+  --t-med: 0ms;
+  --t-slow: 0ms;
+  --stagger: 0ms;
+}
+
+/* Cam yüzeyler: koyu lacivert ve siyah buzlu cam. Bulanıklığı Windows verir (menü ve ana
+   pencerede blur); üstünde yarı saydam lacivert katman, üst kenarda soğuk mavi ışık
+   çizgisi, yüzeyde yukarıdan aşağı parlak (glossy) bir geçiş ve yumuşak mavi ışıma.
+   Sert gölge ve neon yok. Cam her zaman koyu; Windows temasına bakmaz. Bildirimin
+   arkasında bulanıklık yok, o yüzden --glass-solid daha opaktır. Windows saydamlık
+   efektleri kapalıyken düz lacivert. */
+:root {
+  --glass-tint: rgb(10 22 52 / 50%);
+  --glass-solid: rgb(8 16 38 / 90%);
+  --glass-rim: inset 0 1px 0 rgb(170 200 255 / 38%), inset 0 0 0 1px rgb(120 160 255 / 16%),
+    inset 0 -14px 26px -18px rgb(80 140 255 / 35%);
+  --glass-line: rgb(130 170 255 / 20%);
+  --glass-shadow: 0 14px 40px rgb(0 0 0 / 38%), 0 0 32px rgb(40 100 255 / 14%);
+  --glass-sheen: linear-gradient(170deg, rgb(130 175 255 / 20%) 0%, rgb(130 175 255 / 5%) 34%,
+      rgb(0 0 0 / 0%) 58%, rgb(0 0 0 / 22%) 100%);
+  --glass-drop: linear-gradient(165deg, #5b95ff 0%, #2a5ee8 55%, #1a3fb0 100%);
+  --glass-glow: 0 0 18px rgb(61 123 255 / 45%);
+  /* Sekme çubuğunun görünümü bütün cam yüzeylerde: 1.5 px açık kenar, yumuşak gölge. */
+  --glass-border: 1.5px solid rgb(150 180 255 / 30%);
+  --glass-float: 0 4px 20px rgb(0 0 0 / 24%);
+}
+:root[data-transparency="off"] {
+  --glass-tint: #0b1530;
+  --glass-solid: #0b1530;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+    --t-slow: 0ms;
+    --stagger: 0ms;
+  }
+}

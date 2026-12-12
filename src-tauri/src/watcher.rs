@@ -155,6 +155,8 @@ pub enum SkipReason {
     OwnWrite,
     /// Bir şifre yöneticisi içeriği işaretlemiş (gizlilik Katman 1).
     PasswordManager,
+    /// Bir tarayıcının gizli sekmesinden kopyalandı (tarayıcı içeriği işaretlemiş).
+    PrivateBrowsing,
     /// İçerik boş ya da okunamadı.
     Empty,
     /// İçerik 10 MB sınırını aşıyor.
@@ -180,7 +182,10 @@ pub fn decide(snapshot: Snapshot) -> Decision {
         return Decision::Skip(SkipReason::OwnWrite);
     }
     if snapshot.markers.set_by_password_manager() {
-        return Decision::Skip(SkipReason::PasswordManager);
+        // Tarayıcılar gizli sekmeden kopyalananı aynı işaretlerle panoya koyar; o zaman
+        // kullanıcıya "parola" değil "gizli sekme" denir.
+        let browser = snapshot.source_app.as_deref().is_some_and(is_browser);
+        return Decision::Skip(if browser { SkipReason::PrivateBrowsing } else { SkipReason::PasswordManager });
     }
     let Some(content) = snapshot.content else {
         return Decision::Skip(SkipReason::Empty);
@@ -198,6 +203,13 @@ pub fn decide(snapshot: Snapshot) -> Decision {
         source_app: snapshot.source_app,
         captured_at: snapshot.captured_at,
     })
+}
+
+/// Gizli sekmesi olan bilinen tarayıcılar (dosya adı, büyük/küçük harf fark etmez).
+pub fn is_browser(app: &str) -> bool {
+    const BROWSERS: [&str; 8] =
+        ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "librewolf.exe", "waterfox.exe"];
+    BROWSERS.iter().any(|b| b.eq_ignore_ascii_case(app))
 }
 
 /// Katman 2: kaydedilecek metin gizli görünüyorsa kararı atlamaya çevirir.
@@ -568,6 +580,20 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_copy_from_a_browser_is_a_private_tab() {
+        let markers = Markers { history_disallowed: true, ..Markers::default() };
+        for app in ["chrome.exe", "MSEDGE.EXE", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"] {
+            let mut snap = snapshot(Some(text("gizli")), markers);
+            snap.source_app = Some(app.to_string());
+            assert_eq!(decide(snap), Decision::Skip(SkipReason::PrivateBrowsing), "app: {app}");
+        }
+        // İşaretsiz tarayıcı kopyası normal kaydedilir.
+        let mut snap = snapshot(Some(text("açık")), Markers::default());
+        snap.source_app = Some("chrome.exe".to_string());
+        assert!(matches!(decide(snap), Decision::Record(_)));
+    }
+
+        #[test]
     fn password_manager_skip_happens_before_size_check() {
         let markers = Markers { exclude_from_monitor: true, ..Markers::default() };
         let huge = text(&"a".repeat(MAX_ITEM_BYTES + 1));

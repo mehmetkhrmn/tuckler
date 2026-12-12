@@ -1,5 +1,7 @@
 pub mod apps;
 pub mod category;
+pub mod accent;
+pub mod glass;
 pub mod fuzzy;
 pub mod hotkey;
 pub mod i18n;
@@ -7,6 +9,7 @@ pub mod keystore;
 #[cfg(windows)]
 pub mod ocr;
 pub mod paste;
+pub mod place;
 pub mod radial;
 pub mod secret;
 pub mod settings;
@@ -103,6 +106,7 @@ pub fn skip_reason_code(reason: &SkipReason) -> &'static str {
     match reason {
         SkipReason::OwnWrite => "own-write",
         SkipReason::PasswordManager => "password-manager",
+        SkipReason::PrivateBrowsing => "private-browsing",
         SkipReason::Empty => "empty",
         SkipReason::TooLarge { .. } => "too-large",
         SkipReason::Secret(_) => "secret",
@@ -381,10 +385,21 @@ pub struct ProjectInfo {
     pub is_default: bool,
     pub items: usize,
     pub active: bool,
+    pub icon: String,
+    pub apps: Vec<String>,
 }
 
 fn project_info(p: Project, active_id: i64) -> ProjectInfo {
-    ProjectInfo { active: p.id == active_id, id: p.id, name: p.name, color: p.color, is_default: p.is_default, items: p.items }
+    ProjectInfo {
+        active: p.id == active_id,
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        is_default: p.is_default,
+        items: p.items,
+        icon: p.icon,
+        apps: p.apps,
+    }
 }
 
 /// Menü açılırken gereken her şey: dilimler ve etkin proje.
@@ -451,6 +466,24 @@ fn project_changed(app: &tauri::AppHandle) {
 fn rename_project(id: i64, name: String, state: tauri::State<'_, StoreState>) -> Result<Vec<ProjectInfo>, String> {
     let store = lock(&state)?;
     store.rename_project(id, &name).map_err(|e| e.to_string())?;
+    projects_with_active(&store)
+}
+
+/// Ana penceredeki Projeler bölümü (OQ-103): renk, simge ve uygulama kuralları.
+#[tauri::command]
+fn style_project(
+    id: i64,
+    color: String,
+    icon: String,
+    apps: Vec<String>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreState>,
+) -> Result<Vec<ProjectInfo>, String> {
+    let store = lock(&state)?;
+    store.set_project_color(id, &color).map_err(|e| e.to_string())?;
+    store.set_project_icon(id, &icon).map_err(|e| e.to_string())?;
+    store.set_project_apps(id, &apps).map_err(|e| e.to_string())?;
+    project_changed(&app);
     projects_with_active(&store)
 }
 
@@ -525,11 +558,33 @@ fn run_shortcut(
     use tauri_plugin_opener::OpenerExt;
     let all = settings::shortcuts(&*lock(&state)?).map_err(|e| e.to_string())?;
     let shortcut = shortcuts::find(&all, &name).ok_or("unknown shortcut")?;
+    // Açılan pencere halkanın ekranına taşınır: halkanın ekranı gizlemeden önce alınır;
+    // izlenirken önceden öndeki pencere ve Tucklet'in kendi pencereleri yok sayılır.
+    #[cfg(windows)]
+    let follow = window.hwnd().ok().map(|menu| {
+        use tauri::Manager;
+        let mut ignore: Vec<isize> = ["main", "menu", "toast"]
+            .iter()
+            .filter_map(|l| window.get_webview_window(l))
+            .filter_map(|w| w.hwnd().ok())
+            .map(|h| h.0 as isize)
+            .collect();
+        if let Some(prev) = window.state::<MenuState>().0.lock().ok().and_then(|p| *p) {
+            ignore.push(prev.raw());
+        }
+        (place::monitor_of(menu.0 as isize), ignore)
+    });
     window.hide().map_err(|e| e.to_string())?;
     let mut last = String::new();
     for target in &shortcut.targets {
         match window.opener().open_url(target, None::<&str>) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                #[cfg(windows)]
+                if let Some((monitor, ignore)) = follow {
+                    place::follow_new_window(monitor, ignore);
+                }
+                return Ok(());
+            }
             Err(e) => last = e.to_string(),
         }
     }
@@ -582,6 +637,8 @@ pub struct SettingsInfo {
     pub ui_language: &'static str,
     pub menu_hotkey: HotkeyInfo,
     pub incognito_hotkey: HotkeyInfo,
+    /// Windows vurgu rengi (`#rrggbb`); okunamazsa yok, arayüz kendi rengini kullanır.
+    pub accent: Option<String>,
 }
 
 /// Bir kısayolun saklanan kodu ve gösterilen adı.
@@ -617,6 +674,7 @@ fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, 
     let settings = settings::load(store).map_err(|e| e.to_string())?;
     Ok(SettingsInfo {
         ui_language: i18n::current(&settings.language),
+        accent: accent::accent_color(),
         menu_hotkey: hotkey_info(settings.hotkeys.menu),
         incognito_hotkey: hotkey_info(settings.hotkeys.incognito),
         settings,
@@ -629,6 +687,25 @@ fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, 
 #[tauri::command]
 fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<SettingsInfo, String> {
     settings_info(&app, &*lock(&state)?)
+}
+
+/// Görünüm ve Windows vurgu rengi; her pencere öne gelince okunur, o yüzden hafif tutulur
+/// (`get_settings` disk kullanımını da hesaplar).
+#[derive(Serialize)]
+struct LookInfo {
+    look: settings::Look,
+    motion: settings::Motion,
+    accent: Option<String>,
+    transparency: bool,
+}
+
+#[tauri::command]
+fn get_look(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<LookInfo, String> {
+    let (look, motion) = settings::load(&*lock(&state)?).map(|s| (s.look, s.motion)).unwrap_or_default();
+    let transparency = accent::transparency_enabled();
+    // Saydamlık Windows'ta değişmiş olabilir; değişmediyse pencerelere dokunulmaz.
+    glass::apply(&app, look, transparency);
+    Ok(LookInfo { look, motion, accent: accent::accent_color(), transparency })
 }
 
 /// Tek bir ayarı hemen uygular; Kaydet düğmesi yok (OQ-81).
@@ -646,6 +723,10 @@ fn change_setting(
         _ => None,
     };
     let language = matches!(change, settings::Change::Language(_));
+    let look = match change {
+        settings::Change::Look(l) => Some(l),
+        _ => None,
+    };
     let hotkeys = matches!(change, settings::Change::MenuHotkey(_) | settings::Change::IncognitoHotkey(_));
     settings::check_change(&store, &change)?;
     settings::apply(&store, change).map_err(|e| e.to_string())?;
@@ -665,6 +746,9 @@ fn change_setting(
     #[cfg(windows)]
     if let Some(hide) = capture {
         apply_capture_privacy(&app, hide);
+    }
+    if let Some(l) = look {
+        glass::apply(&app, l, accent::transparency_enabled());
     }
     if quota && enforce_quota(&store) > 0 {
         let _ = app.emit(EVENT_ITEMS_CHANGED, ());
@@ -1168,6 +1252,27 @@ fn make_no_activate(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::er
 #[derive(Default)]
 struct MenuState(Mutex<Option<paste::WindowId>>);
 
+/// Modern görünümde menü kapanırken kısa bir süre solar; pencere o sırada hâlâ görünür.
+/// Bu sürede kısayola basılırsa menü yeniden açılmalı, yok sayılmamalı.
+static MENU_FADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Menü zaten açık mı (kısayol yok sayılır)? Solmakta olan menü açık sayılmaz.
+fn menu_already_open(visible: bool, fading: bool) -> bool {
+    visible && !fading
+}
+
+/// Menü halka ile liste arasında geçti; Cam'da pencere halkada daireye, listede panele kırpılır.
+#[tauri::command]
+fn menu_round(app: tauri::AppHandle, round: bool) {
+    glass::set_ring_view(&app, round);
+}
+
+/// Menü solmaya başladı; `close_menu` ya da yeni bir açılış bunu siler.
+#[tauri::command]
+fn menu_fading() {
+    MENU_FADING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Windows 11'in çerçevesiz pencerelere çizdiği ince kenarlığı ve köşe
 /// yuvarlamasını kapatır; yoksa saydam çemberin etrafında açık bir çizgi görünür.
 #[cfg(windows)]
@@ -1193,13 +1298,15 @@ fn remove_window_border(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std
     Ok(())
 }
 
+
 /// Menüyü imlecin yanında açar. Ana iş parçacığında çağrılmalıdır.
 #[cfg(windows)]
 fn open_menu(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    use tauri::{Emitter, Manager, PhysicalPosition};
+    use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition};
 
     let window = app.get_webview_window(MENU_WINDOW).ok_or("menu window missing")?;
-    if window.is_visible()? {
+    let fading = MENU_FADING.swap(false, std::sync::atomic::Ordering::SeqCst);
+    if menu_already_open(window.is_visible()?, fading) {
         return Ok(());
     }
     *app.state::<MenuState>().0.lock().map_err(|_| "menu lock poisoned")? = paste::foreground_window();
@@ -1209,6 +1316,8 @@ fn open_menu(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         let store = store.0.lock().map_err(|_| "store lock poisoned")?;
         settings::load(&store).map(|s| s.menu_position).unwrap_or_default()
     };
+    // Eski sürümün genişlettiği Anime penceresi kalmasın: menü her görünümde kare.
+    window.set_size(LogicalSize::new(420.0, 420.0))?;
     let cursor = app.cursor_position()?;
     let size = window.outer_size()?;
     if let Some(monitor) = app.monitor_from_point(cursor.x, cursor.y)? {
@@ -1236,6 +1345,7 @@ fn open_menu(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(windows)]
 #[tauri::command]
 fn close_menu(window: tauri::WebviewWindow) -> Result<(), String> {
+    MENU_FADING.store(false, std::sync::atomic::Ordering::SeqCst);
     window.hide().map_err(|e| e.to_string())
 }
 
@@ -1734,10 +1844,14 @@ pub fn run() {
             list_projects,
             create_project,
             rename_project,
+            style_project,
             delete_project,
             set_active_project,
             #[cfg(windows)]
             close_menu,
+            menu_fading,
+            menu_round,
+            get_look,
             #[cfg(windows)]
             paste_item,
             #[cfg(windows)]
@@ -1807,14 +1921,16 @@ pub fn run() {
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
-                            let label = match reason {
-                                SkipReason::PasswordManager => Some("Password"),
-                                SkipReason::Secret(kind) => Some(kind.label()),
-                                _ => None,
+                            // Gizli sekme: yalnızca bilgi verilir, "Yine de kaydet" sunulmaz.
+                            let (kind, label) = match reason {
+                                SkipReason::PasswordManager => ("skipped", Some("Password")),
+                                SkipReason::PrivateBrowsing => ("notice", Some("Copying is disabled in private tabs")),
+                                SkipReason::Secret(kind) => ("skipped", Some(kind.label())),
+                                _ => ("skipped", None),
                             };
                             if let (Some(label), true) = (label, toasts.1) {
                                 let info = ToastInfo {
-                                    kind: "skipped",
+                                    kind,
                                     id: None,
                                     pinned: false,
                                     label,
@@ -1910,6 +2026,9 @@ pub fn run() {
                 // Pencereler ekran kaydında ve paylaşımında görünmesin (varsayılan açık).
                 let hide = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).is_none_or(|p| p.hide_from_capture);
                 apply_capture_privacy(app.handle(), hide);
+                // Cam görünümü: pencerelerin arkasında Windows bulanıklığı.
+                let look = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).map(|s| s.look).unwrap_or_default();
+                glass::apply(app.handle(), look, accent::transparency_enabled());
             }
             #[cfg(not(windows))]
             let _ = app;
@@ -1921,6 +2040,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_fading_menu_opens_again() {
+        assert!(menu_already_open(true, false));
+        assert!(!menu_already_open(true, true));
+        assert!(!menu_already_open(false, false));
+    }
+
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
     use watcher::{ClipContent, ClipItem};
@@ -2021,6 +2147,7 @@ mod tests {
     #[test]
     fn skip_codes_never_leak_content() {
         assert_eq!(skip_reason_code(&SkipReason::PasswordManager), "password-manager");
+        assert_eq!(skip_reason_code(&SkipReason::PrivateBrowsing), "private-browsing");
         assert_eq!(skip_reason_code(&SkipReason::TooLarge { bytes: 99 }), "too-large");
     }
 }

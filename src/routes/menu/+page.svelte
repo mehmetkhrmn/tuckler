@@ -14,6 +14,7 @@
     isDefault: boolean;
     items: number;
     active: boolean;
+    icon: string;
   };
   type MenuInfo = { slices: SliceInfo[]; project: ProjectInfo; view: "ring" | "list" };
   type ClipSummary = {
@@ -77,7 +78,8 @@
   let editName = $state("");
   let confirmDeleteId = $state<number | null>(null);
   let projectError = $state<string | null>(null);
-  let accent = $derived(project?.color ?? "#0a64d8");
+  // Genel projede Windows vurgu rengi, diğer projelerde projenin kendi rengi.
+  let accent = $derived(project && !project.isDefault ? project.color : "var(--accent-os, #0a64d8)");
   let slices = $state<SliceInfo[]>([]);
   let selected = $state(0);
   let openSlice = $state<string | null>(null);
@@ -149,9 +151,36 @@
     }
   }
 
+  // Cam görünümde açılışta halka yeniden çizilir (animasyon her açılışta oynar),
+  // kullanıcı kapatınca kısa bir solma olur. Yapıştırma Rust'ta pencereyi hemen gizler.
+  let opening = $state(0);
+  let closing = $state(false);
+
+  /// `--t-fast` milisaniye olarak; Klasik görünümde ve animasyonlar kapalıyken 0.
+  function fastMs(): number {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--t-fast")) || 0;
+  }
+
   async function close() {
+    if (closing) return;
+    const ms = fastMs();
+    if (ms > 0) {
+      const opened = opening;
+      closing = true;
+      invoke("menu_fading").catch(() => {});
+      await new Promise((r) => setTimeout(r, ms));
+      // Solma sürerken menü yeniden açıldıysa yeni açılışı kapatma.
+      if (opening !== opened) return;
+    }
     reset();
     await invoke("close_menu");
+    closing = false;
+  }
+
+  /// Seçili dilimin dışarı kayması: dilimin orta açısı yönünde `px` piksel.
+  function outward(i: number, n: number, px: number): { x: number; y: number } {
+    const a = (i / n) * 2 * Math.PI - Math.PI / 2;
+    return { x: Math.cos(a) * px, y: Math.sin(a) * px };
   }
 
   async function openAt(index: number) {
@@ -362,6 +391,53 @@
       .catch(() => {});
   });
 
+  // Cam: liste açılınca (menü açılışı, dilim/kategori değişimi) satırlar kısa bir
+  // kaymayla gelir; arama yazarken gelen satırlar oynamaz. Seçim vurgusu tek bir
+  // öğedir, satırlar arasında kayar.
+  let listEl = $state<HTMLUListElement>();
+  let entering = $state(false);
+  let glide = $state<{ y: number; h: number } | null>(null);
+  $effect(() => {
+    void opening;
+    void openSlice;
+    if (view === "ring") return;
+    entering = true;
+    const timer = setTimeout(() => (entering = false), 250);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    void cursor;
+    void items;
+    void shortcuts;
+    void related;
+    const ul = listEl;
+    if (!ul) {
+      glide = null;
+      return;
+    }
+    tick().then(() => {
+      const b = ul.querySelector<HTMLElement>("li > button.active");
+      if (!b) {
+        glide = null;
+        return;
+      }
+      // Yerleşim değerleriyle ölçülür: liste açılırken satırlar ve panel animasyonla
+      // kaydığı/ölçeklendiği için ekrandaki konum (getBoundingClientRect) o an yanlış
+      // olur ve vurgu yazının üstünde kalırdı. offsetTop dönüşümlerden etkilenmez.
+      const li = b.closest("li");
+      if (!li) {
+        glide = null;
+        return;
+      }
+      glide = { y: li.offsetTop + b.offsetTop, h: b.offsetHeight };
+    });
+  });
+
+  // Cam: pencere halkada daireye, listede panelin şekline kırpılır (Rust karar verir).
+  $effect(() => {
+    invoke("menu_round", { round: view === "ring" }).catch(() => {});
+  });
+
   /// Enter: imleç kısayoldaysa onu açar, kopyadaysa yapıştırır.
   function activate() {
     if (cursor < shortcuts.length) runShortcut(shortcuts[cursor]);
@@ -426,6 +502,7 @@
 
   // Orta tık (tekerleğe basma) menü açıkken proje ekranını açar.
   function onMouseDown(e: MouseEvent) {
+    if (closing) return e.preventDefault();
     shiftHeld = e.shiftKey;
     if (e.button !== 1) return;
     // Tarayıcının otomatik kaydırmasını engelle.
@@ -519,6 +596,7 @@
   function onContextMenu(e: MouseEvent) {
     // Tarayıcının sağ tık menüsü yerine bir adım geri.
     e.preventDefault();
+    if (closing) return;
     stepBack();
   }
 
@@ -544,6 +622,11 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    // Kapanırken (solma) tuşlar artık görünmeyen menüye gitmesin.
+    if (closing) {
+      e.preventDefault();
+      return;
+    }
     shiftHeld = e.shiftKey;
     if (pinAsk) {
       // PIN kutusu kendi tuşlarını işler; Esc vazgeçer ve menüyü kapatır.
@@ -650,16 +733,45 @@
 
   // Halka diliminin SVG yolu; ilk dilim tepeden başlar.
   function sector(i: number, n: number): string {
-    const gap = n > 1 ? 0.025 : 0;
+    // Cam ve Anime görünümünde dilimler daha geniş aralıklı ve köşeleri yuvarlak.
+    const round = n > 1 && ["glass", "anime"].includes(document.documentElement.dataset.look ?? "");
+    const gap = n > 1 ? (round ? 0.04 : 0.025) : 0;
     const a0 = (i / n) * 2 * Math.PI - Math.PI / 2 - Math.PI / n + gap;
     const a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 2 - Math.PI / n - gap;
     const p = (r: number, a: number) => `${C + r * Math.cos(a)} ${C + r * Math.sin(a)}`;
     const large = a1 - a0 > Math.PI ? 1 : 0;
+    if (round) return roundedSector(a0, a1, p);
     return [
       `M ${p(OUTER, a0)}`,
       `A ${OUTER} ${OUTER} 0 ${large} 1 ${p(OUTER, a1)}`,
       `L ${p(INNER, a1)}`,
       `A ${INNER} ${INNER} 0 ${large} 0 ${p(INNER, a0)}`,
+      "Z",
+    ].join(" ");
+  }
+
+  /** Dört köşesi `rc` yarıçapla yuvarlatılmış halka dilimi. Her köşe yayı hem kenar
+   *  çizgisine hem dış/iç yaya teğet: dışta merkezi R−rc, içte r+rc uzaklıkta. */
+  function roundedSector(a0: number, a1: number, p: (r: number, a: number) => string): string {
+    // Dar dilimlerde iç köşeler birbirine taşmasın: iki iç köşe dilimin en çok %70'i.
+    const s = Math.sin(0.35 * (a1 - a0));
+    const rc = Math.min(14, (OUTER - INNER) / 2 - 1, (INNER * s) / (1 - s));
+    const dOut = Math.asin(rc / (OUTER - rc));
+    const dIn = Math.asin(rc / (INNER + rc));
+    const sideOut = Math.sqrt((OUTER - rc) ** 2 - rc ** 2);
+    const sideIn = Math.sqrt((INNER + rc) ** 2 - rc ** 2);
+    const largeOut = a1 - a0 - 2 * dOut > Math.PI ? 1 : 0;
+    const largeIn = a1 - a0 - 2 * dIn > Math.PI ? 1 : 0;
+    const corner = `A ${rc} ${rc} 0 0 1`;
+    return [
+      `M ${p(sideOut, a0)}`,
+      `${corner} ${p(OUTER, a0 + dOut)}`,
+      `A ${OUTER} ${OUTER} 0 ${largeOut} 1 ${p(OUTER, a1 - dOut)}`,
+      `${corner} ${p(sideOut, a1)}`,
+      `L ${p(sideIn, a1)}`,
+      `${corner} ${p(INNER, a1 - dIn)}`,
+      `A ${INNER} ${INNER} 0 ${largeIn} 0 ${p(INNER, a0 + dIn)}`,
+      `${corner} ${p(sideIn, a0)}`,
       "Z",
     ].join(" ");
   }
@@ -671,7 +783,7 @@
   }
 
   function label(id: string): string {
-    if (id === "project") return project?.name ?? t("Project");
+    if (id === "project") return project ? `${project.icon ? project.icon + " " : ""}${project.name}` : t("Project");
     if (id === "vault") return "🔐 " + t("Vault");
     if (id === "snippets") return "✎ " + t("Snippets");
     const name = slices.find((s) => s.id === id)?.name;
@@ -687,6 +799,8 @@
     loadSlices();
     const unlisteners = [
       listen("menu-opened", async () => {
+        closing = false;
+        opening++;
         reset();
         // Bilinen görünümle hemen başla; ayar sonra değişmişse ona geç.
         if (listMode) startList();
@@ -710,7 +824,7 @@
 
 <svelte:window onkeydown={onKey} onkeyup={(e) => (shiftHeld = e.shiftKey)} onmousedown={onMouseDown} oncontextmenu={onContextMenu} />
 
-<main onwheel={onWheel} style:--hover={accent}>
+<main onwheel={onWheel} style:--hover={accent} class:closing>
   {#if pinAsk}
     <form
       class="pin-ask"
@@ -727,11 +841,24 @@
     </form>
   {/if}
   {#if view === "ring"}
-    <svg viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label={t("Tucklet menu")}>
+    {#key opening}
+    <svg class="ring" viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label={t("Tucklet menu")}>
+      <defs>
+        <!-- Cam dilim: her dilimde aynı yumuşak, tek renkli (mavi) geçiş; içte biraz
+             açık, dışa doğru koyulaşır. Halka merkezli olduğu için bütün dilimler eş görünür. -->
+        <radialGradient id="glass-slice" gradientUnits="userSpaceOnUse" cx="210" cy="210" r="200">
+          <stop offset="0.34" stop-color="rgb(70 120 230)" stop-opacity="0.42" />
+          <stop offset="1" stop-color="rgb(20 45 120)" stop-opacity="0.5" />
+        </radialGradient>
+      </defs>
       {#each visible as slice, i (slice.id)}
         {@const pos = labelPos(i, visible.length)}
         {@const index = page * PAGE + i}
+        {@const out = outward(i, visible.length, 6)}
         <g
+          style:--i={i}
+          style:--dx="{out.x}px"
+          style:--dy="{out.y}px"
           class="slice"
           class:selected={index === selected}
           class:empty={slice.count === 0}
@@ -748,11 +875,11 @@
         </g>
       {/each}
       <g class="center" role="button" tabindex="-1" aria-label={t("Close")} onclick={close} onkeydown={() => {}}>
-        <circle cx={C} cy={C} r={INNER - 8} />
+        <circle class="hub" cx={C} cy={C} r={INNER - 8} />
         {#if project}
           <!-- Hangi projede olunduğu, Esc'in üstünde ve projenin renginde. -->
           <text class="project-name" x={C} y={pageCount > 1 ? C - 20 : C - 13}
-            >{project.name.length > 12 ? project.name.slice(0, 11) + "…" : project.name}<title>{project.name}</title></text
+            >{project.icon ? project.icon + " " : ""}{project.name.length > 12 ? project.name.slice(0, 11) + "…" : project.name}<title>{project.name}</title></text
           >
         {/if}
         <text x={C} y={pageCount > 1 ? C - 2 : C + 9}>{error ? t("Error") : "Esc"}</text>
@@ -769,6 +896,7 @@
         {/if}
       </g>
     </svg>
+    {/key}
   {:else if view === "projects"}
     <section class="panel">
       <header>
@@ -797,7 +925,7 @@
               <div class="row" class:active={i === cursor}>
                 <button class="choose" onclick={() => chooseProject(p)} onmouseenter={() => (cursor = i)}>
                   <span class="dot" style:background={p.color}></span>
-                  <span class="preview">{p.name}</span>
+                  <span class="preview">{p.icon ? p.icon + " " : ""}{p.name}</span>
                   <span class="count">{p.items}</span>
                   {#if p.active}<span class="check" aria-label={t("Active")}>✓</span>{/if}
                 </button>
@@ -858,7 +986,15 @@
           {/each}
         </div>
       {/if}
-      <ul>
+      <ul bind:this={listEl} class="items" class:entering>
+        {#if glide}
+          <li
+            class="glide"
+            aria-hidden="true"
+            style:transform="translateY({glide.y}px)"
+            style:height="{glide.h}px"
+          ></li>
+        {/if}
         {#each shortcuts as sc, i ((sc.snippet === undefined ? "app:" : "snippet:") + sc.name)}
           <li class="row">
             <button
@@ -879,7 +1015,7 @@
           </li>
         {/each}
         {#each items as item, i (item.id)}
-          <li class="row" data-index={i}>
+          <li class="row" data-index={i} style:--i={i}>
             <button
               class:active={i + shortcuts.length === cursor}
               onclick={() => (clickOpensLinks ? openLink(item) : paste(item))}
@@ -979,6 +1115,12 @@
     overflow: hidden;
     user-select: none;
   }
+  /* Anime görünümünde pencere halkadan geniş (karakterler iki yanda); halka ortada. */
+  :global(body) {
+    display: grid;
+    place-items: center;
+    height: 100vh;
+  }
 
   main {
     --bg: rgba(250, 250, 252, 0.94);
@@ -1040,11 +1182,100 @@
   .slice.empty {
     opacity: 0.45;
   }
+
+  /* Cam: halka merkezden büyüyerek açılır, dilimler sırayla belirir, seçili dilim
+     dışarı kayar, kapanırken solar. Süreler look.css'ten; Klasik'te ve animasyonlar
+     kapalıyken 0, yani hiçbir şey hareket etmez. */
+  :global([data-motion="on"]) .ring {
+    transform-origin: 210px 210px;
+    animation: var(--kf-enter) var(--mo-enter) var(--mo-ease) both;
+  }
+  :global([data-motion="on"]) .ring .slice {
+    animation: var(--kf-item) var(--mo-item) var(--mo-ease) both;
+    animation-delay: min(calc(var(--i) * var(--stagger)), 160ms);
+  }
+  :global([data-motion="on"]) .ring .slice.empty {
+    animation-name: slice-in-empty;
+  }
+  :global([data-motion="on"]) .slice path,
+  :global([data-motion="on"]) .slice text {
+    transition: transform var(--t-fast) var(--ease-out), fill 80ms;
+  }
+  :global([data-motion="on"]) .slice.selected path,
+  :global([data-motion="on"]) .slice.selected text {
+    transform: translate(var(--dx), var(--dy));
+  }
+  :global([data-motion="on"]) main.closing {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--t-fast) var(--ease-in);
+  }
+  /* Cam yüzeyler: dilimler ve orta daire yarı saydam cam, seçili dilim vurgu renginde
+     parlar; liste paneli cam bir kart. Arkadaki masaüstünü Windows bulanıklaştırır. */
+  /* Cam: koyu lacivert buzlu cam (bulanıklık Windows'tan). Dilimler yarı saydam
+     lacivert, seçili dilim parlak mavi ve hafif ışımalı; seçim rengi Windows vurgusu
+     değil, görünümün kendi mavisi. */
+  :global([data-look="glass"]) main {
+    --fg: #eef3ff;
+    --muted: #9fb3d9;
+    --line: rgb(130 170 255 / 20%);
+  }
+  :global([data-look="glass"]) .slice path {
+    fill: url(#glass-slice);
+    stroke: rgb(150 180 255 / 30%);
+    stroke-width: 1.5;
+  }
+  :global([data-look="glass"]) .slice:hover path {
+    fill: rgb(28 56 130 / 62%);
+  }
+  :global([data-look="glass"]) .slice.selected path {
+    fill: #2f6bff;
+    stroke: rgb(190 215 255 / 80%);
+    filter: drop-shadow(0 0 10px rgb(61 123 255 / 55%));
+  }
+  :global([data-look="glass"]) .center circle.hub {
+    fill: var(--glass-tint);
+    stroke: rgb(150 180 255 / 30%);
+    stroke-width: 1.5;
+  }
+  :global([data-look="glass"]) .center text.project-name {
+    fill: #8fb4ff;
+  }
+  :global([data-look="glass"]) .panel {
+    background: var(--glass-sheen), var(--glass-tint);
+    border: var(--glass-border);
+    box-shadow: var(--glass-rim), var(--glass-float);
+  }
+  :global([data-look="glass"]) .glide {
+    background: var(--glass-drop);
+    border-radius: 10px;
+    box-shadow: var(--glass-glow);
+  }
+  :global([data-look="glass"]) .chip {
+    border-radius: 999px;
+    border: var(--glass-border);
+    background: var(--glass-sheen), var(--glass-tint);
+    box-shadow: var(--glass-rim);
+  }
+  :global([data-look="glass"]) .chip.current {
+    background: var(--glass-drop);
+    color: #fff;
+    box-shadow: var(--glass-glow);
+  }
+
+  @keyframes slice-in-empty {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 0.45;
+    }
+  }
   .slice.empty path {
     cursor: default;
   }
 
-  .center circle {
+  .center circle.hub {
     fill: var(--bg);
     stroke: var(--line);
     cursor: pointer;
@@ -1152,6 +1383,34 @@
   }
   li.row {
     position: relative;
+  }
+  ul.items {
+    position: relative;
+  }
+  .glide {
+    display: none;
+  }
+
+  /* Cam: kayan seçim vurgusu ve liste açılışında satır girişi. */
+  :global([data-motion="on"]) .glide {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 6px;
+    right: 6px;
+    border-radius: 8px;
+    background: var(--hover);
+    pointer-events: none;
+    transition:
+      transform var(--t-fast) var(--ease-out),
+      height var(--t-fast) var(--ease-out);
+  }
+  :global([data-motion="on"]) li button.active:not(.pin-toggle):not(.remove) {
+    background: transparent;
+  }
+  :global([data-motion="on"]) ul.entering li.row {
+    animation: var(--kf-item) var(--mo-item) var(--mo-ease) both;
+    animation-delay: min(calc(var(--i, 0) * var(--stagger)), 160ms);
   }
   li.related-row button {
     padding-left: 22px;

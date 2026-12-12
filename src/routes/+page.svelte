@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LOOK_MOTIONS } from "$lib/motion";
   import Thumb from "$lib/Thumb.svelte";
   import { LANGUAGES, locale, t } from "$lib/i18n.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -23,7 +24,30 @@
   type VaultStatus = { hello: boolean; pinSet: boolean; entries: VaultEntry[] };
 
   type SliceInfo = { id: string; count: number; name?: string };
-  type ProjectInfo = { id: number; name: string; color: string; active: boolean };
+  type ProjectInfo = {
+    id: number;
+    name: string;
+    color: string;
+    active: boolean;
+    isDefault: boolean;
+    items: number;
+    icon: string;
+    apps: string[];
+  };
+
+  /// Projeler bölümündeki bir satırın düzenlenen hâli; uygulamalar virgülle ayrılmış metin.
+  type ProjectForm = { id: number; name: string; color: string; icon: string; apps: string };
+
+  /// Uygulama içi emoji seçicisi: projelere uygun hazır simgeler (Win+. gerekmez).
+  const PROJECT_EMOJIS = [
+    "📁", "📂", "🗂️", "📌", "📎", "📝", "📚", "📖", "🎓", "🧪", "🔬", "💡",
+    "💼", "🏢", "📊", "📈", "💰", "🧾", "🛒", "📦", "🚀", "🎯", "🏆", "⭐",
+    "💻", "🖥️", "⌨️", "🐞", "🔧", "⚙️", "🧩", "🔒", "🌐", "☁️", "📱", "🤖",
+    "🎨", "🎵", "🎬", "📷", "✈️", "🏠", "❤️", "🔥", "🌱", "☕", "🍀", "🐱",
+  ];
+
+  /// Projelerin hazır renkleri (storage/projects.rs PALETTE ile aynı).
+  const PROJECT_COLORS = ["#0a64d8", "#d8430a", "#0a8f5c", "#8e44d8", "#c9177e", "#b88a00", "#0a8fa8", "#5b6b7f"];
 
   type UserCategory = { id: number; name: string; keywords: string[]; apps: string[]; pattern: string | null };
 
@@ -53,6 +77,8 @@
     autoPaste: boolean;
     plainPaste: boolean;
     fuzzySearch: boolean;
+    look: string;
+    motion: string;
     diskQuotaMb: number;
     vaultEnabled: boolean;
     vaultForm: "encrypted" | "token";
@@ -66,7 +92,40 @@
     shortcuts: Shortcut[];
   };
 
+  // Görünüm seçenekleri (Rust'taki `Look`); Klasik ilk sürümün görünümü.
+  const LOOKS: [string, string][] = [
+    ["glass", "Glass"],
+    ["black", "Black"],
+    ["brutal", "Neo-brutalism"],
+    ["clay", "Clay"],
+    ["terminal", "Terminal"],
+    ["aurora", "Aurora"],
+    ["paper", "Paper"],
+    ["anime", "Anime"],
+    ["classic", "Classic"],
+  ];
+
   let tab = $state<"settings" | "history" | "snippets">("history");
+
+  // Cam: seçili sekmenin altındaki gösterge sekmeler arasında kayar. Dil değişince
+  // düğme genişlikleri de değişir; nav'ın boyutu izlenir.
+  let navEl = $state<HTMLElement>();
+  let tabInd = $state<{ x: number; w: number } | null>(null);
+  function measureTab() {
+    const b = navEl?.querySelector<HTMLElement>("button.current");
+    tabInd = b ? { x: b.offsetLeft, w: b.offsetWidth } : null;
+  }
+  $effect(() => {
+    void tab;
+    void locale();
+    tick().then(measureTab);
+  });
+  $effect(() => {
+    if (!navEl) return;
+    const ro = new ResizeObserver(measureTab);
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  });
 
   // --- Snippetler (OQ-99 – OQ-102) ---
   type Snippet = { id: number; name: string; body: string; lastUsedAtMs: number };
@@ -132,6 +191,13 @@
     }
   }
   let info = $state<SettingsInfo | null>(null);
+  /// Seçili görünümün animasyon stilleri (ilki görünümün kendi stili).
+  const motions = $derived(LOOK_MOTIONS[info?.look ?? "glass"] ?? LOOK_MOTIONS.glass);
+  /// Seçim bu görünümde yoksa "auto" görünür: o zaman görünümün kendi stili oynar.
+  const shownMotion = $derived.by(() => {
+    const m = info?.motion ?? "auto";
+    return m === "off" || motions.some(([v]) => v === m) ? m : "auto";
+  });
   let settingsError = $state<string | null>(null);
   let shortcutError = $state<string | null>(null);
   // Ad kutuları: yazarken burada durur, kutudan çıkınca (ya da Enter) kaydedilir.
@@ -178,8 +244,61 @@
     names = next.shortcuts.map((s) => s.name);
   }
 
+  // Projeler bölümü (OQ-103–106): ekle, adlandır, renk, simge, uygulama kuralları, sil.
+  let projectForms = $state<ProjectForm[]>([]);
+  let newProject = $state("");
+  let projectError = $state<string | null>(null);
+  let confirmProjectDelete = $state<number | null>(null);
+  let emojiFor = $state<number | null>(null);
+
+  function setProjects(list: ProjectInfo[]) {
+    projects = list;
+    projectForms = list.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, apps: p.apps.join(", ") }));
+  }
+
+  async function projectCall(cmd: string, args: Record<string, unknown>) {
+    try {
+      setProjects(await invoke<ProjectInfo[]>(cmd, args));
+      projectError = null;
+    } catch (e) {
+      projectError = String(e);
+      // Hatalı giriş geri alınır: formlar kayıtlı hâle döner.
+      setProjects(projects);
+    }
+  }
+
+  async function renameProject(f: ProjectForm) {
+    const before = projects.find((p) => p.id === f.id);
+    if (!before || before.name === f.name.trim()) return;
+    await projectCall("rename_project", { id: f.id, name: f.name });
+  }
+
+  async function styleProject(f: ProjectForm) {
+    const apps = f.apps
+      .split(",")
+      .map((a) => a.trim())
+      .filter(Boolean);
+    await projectCall("style_project", { id: f.id, color: f.color, icon: f.icon, apps });
+  }
+
+  async function addProject() {
+    if (!newProject.trim()) return;
+    await projectCall("create_project", { name: newProject });
+    if (!projectError) newProject = "";
+  }
+
+  async function removeProject(id: number) {
+    if (confirmProjectDelete !== id) {
+      confirmProjectDelete = id;
+      return;
+    }
+    confirmProjectDelete = null;
+    await projectCall("delete_project", { id });
+  }
+
   async function loadSettings() {
     try {
+      setProjects(await invoke<ProjectInfo[]>("list_projects"));
       take(await invoke<SettingsInfo>("get_settings"));
       settingsError = null;
       if (info?.vaultEnabled) await loadVault();
@@ -726,7 +845,7 @@
       return;
     }
     try {
-      projects = await invoke<ProjectInfo[]>("list_projects");
+      setProjects(await invoke<ProjectInfo[]>("list_projects"));
       const info = await invoke<{ slices: SliceInfo[] }>("menu_slices");
       // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
       const order = Object.keys(LABELS);
@@ -755,7 +874,7 @@
 
   async function switchProject(id: number) {
     try {
-      projects = await invoke<ProjectInfo[]>("set_active_project", { id });
+      setProjects(await invoke<ProjectInfo[]>("set_active_project", { id }));
     } catch (e) {
       error = String(e);
     }
@@ -1035,10 +1154,35 @@
     {/if}
   </main>
 {:else}
+<!-- Cam görünümünün mercek filtresi: yüzeyin ortası berrak, kenarlara doğru arkadaki
+     içerik bükülür (kırmızı kanal yatay, yeşil kanal dikey kaydırma; ortada 128 = 0). -->
+<svg class="lens-defs" aria-hidden="true" width="0" height="0">
+  <filter id="glass-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feImage href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3ClinearGradient id='r'%3E%3Cstop offset='0' stop-color='rgb(0,0,0)'/%3E%3Cstop offset='.22' stop-color='rgb(128,0,0)'/%3E%3Cstop offset='.78' stop-color='rgb(128,0,0)'/%3E%3Cstop offset='1' stop-color='rgb(255,0,0)'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='rgb(0,0,0)'/%3E%3Cstop offset='.3' stop-color='rgb(0,128,0)'/%3E%3Cstop offset='.7' stop-color='rgb(0,128,0)'/%3E%3Cstop offset='1' stop-color='rgb(0,255,0)'/%3E%3C/linearGradient%3E%3Crect width='100' height='100' fill='url(%23r)'/%3E%3Crect width='100' height='100' fill='url(%23g)' style='mix-blend-mode:screen'/%3E%3C/svg%3E" preserveAspectRatio="none" result="map" />
+    <!-- Kenarlarda güçlü kırılma; kırmızı, yeşil ve mavi biraz farklı bükülür, böylece
+         camın kenarında hafif bir renk sapması (gökkuşağı saçağı) oluşur. -->
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="30" xChannelSelector="R" yChannelSelector="G" result="dr" />
+    <feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r" />
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="34" xChannelSelector="R" yChannelSelector="G" result="dg" />
+    <feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g" />
+    <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G" result="db" />
+    <feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b" />
+    <feBlend in="r" in2="g" mode="screen" result="rg" />
+    <feBlend in="rg" in2="b" mode="screen" />
+  </filter>
+</svg>
 <main class:wide={tab === "history"}>
   <header>
     <h1>Tucklet</h1>
-    <nav>
+    <nav bind:this={navEl}>
+      {#if tabInd}
+        <span
+          class="tab-ind"
+          aria-hidden="true"
+          style:transform="translateX({tabInd.x}px)"
+          style:width="{tabInd.w}px"
+        ></span>
+      {/if}
       <button
         class:current={tab === "history"}
         onclick={() => {
@@ -1057,12 +1201,36 @@
     </nav>
   </header>
 
+  {#key tab}
+  <div class="tab-body">
   {#if tab === "settings"}
     {#if settingsError}<p class="error">{settingsError}</p>{/if}
     {#if info}
       <section>
         <h2>{t("General")}</h2>
         {@render soon("General")}
+        <div class="setting">
+          <span class="label">{t("Look")}</span>
+          <select value={info.look} onchange={(e) => change("look", e.currentTarget.value)} aria-label={t("Look")}>
+            {#each LOOKS as [value, name] (value)}
+              <option {value}>{t(name)}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="setting">
+          <span class="label">{t("Animation")}</span>
+          <select
+            value={shownMotion}
+            onchange={(e) => change("motion", e.currentTarget.value)}
+            aria-label={t("Animation")}
+          >
+            <option value="auto">{t("{name} (look's own)", { name: t(motions[0][1]) })}</option>
+            {#each motions.slice(1) as [value, name] (value)}
+              <option {value}>{t(name)}</option>
+            {/each}
+            <option value="off">{t("Off")}</option>
+          </select>
+        </div>
         <div class="setting">
           <span class="label">{t("Interface language")}</span>
           <select value={info.language} onchange={(e) => change("language", e.currentTarget.value)} aria-label={t("Interface language")}>
@@ -1253,6 +1421,114 @@
           <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>{t("Add")}</button>
         </div>
         {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
+      </section>
+
+      <section>
+        <h2>{t("Projects")}</h2>
+        <p class="note">
+          {t("A copy always goes to the active project. Copies from the apps listed under a project go to that project as well.")}
+        </p>
+        <ul class="projects">
+          {#each projectForms as f (f.id)}
+            {@const p = projects.find((x) => x.id === f.id)}
+            <li>
+              <div class="head">
+                <button
+                  class="emoji"
+                  class:empty={!f.icon}
+                  aria-haspopup="true"
+                  aria-expanded={emojiFor === f.id}
+                  aria-label={t("Icon for {name}", { name: f.name })}
+                  onclick={() => (emojiFor = emojiFor === f.id ? null : f.id)}>{f.icon || "☺"}</button
+                >
+                <input
+                  class="name"
+                  bind:value={f.name}
+                  maxlength="40"
+                  aria-label={t("Name")}
+                  onchange={() => renameProject(f)}
+                />
+                <span class="count">{t("{count} copies", { count: p?.items ?? 0 })}</span>
+                {#if p?.isDefault}
+                  <span class="tag">{t("Default")}</span>
+                {:else}
+                  <button class:danger={confirmProjectDelete === f.id} onclick={() => removeProject(f.id)}
+                    >{confirmProjectDelete === f.id ? t("Delete for good?") : t("Delete")}</button
+                  >
+                {/if}
+              </div>
+              {#if emojiFor === f.id}
+                <div class="emoji-grid" role="listbox" aria-label={t("Icon for {name}", { name: f.name })}>
+                  {#each PROJECT_EMOJIS as e (e)}
+                    <button
+                      role="option"
+                      aria-selected={f.icon === e}
+                      onclick={() => {
+                        f.icon = e;
+                        emojiFor = null;
+                        styleProject(f);
+                      }}>{e}</button
+                    >
+                  {/each}
+                  <button
+                    class="none"
+                    role="option"
+                    aria-selected={!f.icon}
+                    onclick={() => {
+                      f.icon = "";
+                      emojiFor = null;
+                      styleProject(f);
+                    }}>{t("No icon")}</button
+                  >
+                </div>
+              {/if}
+              <div class="colors" role="radiogroup" aria-label={t("Colour for {name}", { name: f.name })}>
+                {#each PROJECT_COLORS as c (c)}
+                  <button
+                    class="swatch"
+                    role="radio"
+                    aria-checked={f.color === c}
+                    aria-label={c}
+                    style:background={c}
+                    onclick={() => {
+                      f.color = c;
+                      styleProject(f);
+                    }}
+                  ></button>
+                {/each}
+                <input
+                  type="color"
+                  class="free"
+                  bind:value={f.color}
+                  title={t("Any colour")}
+                  aria-label={t("Any colour")}
+                  onchange={() => styleProject(f)}
+                />
+              </div>
+              <input
+                class="apps"
+                bind:value={f.apps}
+                spellcheck="false"
+                placeholder={t("Apps whose copies also go here, e.g. Code, WINWORD")}
+                aria-label={t("Apps for {name}", { name: f.name })}
+                onchange={() => styleProject(f)}
+              />
+            </li>
+          {/each}
+        </ul>
+        <div class="add">
+          <input
+            bind:value={newProject}
+            maxlength="40"
+            placeholder={t("New project name")}
+            aria-label={t("New project name")}
+            onkeydown={(e) => {
+              if (e.key === "Enter") addProject();
+            }}
+          />
+          <button class="primary" onclick={addProject} disabled={!newProject.trim()}>{t("Add")}</button>
+        </div>
+        {#if projectError}<p class="error">{projectError}</p>{/if}
       </section>
 
       <section>
@@ -1566,7 +1842,7 @@
               aria-label={t("Project")}
             >
               {#each projects as p (p.id)}
-                <option value={p.id}>{p.name}</option>
+                <option value={p.id}>{p.icon ? p.icon + " " : ""}{p.name}</option>
               {/each}
             </select>
           </label>
@@ -1810,6 +2086,8 @@
       </div>
     {/if}
   {/if}
+  </div>
+  {/key}
   {#if ask}
     <div class="ask-backdrop" role="presentation" onclick={(e) => e.stopPropagation()}>
       <form
@@ -1875,7 +2153,7 @@
     --card: #fff;
     --line: #e5e5e5;
     --muted: #6b6b6b;
-    --accent: #0a64d8;
+    --accent: var(--accent-os, #0a64d8);
   }
 
   main {
@@ -2141,8 +2419,172 @@
   }
 
   nav {
+    position: relative;
     display: flex;
     gap: 4px;
+  }
+  .tab-ind {
+    display: none;
+  }
+
+  /* Cam görünüm: hap şeklinde sekme çubuğu ve kayan gösterge, sekme değişince
+     içerik yumuşakça gelir, ayar grupları gölgeli kartlar, pencereler (sor/kurtarma)
+     hafifçe büyüyerek açılır. Süreler look.css'ten. */
+  :global([data-motion="on"]) nav {
+    position: relative;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--line);
+  }
+  :global([data-motion="on"]) nav button {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    padding: 4px 14px;
+    transition: color var(--t-med) var(--ease-out);
+  }
+  :global([data-motion="on"]) nav button.current {
+    background: transparent;
+    color: #fff;
+  }
+  :global([data-motion="on"]) .tab-ind {
+    display: block;
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    transition:
+      transform var(--t-med) var(--ease-out),
+      width var(--t-med) var(--ease-out);
+  }
+  :global([data-motion="on"]) .tab-body {
+    animation: var(--kf-item) var(--mo-enter) var(--mo-ease) backwards;
+  }
+  :global([data-motion="on"]) section {
+    border-color: transparent;
+    border-radius: var(--radius);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 8%), 0 4px 14px rgb(0 0 0 / 5%);
+    padding: 6px 16px 10px;
+  }
+  :global([data-motion="on"]) button {
+    border-radius: var(--radius-sm);
+    transition:
+      background-color var(--t-fast) var(--ease-out),
+      border-color var(--t-fast) var(--ease-out);
+  }
+  :global([data-motion="on"]) .ask {
+    border-radius: 12px;
+    box-shadow: var(--shadow), 0 2px 6px rgb(0 0 0 / 12%);
+    animation: var(--kf-enter) var(--mo-enter) var(--mo-ease) backwards;
+  }
+  :global([data-motion="on"]) .ask-backdrop {
+    animation: backdrop-in var(--t-med) var(--ease-out) backwards;
+  }
+  /* Cam: arka planda Windows Acrylic (bulanık masaüstü); ayar kartları, sekme çubuğu
+     ve pencereler cam. */
+  :global(:root[data-look="glass"][data-transparency="on"]) {
+    background: transparent;
+  }
+  .lens-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+  /* Liquid Glass: ince katman + parlak kenar + mercek açıklığı; kontroller kapsül. */
+  /* Bütün cam yüzeyler sekme çubuğuyla aynı: ince katman, parlak geçiş, açık kenar,
+     parlak üst kenar, yumuşak gölge ve mercek. */
+  :global([data-look="glass"]) section,
+  :global([data-look="glass"]) nav {
+    background: var(--glass-sheen), var(--glass-tint);
+    border: var(--glass-border);
+    box-shadow: var(--glass-rim), var(--glass-float);
+    /* Mercek: url() desteklenmezse ilk satır kalır. */
+    backdrop-filter: blur(3px) saturate(1.6);
+    backdrop-filter: url(#glass-lens) blur(3px) saturate(1.6);
+  }
+  /* Bölümler buzlu: arkadaki ışık lekeleri yumuşakça geçer. Kaydırılan bölümlerde
+     mercek (üç katlı kırılma) her karede yeniden hesaplandığı için kullanılmaz;
+     mercek ve renk sapması sabit duran sekme çubuğunda ve onay penceresinde kalır. */
+  :global([data-look="glass"]) section {
+    border-radius: 22px;
+    backdrop-filter: blur(14px) saturate(1.5);
+  }
+  :global([data-look="glass"]) nav {
+    border-radius: 999px;
+  }
+  /* Başlık yapışkan: liste kaydırılınca içerik sekme çubuğunun altından geçer ve
+     mercekte bükülür. Arkasında yukarıda güçlü, aşağı doğru sönen bulanıklık. */
+  :global([data-look="glass"]) header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 10px 0;
+    margin-top: -10px;
+  }
+  :global([data-look="glass"]) header::before {
+    content: "";
+    position: absolute;
+    inset: -16px -20px -24px;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgb(6 12 30 / 60%), rgb(6 12 30 / 0%));
+    backdrop-filter: blur(10px) saturate(1.5);
+    mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  }
+  :global([data-look="glass"]) nav button,
+  :global([data-look="glass"]) .tab-ind {
+    border-radius: 999px;
+  }
+  :global([data-look="glass"]) .tab-ind {
+    background: var(--glass-drop);
+    box-shadow: var(--glass-rim);
+  }
+  :global([data-look="glass"]) section button:not(.cat):not(.picker button):not(ul.apps button),
+  :global([data-look="glass"]) select,
+  :global([data-look="glass"]) input:not([type="checkbox"]):not([type="radio"]) {
+    border-radius: 999px;
+    border-color: transparent;
+    background: var(--glass-sheen), rgb(255 255 255 / 16%);
+    box-shadow: var(--glass-rim);
+  }
+  /* Cam katmanı seçimin aşağı okunu silmesin: ok en üstte, açık renkte yeniden çizilir. */
+  :global([data-look="glass"]) select {
+    padding-inline-end: 30px;
+    background:
+      linear-gradient(45deg, transparent 50%, #dce6ff 50%) calc(100% - 16px) 55% / 6px 6px no-repeat,
+      linear-gradient(135deg, #dce6ff 50%, transparent 50%) calc(100% - 10px) 55% / 6px 6px no-repeat,
+      var(--glass-sheen),
+      rgb(255 255 255 / 16%);
+  }
+  :global([dir="rtl"][data-look="glass"]) select {
+    background:
+      linear-gradient(45deg, transparent 50%, #dce6ff 50%) 10px 55% / 6px 6px no-repeat,
+      linear-gradient(135deg, #dce6ff 50%, transparent 50%) 16px 55% / 6px 6px no-repeat,
+      var(--glass-sheen),
+      rgb(255 255 255 / 16%);
+  }
+  :global([data-look="glass"]) section button.primary,
+  :global([data-look="glass"]) section button.current {
+    background: var(--glass-sheen), var(--glass-drop);
+  }
+  :global([data-look="glass"]) .ask {
+    background: var(--glass-sheen), var(--glass-solid);
+    border: var(--glass-border);
+    border-radius: 26px;
+    box-shadow: var(--glass-rim), var(--shadow);
+    backdrop-filter: blur(24px) saturate(1.8);
+    backdrop-filter: url(#glass-lens) blur(24px) saturate(1.8);
+  }
+
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
+    }
   }
 
   button {
@@ -2393,6 +2835,100 @@
     padding: 0;
   }
 
+  .projects {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .projects li {
+    display: grid;
+    gap: 6px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .projects .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .projects .emoji {
+    width: 38px;
+    height: 32px;
+    padding: 0;
+    text-align: center;
+    font-size: 18px;
+    line-height: 1;
+  }
+  .projects .emoji.empty {
+    opacity: 0.45;
+  }
+  .projects .emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .projects .emoji-grid button {
+    border: none;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1;
+    padding: 5px 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .projects .emoji-grid button:hover,
+  .projects .emoji-grid button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .projects .emoji-grid .none {
+    grid-column: span 12;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .projects .name {
+    flex: 1;
+    min-width: 0;
+  }
+  .projects .count,
+  .projects .tag {
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .projects button.danger {
+    color: #fff;
+    background: #c62828;
+    border-color: #c62828;
+  }
+  .projects .colors {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .projects .swatch {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+  }
+  .projects .swatch[aria-checked="true"] {
+    border-color: var(--fg, currentColor);
+    box-shadow: 0 0 0 2px var(--card);
+  }
+  .projects .free {
+    width: 26px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
   .shortcuts li {
     display: flex;
     align-items: center;
@@ -2541,7 +3077,7 @@
       --card: #2b2b2b;
       --line: #3a3a3a;
       --muted: #a0a0a0;
-      --accent: #4c9aff;
+      --accent: var(--accent-os, #4c9aff);
     }
     .track { background: #5a5a5a; }
     .error { color: #ff99a4; }

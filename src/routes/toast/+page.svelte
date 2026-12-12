@@ -387,9 +387,76 @@
     }
   }
 
+  /* Cam: bildirim 8 px aşağıdan kayarak gelir, aynı sürede açık kalır ve solar;
+     şifre uyarısı geldikten sonra bir kez sallanır. Klasik yukarıdaki gibi kalır. */
+  :global([data-motion="on"]) .toast {
+    animation:
+      hold 1500ms ease forwards,
+      var(--kf-enter) var(--mo-enter) var(--mo-ease);
+  }
+  :global([data-motion="on"]) .toast.skipped {
+    animation:
+      hold 5000ms ease forwards,
+      var(--kf-enter) var(--mo-enter) var(--mo-ease),
+      shake 240ms ease-in-out var(--t-med);
+  }
+  :global([data-motion="on"]) .toast.skipped.notice {
+    animation:
+      hold 1500ms ease forwards,
+      var(--kf-enter) var(--mo-enter) var(--mo-ease);
+  }
+  :global([data-motion="on"]) .saved:hover .toast,
+  :global([data-motion="on"]) .toast.open,
+  :global([data-motion="on"]) .toast:hover,
+  :global([data-motion="on"]) .toast.skipped:hover,
+  :global([data-motion="on"]) .toast.skipped.notice:hover {
+    animation: none;
+    opacity: 1;
+  }
+
+  :global([data-look="glass"]) .toast {
+    --fg: #eef3ff;
+    color: #eef3ff;
+    background: var(--glass-sheen), var(--glass-solid);
+    border: var(--glass-border);
+    border-radius: 999px;
+    box-shadow: var(--glass-rim), var(--glass-float);
+    backdrop-filter: blur(16px) saturate(1.8);
+  }
+
+  @keyframes hold {
+    0%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+
+  @keyframes shake {
+    0%,
+    100% {
+      transform: none;
+    }
+    17%,
+    50%,
+    83% {
+      transform: translateX(-3px);
+    }
+    33%,
+    67% {
+      transform: translateX(3px);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .toast,
-    .logo {
+    .logo,
+    :global([data-motion="on"]) .toast,
+    :global([data-motion="on"]) .toast.skipped,
+    :global([data-motion="on"]) .toast.skipped.notice {
       animation: none;
     }
   }

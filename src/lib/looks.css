@@ -1,0 +1,747 @@
+/* Görünüm stilleri: Siyah, Neo-brütalizm, Kil, Terminal. Her pencere (ana pencere,
+   menü, bildirim) kendi değişkenlerini kullanır; burada görünüme göre değiştirilir.
+   `:root:root[data-look=…]` öneki, bileşenlerin kendi stillerinden önce gelsin diye; zemin
+   rengi yalnızca ana pencerede (`data-window="main"`), menü ve bildirim saydam kalır. Cam ve
+   Klasik bileşenlerin içinde. Animasyonlar `data-motion` ile ortak (look.css). */
+
+/* ---------- Siyah: tam siyah, saf beyaz yazı, yüksek kontrast ---------- */
+:root:root[data-look="black"] {
+  color-scheme: dark;
+}
+:root:root[data-window="main"][data-look="black"] {
+  color: #fff;
+  background: #000;
+}
+:root:root[data-look="black"] {
+  --card: #000;
+  --line: rgb(255 255 255 / 28%);
+  --muted: #b0b0b0;
+  --accent: var(--accent-os, #4c9aff);
+}
+:root:root[data-look="black"] main {
+  --bg: #000;
+  --fg: #fff;
+  --muted: #b0b0b0;
+  --slice: #000;
+  --line: rgb(255 255 255 / 28%);
+}
+:root:root[data-look="black"] .toast {
+  --bg: #000;
+  --fg: #fff;
+  --line: rgb(255 255 255 / 45%);
+}
+:root:root[data-window="main"][data-look="black"] section {
+  box-shadow: none;
+  border-color: var(--line);
+}
+:root:root[data-look="black"] nav {
+  background: #000;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root:root[data-look="black"] .slice.selected path {
+  stroke: #fff;
+  stroke-width: 2;
+}
+:root:root[data-look="black"] .glide,
+:root:root[data-look="black"] li button.active {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+:root:root[data-look="black"] .ask {
+  background: #000;
+  border: 1px solid rgb(255 255 255 / 45%);
+}
+
+/* ---------- Neo-brütalizm: kalın siyah kenar, sert gölge, canlı sarı ---------- */
+:root:root[data-look="brutal"] {
+  color-scheme: light;
+}
+:root:root[data-window="main"][data-look="brutal"] {
+  color: #111;
+  background: #fff7e0;
+}
+:root:root[data-look="brutal"] {
+  --card: #fff;
+  --line: #111;
+  --muted: #444;
+  --accent: #ffd23f;
+}
+:root:root[data-look="brutal"] main {
+  --bg: #fff;
+  --fg: #111;
+  --muted: #444;
+  --slice: #fff;
+  --line: #111;
+}
+:root:root[data-look="brutal"] .toast {
+  --bg: #fff;
+  --fg: #111;
+  --line: #111;
+  border-width: 2px;
+  border-radius: 6px;
+}
+:root:root[data-look="brutal"] h1,
+:root:root[data-look="brutal"] h2 {
+  font-weight: 800;
+}
+:root:root[data-window="main"][data-look="brutal"] section {
+  border: 2px solid #111;
+  border-radius: 6px;
+  box-shadow: 5px 5px 0 #111;
+}
+:root:root[data-look="brutal"] button:not(li button) {
+  border: 2px solid #111;
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 #111;
+}
+:root:root[data-look="brutal"] button:not(li button):active {
+  box-shadow: none;
+  transform: translate(2px, 2px);
+}
+:root:root[data-look="brutal"] button.current:not(.chip):not(.cat),
+:root:root[data-look="brutal"] button.primary,
+:root:root[data-look="brutal"] nav button.current {
+  color: #111;
+}
+:root:root[data-look="brutal"] nav {
+  background: #fff;
+  border: 2px solid #111;
+  box-shadow: 4px 4px 0 #111;
+}
+:root:root[data-look="brutal"] nav button {
+  box-shadow: none;
+  border: 0;
+  color: #111;
+  font-weight: 700;
+}
+:root:root[data-look="brutal"] .tab-ind {
+  border: 2px solid #111;
+}
+:root:root[data-look="brutal"] .slice path {
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 2;
+}
+:root:root[data-look="brutal"] .slice.selected path {
+  fill: #ffd23f;
+}
+:root:root[data-look="brutal"] .slice.selected text,
+:root:root[data-look="brutal"] li button.active {
+  fill: #111;
+  color: #111;
+}
+:root:root[data-look="brutal"] .center circle.hub {
+  fill: #ff6b6b;
+  stroke: #111;
+  stroke-width: 2;
+}
+:root:root[data-look="brutal"] .center text {
+  fill: #111;
+}
+:root:root[data-look="brutal"] .panel {
+  border: 2px solid #111;
+  border-radius: 8px;
+  box-shadow: 6px 6px 0 #111;
+}
+:root:root[data-look="brutal"] .glide {
+  background: #ffd23f;
+  border: 2px solid #111;
+}
+:root:root[data-look="brutal"] li button.active:not(.pin-toggle):not(.remove) {
+  background: transparent;
+}
+:root:root[data-look="brutal"] .ask {
+  border: 2px solid #111;
+  border-radius: 8px;
+  box-shadow: 6px 6px 0 #111;
+}
+
+/* --line siyah olduğu için onu zemin olarak kullanan öğeler sarıya çevrilir. */
+:root:root[data-look="brutal"] .badge,
+:root:root[data-look="brutal"] .chip.current,
+:root:root[data-look="brutal"] .picker button:hover,
+:root:root[data-look="brutal"] ul.apps button:hover {
+  background: #ffd23f;
+  color: #111;
+}
+:root:root[data-look="brutal"] .chip.current {
+  border: 2px solid #111;
+}
+:root:root[data-look="brutal"] .cat.current {
+  box-shadow: inset 4px 0 0 #111;
+}
+
+/* ---------- Kil: yumuşak pastel, şişkin yuvarlak yüzeyler ---------- */
+:root:root[data-look="clay"] {
+  color-scheme: light;
+}
+:root:root[data-window="main"][data-look="clay"] {
+  color: #2b2b45;
+  background: #eceefb;
+}
+:root:root[data-look="clay"] {
+  --card: #fff;
+  --line: rgb(110 110 170 / 18%);
+  --muted: #6d6d8f;
+  --accent: #7c6cf2;
+  --clay: 8px 10px 22px rgb(110 110 170 / 28%), inset -4px -5px 10px rgb(110 110 170 / 14%),
+    inset 4px 4px 10px rgb(255 255 255 / 90%);
+}
+:root:root[data-look="clay"] main {
+  --bg: #f7f7ff;
+  --fg: #2b2b45;
+  --muted: #6d6d8f;
+  --slice: #fff;
+  --line: rgb(110 110 170 / 18%);
+}
+:root:root[data-look="clay"] .toast {
+  --bg: #fff;
+  --fg: #2b2b45;
+  --line: transparent;
+  border-radius: 20px;
+}
+:root:root[data-window="main"][data-look="clay"] section {
+  border: 0;
+  border-radius: 24px;
+  box-shadow: var(--clay);
+}
+:root:root[data-look="clay"] button:not(li button) {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 3px 4px 10px rgb(110 110 170 / 22%), inset 2px 2px 4px rgb(255 255 255 / 80%);
+}
+:root:root[data-look="clay"] nav {
+  background: #fff;
+  box-shadow: var(--clay);
+}
+:root:root[data-look="clay"] nav button {
+  box-shadow: none;
+}
+:root:root[data-look="clay"] .slice path {
+  fill: #fff;
+  stroke: #e3e3f7;
+  stroke-width: 2;
+}
+:root:root[data-look="clay"] .slice.selected path {
+  fill: #7c6cf2;
+}
+:root:root[data-look="clay"] .center circle.hub {
+  fill: #f0eeff;
+  stroke: #e3e3f7;
+}
+:root:root[data-look="clay"] .center text.project-name {
+  fill: #7c6cf2;
+}
+:root:root[data-look="clay"] .panel {
+  border: 0;
+  border-radius: 30px;
+  box-shadow: inset -4px -5px 12px rgb(110 110 170 / 14%), inset 4px 4px 10px #fff;
+}
+:root:root[data-look="clay"] .glide {
+  background: #7c6cf2;
+  border-radius: 14px;
+  box-shadow: 0 4px 10px rgb(124 108 242 / 35%);
+}
+:root:root[data-look="clay"] li button {
+  border-radius: 14px;
+}
+:root:root[data-look="clay"] .ask {
+  border-radius: 26px;
+  box-shadow: var(--clay), 0 20px 40px rgb(60 60 110 / 25%);
+}
+
+/* ---------- Terminal: siyah üzerine yeşil fosfor, eş aralıklı yazı ---------- */
+:root:root[data-look="terminal"] {
+  color-scheme: dark;
+}
+:root:root[data-window="main"][data-look="terminal"] {
+  color: #33ff66;
+  background: #050a05;
+}
+:root:root[data-look="terminal"] {
+  --card: #050a05;
+  --line: rgb(51 255 102 / 35%);
+  --muted: #1fa64a;
+  --accent: #33ff66;
+}
+:root:root[data-look="terminal"] * {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace !important;
+}
+:root:root[data-look="terminal"] body {
+  text-shadow: 0 0 6px rgb(51 255 102 / 45%);
+}
+:root:root[data-look="terminal"] main {
+  --bg: #050a05;
+  --fg: #33ff66;
+  --muted: #1fa64a;
+  --slice: #050a05;
+  --line: rgb(51 255 102 / 45%);
+}
+:root:root[data-look="terminal"] .toast {
+  --bg: #050a05;
+  --fg: #33ff66;
+  --line: rgb(51 255 102 / 60%);
+  border-radius: 0;
+}
+:root:root[data-window="main"][data-look="terminal"] section,
+:root:root[data-look="terminal"] button,
+:root:root[data-look="terminal"] input,
+:root:root[data-look="terminal"] select,
+:root:root[data-look="terminal"] .ask {
+  border-radius: 0;
+  box-shadow: none;
+}
+:root:root[data-window="main"][data-look="terminal"] section {
+  border: 1px solid var(--line);
+}
+:root:root[data-look="terminal"] .ask {
+  border: 1px solid #33ff66;
+}
+:root:root[data-look="terminal"] nav {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root:root[data-look="terminal"] nav button,
+:root:root[data-look="terminal"] .tab-ind {
+  border-radius: 0;
+}
+:root:root[data-look="terminal"] button.current:not(.chip):not(.cat),
+:root:root[data-look="terminal"] button.primary,
+:root:root[data-look="terminal"] nav button.current {
+  color: #000;
+  text-shadow: none;
+}
+:root:root[data-look="terminal"] .slice path {
+  fill: #050a05;
+  stroke: rgb(51 255 102 / 55%);
+}
+:root:root[data-look="terminal"] .slice.selected path {
+  fill: #33ff66;
+}
+:root:root[data-look="terminal"] .slice.selected text,
+:root:root[data-look="terminal"] li button.active {
+  fill: #000;
+  color: #000;
+  text-shadow: none;
+}
+:root:root[data-look="terminal"] .center circle.hub {
+  fill: #050a05;
+  stroke: #33ff66;
+}
+:root:root[data-look="terminal"] .panel {
+  border-radius: 0;
+  border-color: #33ff66;
+}
+:root:root[data-look="terminal"] .glide {
+  background: #33ff66;
+  border-radius: 0;
+}
+:root:root[data-look="terminal"] li button.active:not(.pin-toggle):not(.remove) {
+  background: transparent;
+}
+
+/* Seçili çip ve kategori: parlak yeşil zemin, siyah yazı; yumuşak zeminler yeşil yazıyla. */
+:root:root[data-look="terminal"] .chip.current {
+  background: #33ff66;
+  color: #000;
+  text-shadow: none;
+}
+:root:root[data-look="terminal"] .cat.current {
+  color: #33ff66;
+  background: rgb(51 255 102 / 12%);
+}
+:root:root[data-look="terminal"] .badge,
+:root:root[data-look="terminal"] .picker button:hover,
+:root:root[data-look="terminal"] ul.apps button:hover {
+  background: rgb(51 255 102 / 16%);
+  color: #33ff66;
+}
+:root:root[data-look="terminal"] ::selection {
+  background: #33ff66;
+  color: #000;
+  text-shadow: none;
+}
+
+/* ---------- Aurora: canlı degrade zemin, yumuşak beyaz kartlar ---------- */
+:root:root[data-look="aurora"] {
+  color-scheme: light;
+  --card: rgb(255 255 255 / 82%);
+  --line: rgb(80 60 160 / 16%);
+  --muted: #5d5a7a;
+  --accent: #6b4dff;
+  --aurora: linear-gradient(135deg, #ffd6ec 0%, #c9d3ff 45%, #b6f0e6 100%);
+}
+:root:root[data-window="main"][data-look="aurora"] {
+  color: #221a4d;
+  background: #c9d3ff var(--aurora) fixed;
+}
+:root:root[data-look="aurora"] main {
+  --bg: rgb(255 255 255 / 70%);
+  --fg: #221a4d;
+  --muted: #5d5a7a;
+  --slice: rgb(255 255 255 / 88%);
+  --line: rgb(80 60 160 / 16%);
+}
+:root:root[data-look="aurora"] .toast {
+  --fg: #221a4d;
+  --line: rgb(255 255 255 / 70%);
+  background: var(--aurora);
+  border-radius: 20px;
+}
+:root:root[data-window="main"][data-look="aurora"] section {
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgb(80 60 160 / 14%);
+}
+:root:root[data-look="aurora"] nav {
+  background: rgb(255 255 255 / 60%);
+  box-shadow: 0 6px 18px rgb(80 60 160 / 16%);
+}
+:root:root[data-look="aurora"] .tab-ind,
+:root:root[data-look="aurora"] .glide {
+  background: linear-gradient(135deg, #ff6fb5, #6b4dff);
+}
+:root:root[data-look="aurora"] .slice path {
+  fill: rgb(255 255 255 / 88%);
+  stroke: rgb(255 255 255 / 95%);
+  stroke-width: 2;
+}
+:root:root[data-look="aurora"] .slice.selected path {
+  fill: #6b4dff;
+}
+:root:root[data-look="aurora"] .center circle.hub {
+  fill: #ffe3f1;
+  stroke: rgb(255 255 255 / 95%);
+}
+:root:root[data-look="aurora"] .center text.project-name {
+  fill: #6b4dff;
+}
+:root:root[data-look="aurora"] .panel {
+  background: var(--aurora);
+  border-color: rgb(255 255 255 / 80%);
+  border-radius: 22px;
+}
+:root:root[data-look="aurora"] li button.active:not(.pin-toggle):not(.remove) {
+  background: transparent;
+}
+:root:root[data-look="aurora"] .chip.current {
+  background: #fff;
+}
+:root:root[data-look="aurora"] .ask {
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgb(80 60 160 / 25%);
+}
+
+/* ---------- Kâğıt: krem kâğıt, serif başlıklar, kırmızı vurgu, ince çizgiler ---------- */
+:root:root[data-look="paper"] {
+  color-scheme: light;
+  --card: #fbf9f4;
+  --line: #d9d3c7;
+  --muted: #6b655b;
+  --accent: #c8102e;
+}
+:root:root[data-window="main"][data-look="paper"] {
+  color: #1a1a1a;
+  background: #f1ede4;
+}
+:root:root[data-look="paper"] h1,
+:root:root[data-look="paper"] h2,
+:root:root[data-look="paper"] h3,
+:root:root[data-look="paper"] .label,
+:root:root[data-look="paper"] .toast .text {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+:root:root[data-look="paper"] h1 {
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+:root:root[data-look="paper"] h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+}
+:root:root[data-look="paper"] main {
+  --bg: #fbf9f4;
+  --fg: #1a1a1a;
+  --muted: #6b655b;
+  --slice: #fbf9f4;
+  --line: #d9d3c7;
+}
+:root:root[data-look="paper"] .toast {
+  --bg: #fbf9f4;
+  --fg: #1a1a1a;
+  --line: #d9d3c7;
+  border-radius: 3px;
+}
+:root:root[data-window="main"][data-look="paper"] section,
+:root:root[data-look="paper"] .ask {
+  border: 1px solid #d9d3c7;
+  border-radius: 3px;
+  box-shadow: none;
+}
+:root:root[data-window="main"][data-look="paper"] section {
+  border-width: 1px 0;
+  background: transparent;
+}
+:root:root[data-look="paper"] nav {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 #d9d3c7;
+}
+:root:root[data-look="paper"] nav button,
+:root:root[data-look="paper"] .tab-ind {
+  border-radius: 0;
+}
+:root:root[data-look="paper"] button:not(li button) {
+  border-radius: 3px;
+}
+:root:root[data-look="paper"] .slice path {
+  fill: #fbf9f4;
+  stroke: #cfc7b8;
+}
+:root:root[data-look="paper"] .slice.selected path {
+  fill: #c8102e;
+}
+:root:root[data-look="paper"] .center circle.hub {
+  fill: #f1ede4;
+  stroke: #cfc7b8;
+}
+:root:root[data-look="paper"] .center text.project-name {
+  fill: #c8102e;
+}
+:root:root[data-look="paper"] .panel {
+  border-radius: 4px;
+  border-color: #cfc7b8;
+  box-shadow: 0 2px 0 #e4ded2;
+}
+:root:root[data-look="paper"] .glide {
+  background: #c8102e;
+  border-radius: 3px;
+}
+:root:root[data-look="paper"] li button,
+:root:root[data-look="paper"] .chip {
+  border-radius: 3px;
+}
+:root:root[data-look="paper"] .chip.current {
+  background: #1a1a1a;
+  color: #fbf9f4;
+}
+
+/* ---------- Cam: ana pencerenin renkleri (yüzey kuralları bileşenlerde) ---------- */
+:root:root[data-look="glass"] {
+  color-scheme: dark;
+  --card: rgb(14 28 64 / 45%);
+  --line: rgb(130 170 255 / 20%);
+  --muted: #9fb3d9;
+  --accent: #4f8cff;
+}
+:root:root[data-window="main"][data-look="glass"] {
+  color: #eef3ff;
+  /* Camın arkasında görülecek bir şey olsun: yumuşak mavi, çivit ve camgöbeği ışık
+     lekeleri; bileşenlerin buzlu camı bunları bulanık ve kırılmış gösterir. */
+  --glass-orbs: radial-gradient(38% 30% at 14% 22%, rgb(64 120 255 / 55%), transparent 70%),
+    radial-gradient(34% 28% at 86% 30%, rgb(120 80 255 / 42%), transparent 70%),
+    radial-gradient(40% 32% at 70% 82%, rgb(0 190 255 / 34%), transparent 70%),
+    radial-gradient(30% 24% at 22% 78%, rgb(40 70 200 / 40%), transparent 70%);
+  background: #060c1e;
+}
+:root:root[data-window="main"][data-look="glass"][data-transparency="on"] {
+  background: linear-gradient(165deg, rgb(14 34 82 / 70%) 0%, rgb(4 8 20 / 82%) 100%);
+}
+/* Lekeler sabit, kendi katmanında: kaydırırken her karede yeniden boyanmaz
+   (background-attachment: fixed kaydırmada bütün sayfayı yeniden boyatıyordu). */
+:root:root[data-window="main"][data-look="glass"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--glass-orbs);
+  will-change: transform;
+}
+:root:root[data-look="glass"] .tab-ind {
+  box-shadow: var(--glass-rim), var(--glass-glow);
+}
+:root:root[data-look="glass"] input,
+:root:root[data-look="glass"] select,
+:root:root[data-look="glass"] textarea,
+:root:root[data-look="glass"] button {
+  color: #eef3ff;
+}
+:root:root[data-look="glass"] option {
+  background: #0b1530;
+}
+
+/* ---------- Anime: pastel sakura, yuvarlak hatlar, manga yazısı ---------- */
+/* Manga yazısı (OFL, Google Fonts; static/fonts): Bangers efekt yazısı başlıklarda ve
+   halka dilimlerinde, Kiwi Maru yuvarlak yazı geri kalanında. Yalnız Latin ve
+   Latin-ext (Türkçe) parçaları gömülü; diğer harfler sistem fontuna düşer. */
+@font-face {
+  font-family: "Bangers";
+  src: url("/fonts/bangers-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  font-display: block;
+}
+@font-face {
+  font-family: "Bangers";
+  src: url("/fonts/bangers-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  font-display: block;
+}
+@font-face {
+  font-family: "Kiwi Maru";
+  src: url("/fonts/kiwi-maru-latin.woff2") format("woff2");
+  font-weight: 500;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  font-display: block;
+}
+@font-face {
+  font-family: "Kiwi Maru";
+  src: url("/fonts/kiwi-maru-latin-ext.woff2") format("woff2");
+  font-weight: 500;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  font-display: block;
+}
+:root:root[data-look="anime"] {
+  font-family: "Kiwi Maru", "Segoe UI", system-ui, sans-serif;
+}
+:root:root[data-look="anime"] :is(input, select, textarea, button) {
+  font-family: inherit;
+}
+:root:root[data-look="anime"] :is(h1, h2, nav button, .slice text.label, .center text.project-name, .panel header) {
+  font-family: "Bangers", "Kiwi Maru", system-ui, sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+:root:root[data-look="anime"] .slice text.label {
+  font-size: 17px;
+}
+:root:root[data-look="anime"] h2 {
+  font-size: 22px;
+}
+
+
+:root:root[data-look="anime"] {
+  color-scheme: light;
+  --card: rgb(255 255 255 / 88%);
+  --line: #f6c6dc;
+  --muted: #8a6a8f;
+  --accent: #ff6fae;
+}
+:root:root[data-window="main"][data-look="anime"] {
+  color: #4a2a4f;
+  background:
+    radial-gradient(circle at 12% 18%, rgb(255 255 255 / 70%) 0 3px, transparent 4px),
+    radial-gradient(circle at 78% 30%, rgb(255 182 213 / 80%) 0 4px, transparent 5px),
+    radial-gradient(circle at 40% 82%, rgb(255 255 255 / 70%) 0 3px, transparent 4px),
+    linear-gradient(160deg, #ffe4f1 0%, #f1e6ff 55%, #e3f0ff 100%) fixed;
+}
+:root:root[data-look="anime"] main {
+  --bg: #fff8fc;
+  --fg: #4a2a4f;
+  --muted: #8a6a8f;
+  --slice: rgb(255 255 255 / 94%);
+  --line: #f6c6dc;
+}
+:root:root[data-look="anime"] .toast {
+  --bg: #fff8fc;
+  --fg: #4a2a4f;
+  --line: #f6c6dc;
+  border-radius: 999px;
+  border-width: 2px;
+}
+:root:root[data-window="main"][data-look="anime"] section,
+:root:root[data-look="anime"] .ask {
+  border: 2px solid #f6c6dc;
+  border-radius: 20px;
+  box-shadow: 0 6px 18px rgb(255 111 174 / 14%);
+}
+:root:root[data-look="anime"] nav {
+  background: #fff;
+  border: 2px solid #f6c6dc;
+}
+:root:root[data-look="anime"] .tab-ind,
+:root:root[data-look="anime"] .glide {
+  background: linear-gradient(135deg, #ff8fc2, #b28cff);
+}
+:root:root[data-look="anime"] button:not(li button):not(nav button) {
+  border-radius: 999px;
+}
+:root:root[data-look="anime"] .slice path {
+  fill: rgb(255 255 255 / 94%);
+  stroke: #f6c6dc;
+  stroke-width: 2;
+}
+:root:root[data-look="anime"] .slice.selected path {
+  fill: #ff6fae;
+}
+:root:root[data-look="anime"] .center circle.hub {
+  fill: #fff0f7;
+  stroke: #f6c6dc;
+  stroke-width: 2;
+}
+:root:root[data-look="anime"] .center text.project-name {
+  fill: #ff6fae;
+}
+:root:root[data-look="anime"] .panel {
+  border: 2px solid #f6c6dc;
+  border-radius: 24px;
+  box-shadow: 0 10px 28px rgb(255 111 174 / 20%);
+}
+:root:root[data-look="anime"] .glide {
+  border-radius: 14px;
+}
+:root:root[data-look="anime"] li button.active:not(.pin-toggle):not(.remove) {
+  background: transparent;
+}
+:root:root[data-look="anime"] .chip {
+  border-radius: 999px;
+  border-color: #f6c6dc;
+}
+:root:root[data-look="anime"] .chip.current {
+  background: #ff6fae;
+  color: #fff;
+}
+
+/* ---------- Kaydırma çubukları: her görünümün renginde ince çubuk, zemin saydam ---------- */
+:root:root[data-look="glass"],
+:root:root[data-look="glass"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(150 180 255 / 40%) transparent;
+}
+:root:root[data-look="black"],
+:root:root[data-look="black"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 35%) transparent;
+}
+:root:root[data-look="brutal"],
+:root:root[data-look="brutal"] * {
+  /* Neo-brütalizmde kalın, siyah çubuk sarı zeminde. */
+  scrollbar-width: auto;
+  scrollbar-color: #111 #ffd23f;
+}
+:root:root[data-look="clay"],
+:root:root[data-look="clay"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(124 108 242 / 45%) transparent;
+}
+:root:root[data-look="terminal"],
+:root:root[data-look="terminal"] * {
+  scrollbar-width: thin;
+  scrollbar-color: #1fa64a #050a05;
+}
+:root:root[data-look="aurora"],
+:root:root[data-look="aurora"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(107 77 255 / 45%) transparent;
+}
+:root:root[data-look="paper"],
+:root:root[data-look="paper"] * {
+  scrollbar-width: thin;
+  scrollbar-color: #b9b1a2 transparent;
+}
+:root:root[data-look="anime"],
+:root:root[data-look="anime"] * {
+  scrollbar-width: thin;
+  scrollbar-color: #ff9cc8 transparent;
+}

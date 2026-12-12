@@ -1,0 +1,384 @@
+/* Animasyon stilleri: hızdan öte, her biri ayrı bir hareket. Bileşenler iki şey oynatır:
+   --kf-enter (halka, onay penceresi, bildirim gibi bütün bir yüzeyin gelişi) ve
+   --kf-item (dilimler, liste satırları, sekme içeriği). Süreler --mo-enter / --mo-item,
+   eğri --mo-ease, sıralı geliş adımı --stagger. Hangi görünümde hangileri seçilebilir:
+   motion.ts. Animasyonlar kapalıyken (data-motion="off") hiçbiri oynamaz. */
+
+/* Kaydır (varsayılan): hafif büyüyerek ve kayarak belirir. */
+:root {
+  --kf-enter: mo-slide-enter;
+  --kf-item: mo-slide-item;
+  --mo-enter: 160ms;
+  --mo-item: 120ms;
+  --mo-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes mo-slide-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes mo-slide-item {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* Buğu: bulanıktan netleşir, cam gibi. */
+:root[data-anim="blur"] {
+  --kf-enter: mo-blur-enter;
+  --kf-item: mo-blur-item;
+  --mo-enter: 260ms;
+  --mo-item: 200ms;
+  --mo-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --stagger: 16ms;
+}
+@keyframes mo-blur-enter {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: scale(1.03);
+  }
+}
+@keyframes mo-blur-item {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+
+/* Damla / Pop: küçükten büyüyüp biraz taşar, geri oturur. */
+:root[data-anim="pop"] {
+  --kf-enter: mo-pop-enter;
+  --kf-item: mo-pop-item;
+  --mo-enter: 280ms;
+  --mo-item: 220ms;
+  --mo-ease: cubic-bezier(0.2, 0, 0, 1);
+  --stagger: 18ms;
+}
+@keyframes mo-pop-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-pop-item {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Dönüş: halka dönerek açılır, satırlar hafif eğik gelir. */
+:root[data-anim="spin"] {
+  --kf-enter: mo-spin-enter;
+  --kf-item: mo-spin-item;
+  --mo-enter: 340ms;
+  --mo-item: 200ms;
+  --mo-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --stagger: 14ms;
+}
+@keyframes mo-spin-enter {
+  from {
+    opacity: 0;
+    transform: rotate(-120deg) scale(0.7);
+  }
+}
+@keyframes mo-spin-item {
+  from {
+    opacity: 0;
+    transform: rotate(-6deg) translateX(-8px);
+  }
+}
+
+/* Düşüş: yukarıdan düşer, sekip yerine oturur. */
+:root[data-anim="drop"] {
+  --kf-enter: mo-drop-enter;
+  --kf-item: mo-drop-item;
+  --mo-enter: 420ms;
+  --mo-item: 300ms;
+  --mo-ease: linear;
+  --stagger: 20ms;
+}
+@keyframes mo-drop-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(-48px);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(4px);
+  }
+  75% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-drop-item {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(3px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Arıza (Terminal): titreyip sağa sola atlayarak belirir. */
+:root[data-anim="glitch"] {
+  --kf-enter: mo-glitch-enter;
+  --kf-item: mo-glitch-item;
+  --mo-enter: 300ms;
+  --mo-item: 220ms;
+  --mo-ease: steps(1, end);
+  --stagger: 22ms;
+}
+@keyframes mo-glitch-enter {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translateX(-4px) skewX(2deg);
+    filter: hue-rotate(80deg) saturate(3);
+  }
+  30% {
+    opacity: 0.4;
+    transform: translateX(4px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-2px) skewX(-1deg);
+    filter: none;
+  }
+  70% {
+    transform: translateX(2px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-glitch-item {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+  50% {
+    opacity: 0.3;
+    transform: translateX(-3px);
+  }
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Daktilo (Terminal): soldan sağa adım adım açılır, imleç yazıyormuş gibi. */
+:root[data-anim="type"] {
+  --kf-enter: mo-type-enter;
+  --kf-item: mo-type-item;
+  --mo-enter: 320ms;
+  --mo-item: 240ms;
+  --mo-ease: steps(10, end);
+  --stagger: 30ms;
+}
+@keyframes mo-type-enter {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes mo-type-item {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Çarpma (Neo-brütalizm): büyükten sertçe yerine çarpar. */
+:root[data-anim="slam"] {
+  --kf-enter: mo-slam-enter;
+  --kf-item: mo-slam-item;
+  --mo-enter: 220ms;
+  --mo-item: 160ms;
+  --mo-ease: cubic-bezier(0.7, 0, 0.84, 0);
+  --stagger: 12ms;
+}
+@keyframes mo-slam-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.7) rotate(-3deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  78% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-slam-item {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+/* Sayfa çevir (Kâğıt): üst kenarından aşağı doğru katlanarak açılır. */
+:root[data-anim="flip"] {
+  --kf-enter: mo-flip-enter;
+  --kf-item: mo-flip-item;
+  --mo-enter: 360ms;
+  --mo-item: 260ms;
+  --mo-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --stagger: 20ms;
+}
+@keyframes mo-flip-enter {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(-70deg);
+  }
+}
+@keyframes mo-flip-item {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(-85deg);
+  }
+}
+
+/* Işıltı (Anime): dönerek büyür; dilimler sırayla bir an parlar. Halkanın kendisine
+   filtre yok: WebView2 filtreli halkanın çevresine kutu çiziyordu. Hiçbir stil halkayı
+   %3'ten fazla büyütmez, yoksa 420 px pencerenin kenarında kesilir. */
+:root[data-anim="sparkle"] {
+  --kf-enter: mo-sparkle-enter;
+  --kf-item: mo-sparkle-item;
+  --mo-enter: 420ms;
+  --mo-item: 280ms;
+  --mo-ease: cubic-bezier(0.2, 0, 0, 1);
+  --stagger: 22ms;
+}
+@keyframes mo-sparkle-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03) rotate(3deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-sparkle-item {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  45% {
+    opacity: 1;
+    filter: brightness(1.35);
+  }
+  100% {
+    filter: none;
+  }
+}
+
+/* Parıltı (Aurora): ışıklı bir sisten yumuşakça belirir. */
+:root[data-anim="glow"] {
+  --kf-enter: mo-glow-enter;
+  --kf-item: mo-glow-item;
+  --mo-enter: 380ms;
+  --mo-item: 260ms;
+  --mo-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --stagger: 20ms;
+}
+@keyframes mo-glow-enter {
+  0% {
+    opacity: 0;
+    filter: brightness(2.4) blur(6px) hue-rotate(-40deg);
+    transform: scale(0.97);
+  }
+  100% {
+    filter: none;
+  }
+}
+@keyframes mo-glow-item {
+  0% {
+    opacity: 0;
+    filter: brightness(1.8) hue-rotate(-30deg);
+  }
+  100% {
+    filter: none;
+  }
+}
+
+/* Ezilme (Kil): yassılıp esneyerek şeklini alır, oyun hamuru gibi. */
+:root[data-anim="squish"] {
+  --kf-enter: mo-squish-enter;
+  --kf-item: mo-squish-item;
+  --mo-enter: 440ms;
+  --mo-item: 300ms;
+  --mo-ease: ease-out;
+  --stagger: 18ms;
+}
+@keyframes mo-squish-enter {
+  0% {
+    opacity: 0;
+    transform: scale(1.03, 0.55);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(0.9, 1.03);
+  }
+  70% {
+    transform: scale(1.02, 0.97);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-squish-item {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scaleY(1.03);
+  }
+  100% {
+    transform: none;
+  }
+}

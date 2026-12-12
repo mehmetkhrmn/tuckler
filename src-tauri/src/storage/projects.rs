@@ -30,6 +30,30 @@ pub struct Project {
     pub is_default: bool,
     /// Bu projede etiketli öğe sayısı.
     pub items: usize,
+    /// Adın önünde gösterilen tek emoji; boş olabilir (OQ-106).
+    pub icon: String,
+    /// Kopyaları bu projeye de eklenen uygulamalar, `app_key` biçiminde (OQ-105).
+    pub apps: Vec<String>,
+}
+
+/// Simgenin en fazla karakter sayısı: birleşik emojiler (aile, ten rengi) birkaç karakterdir.
+const MAX_ICON_CHARS: usize = 8;
+
+/// Proje simgesi ve kurallar (OQ-103–106): simge sütunu ve proje ↔ uygulama tablosu.
+/// Proje silinince kuralları da silinir.
+pub(super) fn migrate_v13(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "ALTER TABLE projects ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+         CREATE TABLE project_apps (
+             project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+             app        TEXT    NOT NULL,
+             PRIMARY KEY (project_id, app)
+         ) WITHOUT ROWID;
+         CREATE INDEX project_apps_by_app ON project_apps (app);
+         PRAGMA user_version = 13;",
+    )?;
+    tx.commit()
 }
 
 pub(super) fn migrate_v4(conn: &Connection) -> rusqlite::Result<()> {
@@ -90,7 +114,8 @@ impl Store {
     pub fn projects(&self) -> Result<Vec<Project>> {
         let mut stmt = self.conn.prepare(
             "SELECT p.id, p.name, p.color,
-                    (SELECT COUNT(*) FROM item_projects ip WHERE ip.project_id = p.id)
+                    (SELECT COUNT(*) FROM item_projects ip WHERE ip.project_id = p.id),
+                    p.icon
              FROM projects p
              ORDER BY p.id = ?1 DESC, p.created_at_ms, p.id",
         )?;
@@ -102,9 +127,70 @@ impl Store {
                 color: r.get(2)?,
                 is_default: id == DEFAULT_PROJECT_ID,
                 items: r.get::<_, i64>(3)? as usize,
+                icon: r.get(4)?,
+                apps: Vec::new(),
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut projects: Vec<Project> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self.conn.prepare("SELECT project_id, app FROM project_apps ORDER BY app")?;
+        let rules = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for rule in rules {
+            let (id, app) = rule?;
+            if let Some(p) = projects.iter_mut().find(|p| p.id == id) {
+                p.apps.push(app);
+            }
+        }
+        Ok(projects)
+    }
+
+    fn require_project(changed: usize) -> Result<()> {
+        if changed == 0 {
+            return Err(StoreError::ProjectNotFound);
+        }
+        Ok(())
+    }
+
+    /// Proje rengi: `#rrggbb` (küçük harfe çevrilir).
+    pub fn set_project_color(&self, id: i64, color: &str) -> Result<()> {
+        let color = color.trim().to_ascii_lowercase();
+        let ok = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if !ok {
+            return Err(StoreError::InvalidProjectStyle);
+        }
+        let changed = self.conn.execute("UPDATE projects SET color = ?2 WHERE id = ?1", params![id, color])?;
+        Self::require_project(changed)
+    }
+
+    /// Proje simgesi: tek bir emoji ya da boş.
+    pub fn set_project_icon(&self, id: i64, icon: &str) -> Result<()> {
+        let icon = icon.trim();
+        if icon.chars().count() > MAX_ICON_CHARS || icon.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(StoreError::InvalidProjectStyle);
+        }
+        let changed = self.conn.execute("UPDATE projects SET icon = ?2 WHERE id = ?1", params![id, icon])?;
+        Self::require_project(changed)
+    }
+
+    /// Projenin uygulama kurallarını değiştirir: adlar `app_key` biçimine getirilir,
+    /// boşlar ve tekrarlar atılır.
+    pub fn set_project_apps(&self, id: i64, apps: &[String]) -> Result<()> {
+        if self.project(id)?.is_none() {
+            return Err(StoreError::ProjectNotFound);
+        }
+        let mut keys: Vec<String> = apps
+            .iter()
+            .map(|a| crate::user_category::app_key(a))
+            .filter(|k| !k.is_empty())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM project_apps WHERE project_id = ?1", [id])?;
+        for key in &keys {
+            tx.execute("INSERT INTO project_apps (project_id, app) VALUES (?1, ?2)", params![id, key])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     fn project(&self, id: i64) -> Result<Option<Project>> {
@@ -355,7 +441,7 @@ mod tests {
         s.conn
             .execute_batch(
                 "DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
-                 DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
+                 DROP TABLE project_apps; DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
                  VALUES (x'01', 'text', 'eski', 4, 1, 1);
                  PRAGMA user_version = 3;",
@@ -363,5 +449,71 @@ mod tests {
             .unwrap();
         s.migrate(3).unwrap();
         assert_eq!(s.projects().unwrap()[0].items, 1);
+    }
+
+    #[test]
+    fn a_project_can_get_a_colour_and_an_emoji() {
+        let s = store();
+        let tez = s.create_project("Tez").unwrap();
+        s.set_project_color(tez.id, "#FF8800").unwrap();
+        s.set_project_icon(tez.id, " 📚 ").unwrap();
+        let p = s.projects().unwrap().into_iter().find(|p| p.id == tez.id).unwrap();
+        assert_eq!(p.color, "#ff8800");
+        assert_eq!(p.icon, "📚");
+        // Simge boş bırakılabilir.
+        s.set_project_icon(tez.id, "").unwrap();
+        assert_eq!(s.projects().unwrap()[1].icon, "");
+    }
+
+    #[test]
+    fn bad_colours_and_icons_are_refused() {
+        let s = store();
+        for bad in ["red", "#12345", "#1234567", "#gg0000", ""] {
+            assert!(matches!(s.set_project_color(DEFAULT_PROJECT_ID, bad), Err(StoreError::InvalidProjectStyle)), "{bad}");
+        }
+        for bad in ["a b", "çok uzun bir simge", "x\ny"] {
+            assert!(matches!(s.set_project_icon(DEFAULT_PROJECT_ID, bad), Err(StoreError::InvalidProjectStyle)), "{bad}");
+        }
+        assert!(matches!(s.set_project_color(999, "#000000"), Err(StoreError::ProjectNotFound)));
+    }
+
+    #[test]
+    fn app_rules_are_cleaned_and_kept_per_project() {
+        let s = store();
+        let tez = s.create_project("Tez").unwrap();
+        s.set_project_apps(tez.id, &["C:\\Apps\\Code.exe".into(), "code".into(), " ".into(), "WINWORD.EXE".into()])
+            .unwrap();
+        let p = s.projects().unwrap().into_iter().find(|p| p.id == tez.id).unwrap();
+        assert_eq!(p.apps, ["code", "winword"]);
+        assert!(s.projects().unwrap()[0].apps.is_empty());
+    }
+
+    #[test]
+    fn a_copy_from_a_ruled_app_also_goes_to_that_project() {
+        let mut s = store();
+        let tez = s.create_project("Tez").unwrap();
+        let kod = s.create_project("Kod").unwrap();
+        s.set_project_apps(tez.id, &["notepad".into()]).unwrap();
+        s.set_project_apps(kod.id, &["notepad".into()]).unwrap();
+        // Etkin proje Genel; kopya notepad.exe'den: Genel + iki kural projesi.
+        let a = s.record(&text_item("not", at(1))).unwrap().id();
+        assert_eq!(s.item_projects(a).unwrap(), [DEFAULT_PROJECT_ID, tez.id, kod.id]);
+        // Başka uygulamadan gelen kopya yalnızca etkin projeye gider.
+        let mut other = text_item("başka", at(2));
+        other.source_app = Some("chrome.exe".into());
+        let b = s.record(&other).unwrap().id();
+        assert_eq!(s.item_projects(b).unwrap(), [DEFAULT_PROJECT_ID]);
+    }
+
+    #[test]
+    fn deleting_a_project_removes_its_rules() {
+        let mut s = store();
+        let tez = s.create_project("Tez").unwrap();
+        s.set_project_apps(tez.id, &["notepad".into()]).unwrap();
+        s.delete_project(tez.id).unwrap();
+        let a = s.record(&text_item("not", at(1))).unwrap().id();
+        assert_eq!(s.item_projects(a).unwrap(), [DEFAULT_PROJECT_ID]);
+        let rules: i64 = s.conn.query_row("SELECT COUNT(*) FROM project_apps", [], |r| r.get(0)).unwrap();
+        assert_eq!(rules, 0);
     }
 }

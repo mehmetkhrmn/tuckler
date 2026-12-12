@@ -33,7 +33,7 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 12;
+const SCHEMA_VERSION: i32 = 13;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -50,6 +50,8 @@ pub enum StoreError {
     InvalidProjectName,
     /// Bu adda bir proje zaten var.
     ProjectNameTaken,
+    /// Proje rengi `#rrggbb` değil ya da simge tek bir emoji değil.
+    InvalidProjectStyle,
     /// Varsayılan proje silinemez.
     DefaultProjectLocked,
     ProjectNotFound,
@@ -72,6 +74,7 @@ impl std::fmt::Display for StoreError {
             Self::SchemaTooNew { found } => write!(f, "database schema {found} is newer than supported"),
             Self::InvalidProjectName => write!(f, "project name must be 1-40 characters"),
             Self::ProjectNameTaken => write!(f, "a project with this name already exists"),
+            Self::InvalidProjectStyle => write!(f, "project colour must be #rrggbb and the icon a single emoji"),
             Self::DefaultProjectLocked => write!(f, "the default project cannot be deleted"),
             Self::ProjectNotFound => write!(f, "project not found"),
             Self::InvalidCategory(why) => write!(f, "{why}"),
@@ -276,6 +279,9 @@ impl Store {
         if from < 12 {
             snippets::migrate_v12(&self.conn)?;
         }
+        if from < 13 {
+            projects::migrate_v13(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -329,6 +335,14 @@ impl Store {
             &format!("INSERT OR IGNORE INTO item_projects (item_id, project_id) VALUES (?1, {})", projects::ACTIVE_SQL),
             [outcome.id()],
         )?;
+        // Proje kuralları (OQ-105): kaynak uygulamayı isteyen her projeye de eklenir.
+        if let Some(app) = item.source_app.as_deref() {
+            tx.execute(
+                "INSERT OR IGNORE INTO item_projects (item_id, project_id)
+                 SELECT ?1, project_id FROM project_apps WHERE app = ?2",
+                params![outcome.id(), crate::user_category::app_key(app)],
+            )?;
+        }
 
         tx.commit()?;
         Ok(outcome)
@@ -997,7 +1011,7 @@ mod tests {
         s.conn
             .execute_batch(
                 "DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
-                 DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
+                 DROP TABLE project_apps; DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
                  VALUES (x'01', 'text', 'https://tucklet.app', 19, 1, 1);

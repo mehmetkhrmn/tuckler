@@ -26,6 +26,8 @@ const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
 const PLAIN_PASTE: &str = "plain_paste";
 const FUZZY_SEARCH: &str = "fuzzy_search";
+const LOOK: &str = "look";
+const MOTION: &str = "motion";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
 const VAULT_ENABLED: &str = "vault_enabled";
 const VAULT_FORM: &str = "vault_form";
@@ -112,6 +114,126 @@ pub enum MenuView {
     List,
 }
 
+/// How the windows look. Glass: translucent surfaces over the Windows blur. Black: pure
+/// black, high contrast. Brutal: neo-brutalism (thick borders, hard shadows, bold colour).
+/// Clay: soft pastel, puffy shapes. Terminal: green phosphor on black, monospace. Aurora:
+/// vivid gradient behind soft white cards. Paper: cream paper, serif headings, red accent.
+/// Anime: pastel sakura colours, two original characters beside the menu ring. All of
+/// these have short animations; Classic is the first look, without motion.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Glass,
+    Black,
+    Brutal,
+    Clay,
+    Terminal,
+    Aurora,
+    Paper,
+    Anime,
+    Classic,
+}
+
+impl Look {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Glass => "glass",
+            Self::Black => "black",
+            Self::Brutal => "brutal",
+            Self::Clay => "clay",
+            Self::Terminal => "terminal",
+            Self::Aurora => "aurora",
+            Self::Paper => "paper",
+            Self::Anime => "anime",
+            Self::Classic => "classic",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            // "modern": Cam'dan önceki adı; kaydedilmiş değer Cam olarak okunur.
+            "glass" | "modern" => Some(Self::Glass),
+            "black" => Some(Self::Black),
+            "brutal" => Some(Self::Brutal),
+            "clay" => Some(Self::Clay),
+            "terminal" => Some(Self::Terminal),
+            "aurora" => Some(Self::Aurora),
+            "paper" => Some(Self::Paper),
+            "anime" => Some(Self::Anime),
+            "classic" => Some(Self::Classic),
+            _ => None,
+        }
+    }
+}
+
+/// Animation style: what kind of movement panels, rows, the ring and the toast make,
+/// not only how fast. Each look offers its own few styles (the list lives in the
+/// interface, `src/lib/motion.ts`); Auto takes the look's first style, and a style the
+/// current look does not offer falls back to that too. Off has no movement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    #[default]
+    Auto,
+    Slide,
+    Blur,
+    Pop,
+    Spin,
+    Drop,
+    Glitch,
+    Type,
+    Slam,
+    Flip,
+    Sparkle,
+    Glow,
+    Squish,
+    Off,
+}
+
+impl Motion {
+    pub const ALL: [Motion; 14] = [Self::Auto, Self::Slide, Self::Blur, Self::Pop, Self::Spin, Self::Drop, Self::Glitch, Self::Type, Self::Slam, Self::Flip, Self::Sparkle, Self::Glow, Self::Squish, Self::Off];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Slide => "slide",
+            Self::Blur => "blur",
+            Self::Pop => "pop",
+            Self::Spin => "spin",
+            Self::Drop => "drop",
+            Self::Glitch => "glitch",
+            Self::Type => "type",
+            Self::Slam => "slam",
+            Self::Flip => "flip",
+            Self::Sparkle => "sparkle",
+            Self::Glow => "glow",
+            Self::Squish => "squish",
+            Self::Off => "off",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "auto" => Some(Self::Auto),
+            "slide" => Some(Self::Slide),
+            "blur" => Some(Self::Blur),
+            "pop" => Some(Self::Pop),
+            "spin" => Some(Self::Spin),
+            "drop" => Some(Self::Drop),
+            "glitch" => Some(Self::Glitch),
+            "type" => Some(Self::Type),
+            "slam" => Some(Self::Slam),
+            "flip" => Some(Self::Flip),
+            "sparkle" => Some(Self::Sparkle),
+            "glow" => Some(Self::Glow),
+            "squish" => Some(Self::Squish),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 /// Where the menu opens: next to the cursor, or the center of the screen under the cursor.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -177,6 +299,8 @@ pub struct Settings {
     pub plain_paste: bool,
     /// Search also finds copies with typos and missing letters.
     pub fuzzy_search: bool,
+    pub look: Look,
+    pub motion: Motion,
     /// Total size limit for saved copies in MB; 0 = unlimited.
     pub disk_quota_mb: u32,
     pub vault_enabled: bool,
@@ -206,6 +330,8 @@ impl Default for Settings {
             auto_paste: true,
             plain_paste: false,
             fuzzy_search: true,
+            look: Look::default(),
+            motion: Motion::default(),
             disk_quota_mb: 0,
             vault_enabled: false,
             vault_form: crate::vault::VaultForm::default(),
@@ -232,6 +358,8 @@ pub enum Change {
     AutoPaste(bool),
     PlainPaste(bool),
     FuzzySearch(bool),
+    Look(Look),
+    Motion(Motion),
     DiskQuotaMb(u32),
     VaultEnabled(bool),
     VaultForm(crate::vault::VaultForm),
@@ -277,6 +405,8 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         auto_paste: flag(store, AUTO_PASTE, true)?,
         plain_paste: flag(store, PLAIN_PASTE, false)?,
         fuzzy_search: fuzzy_search(store)?,
+        look: store.setting(LOOK)?.as_deref().and_then(Look::parse).unwrap_or_default(),
+        motion: store.setting(MOTION)?.as_deref().and_then(Motion::parse).unwrap_or_default(),
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
         vault_enabled: flag(store, VAULT_ENABLED, false)?,
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
@@ -340,6 +470,8 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
         Change::FuzzySearch(b) => store.set_setting(FUZZY_SEARCH, on(b)),
+        Change::Look(l) => store.set_setting(LOOK, l.as_str()),
+        Change::Motion(m) => store.set_setting(MOTION, m.as_str()),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
         Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &clamp_quota(mb).to_string()),
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
@@ -405,6 +537,29 @@ mod tests {
     }
 
     #[test]
+    fn motion_styles_are_saved_and_parsed() {
+        for m in Motion::ALL {
+            assert_eq!(Motion::parse(m.as_str()), Some(m));
+        }
+        assert_eq!(Motion::parse("wobbly"), None);
+        let s = store();
+        apply(&s, Change::Motion(Motion::Glitch)).unwrap();
+        assert_eq!(load(&s).unwrap().motion, Motion::Glitch);
+    }
+
+    #[test]
+    fn look_parses_only_known_values() {
+        assert_eq!(Look::parse("classic"), Some(Look::Classic));
+        assert_eq!(Look::parse("glass"), Some(Look::Glass));
+        // Önceki sürümün değeri: Modern, Cam'a dönüştü.
+        assert_eq!(Look::parse("modern"), Some(Look::Glass));
+        for look in [Look::Glass, Look::Black, Look::Brutal, Look::Clay, Look::Terminal, Look::Aurora, Look::Paper, Look::Anime, Look::Classic] {
+            assert_eq!(Look::parse(look.as_str()), Some(look));
+        }
+        assert_eq!(Look::parse("fancy"), None);
+    }
+
+    #[test]
     fn custom_quotas_stay_within_bounds() {
         let s = store();
         apply(&s, Change::DiskQuotaMb(250)).unwrap();
@@ -437,6 +592,8 @@ mod tests {
                 auto_paste: true,
                 plain_paste: false,
                 fuzzy_search: true,
+                look: Look::Glass,
+                motion: Motion::Auto,
                 disk_quota_mb: 0,
                 vault_enabled: false,
                 vault_form: crate::vault::VaultForm::Encrypted,
@@ -448,6 +605,8 @@ mod tests {
         apply(&s, Change::SavedToast(false)).unwrap();
         apply(&s, Change::MenuView(MenuView::List)).unwrap();
         apply(&s, Change::FuzzySearch(false)).unwrap();
+        apply(&s, Change::Look(Look::Classic)).unwrap();
+        assert_eq!(load(&s).unwrap().look, Look::Classic);
         assert!(!fuzzy_search(&s).unwrap());
         let now = load(&s).unwrap();
         assert!(!now.fuzzy_search);

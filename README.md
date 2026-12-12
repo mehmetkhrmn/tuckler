@@ -28,6 +28,9 @@ Built with Rust, Tauri 2 and Svelte 5.
   - Values are pasted directly and never sent to the interface.
 - **Encryption at rest:** the history database uses SQLCipher. Its key is kept in Windows Credential Manager.
   - A recovery key is shown at first start. If Windows is reinstalled, it opens the history again.
+- **Nine looks:** Glass, Black, Neo-brutalism, Clay, Terminal, Aurora, Paper, Anime and Classic. Glass turns solid when Windows transparency effects are off.
+- **Animation styles:** each look has its own kinds of movement (for example Mist for Glass, Typewriter for Terminal, Page flip for Paper), or none. Nothing moves when Windows animation effects are off.
+- **Projects:** each with its own colour, emoji and apps whose copies go to it automatically.
 - **10 interface languages:** English, Turkish, German, Spanish, French, Portuguese, Russian, Chinese, Japanese and Arabic.
 
 ## Performance
