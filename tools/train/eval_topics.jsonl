@@ -1,0 +1,96 @@
+{"text": "Bana 5 yaşındaki bir çocuğa kara deliği anlatır gibi açıkla.", "labels": ["prompt"]}
+{"text": "Write a cover letter for a junior data analyst role, keep it under 250 words.", "labels": ["prompt"]}
+{"text": "Bu paragrafı daha akıcı hale getir ve anlamını değiştirme.", "labels": ["prompt"]}
+{"text": "You are a senior Go developer. Review the following code and suggest improvements.", "labels": ["prompt"]}
+{"text": "Instagram için 10 tane yaratıcı başlık öner, emoji kullan.", "labels": ["prompt"]}
+{"text": "Generate a midjourney prompt for a cozy cabin in the snow at night, cinematic lighting.", "labels": ["prompt"]}
+{"text": "Aşağıdaki e-postayı nazik ama kararlı bir tonda yanıtla.", "labels": ["prompt"]}
+{"text": "Explain the difference between TCP and UDP like I'm a beginner, with an analogy.", "labels": ["prompt"]}
+{"text": "Yarınki müşteri sunumunu bir saat öne çekebilir miyiz?", "labels": ["work"]}
+{"text": "Ekteki teklif dosyasını inceleyip geri dönüş yapar mısınız, iyi çalışmalar.", "labels": ["work"]}
+{"text": "Please review the Q4 OKRs before Thursday's all-hands.", "labels": ["work"]}
+{"text": "Pazartesi İK ile maaş görüşmem var, biraz gerginim.", "labels": ["work"]}
+{"text": "Can you cover my shift on Friday? I have a dentist appointment.", "labels": ["work"]}
+{"text": "Haftalık rapor: satışlar hedefin %8 altında, kampanya önerisi hazırlanacak.", "labels": ["work"]}
+{"text": "Let's schedule a 1:1 next week to talk about your promotion.", "labels": ["work"]}
+{"text": "Toplantı odası rezervasyonu 4. katta yapıldı, projeksiyon cihazı çalışmıyor.", "labels": ["work"]}
+{"text": "Sepette unutulan ürünler: bluetooth hoparlör ve şarj kablosu.", "labels": ["shopping"]}
+{"text": "Kargom üç gündür aynı şubede bekliyor, ne zaman dağıtıma çıkar?", "labels": ["shopping"]}
+{"text": "Does this dress come in a size small? The medium was too big.", "labels": ["shopping"]}
+{"text": "Migros'tan süt, yumurta ve deterjan alınacak.", "labels": ["shopping"]}
+{"text": "Your Amazon package will arrive tomorrow between 2pm and 6pm.", "labels": ["shopping"]}
+{"text": "Black Friday'de televizyon almayı düşünüyorum, hangi model iyi?", "labels": ["shopping"]}
+{"text": "Returned the shoes, still waiting for the refund to show up.", "labels": ["shopping"]}
+{"text": "İndirim kodu çalışmadı, sepette yine tam fiyat görünüyor.", "labels": ["shopping"]}
+{"text": "Bu ayki kredi kartı borcumu taksitlendirebilir miyim?", "labels": ["finance"]}
+{"text": "Kira artışı %25 olacakmış, bütçeyi yeniden yapmam lazım.", "labels": ["finance"]}
+{"text": "Transferred $500 to my savings account this morning.", "labels": ["finance"]}
+{"text": "Altın aldım, uzun vadede tutacağım.", "labels": ["finance"]}
+{"text": "Can you send me the invoice so I can expense it?", "labels": ["finance"]}
+{"text": "Hisse senetlerim bu hafta %4 düştü, panik yapmıyorum.", "labels": ["finance"]}
+{"text": "Vergi iadesi hesabıma yattı.", "labels": ["finance"]}
+{"text": "Need to set up automatic payments for the electricity bill.", "labels": ["finance"]}
+{"text": "İzmir'e giden otobüs saat kaçta kalkıyor?", "labels": ["travel"]}
+{"text": "Our layover in Frankfurt is only 50 minutes, will we make it?", "labels": ["travel"]}
+{"text": "Kapadokya'da balon turu için rezervasyon yaptırdım.", "labels": ["travel"]}
+{"text": "Pasaportumun süresi dolmak üzere, yurtdışı çıkışından önce yenilemeliyim.", "labels": ["travel"]}
+{"text": "Booked an Airbnb near the beach for the long weekend.", "labels": ["travel"]}
+{"text": "Valizim kayboldu, havalimanında kayıp eşya bürosundayım.", "labels": ["travel"]}
+{"text": "What's the best way to get from the airport to the city center in Lisbon?", "labels": ["travel"]}
+{"text": "Tatilde Ege kıyılarını arabayla gezmeyi planlıyoruz.", "labels": ["travel"]}
+{"text": "Dişçi kanal tedavisi gerekiyor dedi, çok korkuyorum.", "labels": ["health"]}
+{"text": "I've been sneezing all day, probably hay fever.", "labels": ["health"]}
+{"text": "Günde iki litre su içmeye çalışıyorum.", "labels": ["health"]}
+{"text": "My physiotherapist said to rest the knee for two weeks.", "labels": ["health"]}
+{"text": "Eczaneden antibiyotik alıp aç karnına içmem gerekiyormuş.", "labels": ["health"]}
+{"text": "Kolesterolüm yüksek çıktı, kırmızı eti azaltmalıyım.", "labels": ["health"]}
+{"text": "Booked a check-up with the cardiologist for next month.", "labels": ["health"]}
+{"text": "Dün geceden beri ateşim 38,5, okula gidemedim.", "labels": ["health"]}
+{"text": "Yarın kimya sınavım var, mol konusunu hâlâ anlamadım.", "labels": ["education"]}
+{"text": "Submitted my dissertation draft to the supervisor last night.", "labels": ["education"]}
+{"text": "Ödev teslimi için hocadan bir gün ek süre istedim.", "labels": ["education"]}
+{"text": "Can someone explain how photosynthesis works for my biology quiz?", "labels": ["education"]}
+{"text": "Üniversite tercih listemi hazırlıyorum, mühendislik mi tıp mı?", "labels": ["education"]}
+{"text": "Signed up for an evening Spanish class at the community college.", "labels": ["education"]}
+{"text": "Dönem sonu notları açıklandı, istatistikten BA aldım.", "labels": ["education"]}
+{"text": "The lecture on World War I was moved to room 204.", "labels": ["education"]}
+{"text": "Bilgisayarım güncellemeden sonra açılmıyor, siyah ekranda kalıyor.", "labels": ["tech"]}
+{"text": "npm install fails with ERESOLVE unable to resolve dependency tree.", "labels": ["tech"]}
+{"text": "Sunucuda disk doldu, logları temizlememiz lazım.", "labels": ["tech"]}
+{"text": "Which is better for a beginner, Python or JavaScript?", "labels": ["tech"]}
+{"text": "fn main() { let v = vec![1, 2, 3]; println!(\"{:?}\", v); }", "labels": ["tech"]}
+{"text": "SELECT name, COUNT(*) FROM users GROUP BY name HAVING COUNT(*) > 1;", "labels": ["tech"]}
+{"text": "Telefonumun şarjı çok çabuk bitiyor, pil değişimi mi lazım?", "labels": ["tech"]}
+{"text": "The Docker container keeps restarting with exit code 137.", "labels": ["tech"]}
+{"text": "Akşama mercimek köftesi yapacağım, malzemeleri yazar mısın?", "labels": ["food"]}
+{"text": "This ramen place downtown is amazing, the broth is so rich.", "labels": ["food"]}
+{"text": "Kekin üstü yandı ama içi çiğ kaldı, fırın derecesi mi yanlış?", "labels": ["food"]}
+{"text": "Ordered a large pepperoni pizza, should be here in 30 minutes.", "labels": ["food"]}
+{"text": "Sabah kahvaltısında menemen ve demli çay olmazsa olmaz.", "labels": ["food"]}
+{"text": "Soak the chickpeas overnight before cooking the hummus.", "labels": ["food"]}
+{"text": "Yeni açılan Japon restoranının sushi'leri çok tazeydi.", "labels": ["food"]}
+{"text": "I'm trying a vegan diet this month, need some easy dinner ideas.", "labels": ["food"]}
+{"text": "Merkez Bankası politika faizini sabit bıraktı.", "labels": ["news"]}
+{"text": "A magnitude 6.1 earthquake struck off the coast of Japan this morning.", "labels": ["news"]}
+{"text": "Milli maçta son dakika golüyle kazandık!", "labels": ["news"]}
+{"text": "The prime minister announced early elections for next spring.", "labels": ["news"]}
+{"text": "İstanbul'da metro grevi nedeniyle trafik kilitlendi.", "labels": ["news"]}
+{"text": "Oil prices jumped after the OPEC meeting ended without a deal.", "labels": ["news"]}
+{"text": "Yeni eğitim yönetmeliği Resmi Gazete'de yayımlandı.", "labels": ["news"]}
+{"text": "Scientists discovered a new species of frog in the Amazon rainforest.", "labels": ["news"]}
+{"text": "Annemle babamın evlilik yıldönümü için sürpriz parti hazırlıyoruz.", "labels": ["personal"]}
+{"text": "Miss you so much, can't wait to see you this weekend ❤️", "labels": ["personal"]}
+{"text": "Kanka akşam maça gidiyor muyuz?", "labels": ["personal"]}
+{"text": "Happy anniversary my love, here's to many more years together.", "labels": ["personal"]}
+{"text": "Kardeşim bugün ilk adımlarını attı, çok mutluyuz.", "labels": ["personal"]}
+{"text": "Sorry I missed your call, was at my grandma's. Call you tonight?", "labels": ["personal"]}
+{"text": "Bugün kendimi biraz yalnız hissediyorum, konuşabilir miyiz?", "labels": ["personal"]}
+{"text": "Our cat knocked over the plant again, sending you a photo.", "labels": ["personal"]}
+{"text": "tamam", "labels": []}
+{"text": "Ahmet Yılmaz", "labels": []}
+{"text": "ok thanks", "labels": []}
+{"text": "asdfgh", "labels": []}
+{"text": "Untitled", "labels": []}
+{"text": "merhaba", "labels": []}
+{"text": "123abc", "labels": []}
+{"text": "Kopya", "labels": []}

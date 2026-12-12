@@ -20,6 +20,16 @@ pub(super) fn migrate_v12(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+/// Her snippetin kaç kez yapıştırıldığı (`{counter}`).
+pub(super) fn migrate_v14(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "BEGIN;
+         ALTER TABLE snippets ADD COLUMN uses INTEGER NOT NULL DEFAULT 0;
+         PRAGMA user_version = 14;
+         COMMIT;",
+    )
+}
+
 fn read_snippet(r: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
     Ok(Snippet { id: r.get(0)?, name: r.get(1)?, body: r.get(2)?, last_used_at_ms: r.get(3)? })
 }
@@ -84,10 +94,13 @@ impl Store {
         Ok(self.conn.execute("DELETE FROM snippets WHERE id = ?1", [id])? == 1)
     }
 
-    /// Yapıştırılınca en üste çıkar.
-    pub fn touch_snippet(&self, id: i64) -> Result<()> {
-        self.conn.execute("UPDATE snippets SET last_used_at_ms = ?2 WHERE id = ?1", params![id, now_ms()])?;
-        Ok(())
+    /// Yapıştırılınca en üste çıkar ve sayacı bir artar; yeni sayaç döner.
+    pub fn touch_snippet(&self, id: i64) -> Result<u64> {
+        Ok(self.conn.query_row(
+            "UPDATE snippets SET last_used_at_ms = ?2, uses = uses + 1 WHERE id = ?1 RETURNING uses",
+            params![id, now_ms()],
+            |r| r.get(0),
+        )?)
     }
 }
 
@@ -104,7 +117,8 @@ mod tests {
         assert!(matches!(store.save_snippet(None, "IMZA", "x"), Err(StoreError::SnippetNameTaken)));
         assert!(matches!(store.save_snippet(None, "iki kelime", "x"), Err(StoreError::InvalidSnippet(_))));
         let b = store.save_snippet(None, "adres", "Ankara").unwrap();
-        store.touch_snippet(a.id).unwrap();
+        assert_eq!(store.touch_snippet(a.id).unwrap(), 1);
+        assert_eq!(store.touch_snippet(a.id).unwrap(), 2);
         let edited = store.save_snippet(Some(b.id), "adres", "İstanbul").unwrap();
         assert_eq!(edited.body, "İstanbul");
         assert!(matches!(store.save_snippet(Some(999), "yok", "x"), Err(StoreError::SnippetNotFound)));

@@ -5,6 +5,7 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 use tucklet_lib::category;
 use tucklet_lib::secret::{self, Sensitivity};
+use tucklet_lib::topic;
 
 /// Tipik kopyalar: kısa kelime, adres, e-posta, IBAN, JSON, kod, uzun paragraf ve bir API anahtarı.
 fn samples() -> Vec<(&'static str, String)> {
@@ -29,6 +30,10 @@ fn per_copy(c: &mut Criterion) {
         });
         group.bench_function(format!("classify/{name}"), |b| {
             b.iter(|| category::classify(black_box(text), |_| false))
+        });
+        // Kural kategorisi olmayan metinde konu modeli de çalışır (özellik çıkarma dahil).
+        group.bench_function(format!("topic/{name}"), |b| {
+            b.iter(|| topic::decide(&topic::predict(black_box(text))))
         });
         // Bir kopyada ikisi de çalışır.
         group.bench_function(format!("total/{name}"), |b| {

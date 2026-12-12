@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod category;
+pub mod embed;
 pub mod accent;
 pub mod glass;
 pub mod fuzzy;
@@ -18,11 +19,13 @@ pub mod snippet;
 pub mod user_category;
 pub mod storage;
 pub mod thumbnail;
+pub mod topic;
 pub mod vault;
 #[cfg(windows)]
 mod vault_cmd;
 pub mod watcher;
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -134,13 +137,104 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
         return Ok(None);
     };
     let mut store = store.lock().map_err(|_| "store lock poisoned".to_string())?;
-    let id = store.record(&item).map_err(|e| e.to_string())?.id();
+    let recorded = store.record(&item).map_err(|e| e.to_string())?;
+    let id = recorded.id();
+    if matches!(recorded, storage::Recorded::Inserted(_)) {
+        label_topics(&store, id);
+    }
     enforce_quota(&store);
     // Aynı uygulamada az önce kaydedilmiş hassas öğe varsa onunla bağlanır (OQ-88).
     if let Err(e) = store.auto_link(id) {
         eprintln!("tucklet: related links failed: {e}");
     }
     Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
+}
+
+/// Kopyanın konusunu modelle bulur ve yazar; konu alamayan kopyada bir şey yapmaz.
+fn label_topics(store: &Store, id: i64) {
+    let Ok(Some(text)) = store.text_for_topic(id) else {
+        return;
+    };
+    let decision = topic::decide(&topic::predict(&text));
+    if let Err(e) = store.set_model_topics(id, &decision.saved) {
+        eprintln!("tucklet: could not save topics: {e}");
+    }
+}
+
+/// Açılışta, konusuna henüz bakılmamış eski kopyaları arka planda etiketler.
+fn spawn_topic_backfill(app: tauri::AppHandle) {
+    use tauri::Manager;
+    std::thread::spawn(move || {
+        let mut after = 0;
+        loop {
+            // Kilit her parti için kısa süre tutulur; kopyalama beklemez.
+            let Some(batch) = app.state::<StoreState>().0.lock().ok().and_then(|s| s.text_for_topics(after, 200).ok())
+            else {
+                return;
+            };
+            let Some(last) = batch.last().map(|b| b.0) else {
+                return;
+            };
+            let labels: Vec<_> = batch.iter().map(|(id, text)| (*id, topic::decide(&topic::predict(text)).saved)).collect();
+            let state = app.state::<StoreState>();
+            let Ok(store) = state.0.lock() else {
+                return;
+            };
+            for (id, saved) in labels {
+                let _ = store.set_model_topics(id, &saved);
+            }
+            drop(store);
+            after = last;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+}
+
+/// Kullanıcının seçtiği konu; boşsa konu kaldırılır. Model bu seçimden öğrenir.
+#[tauri::command]
+fn set_item_topic(id: i64, topic: Option<String>, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let chosen = match topic.as_deref() {
+        Some(name) => Some(topic::label_index(name).ok_or_else(|| format!("unknown topic: {name}"))?),
+        None => None,
+    };
+    let store = lock(&state)?;
+    let text = store.text_for_topic(id).map_err(|e| e.to_string())?;
+    if !store.set_user_topic(id, chosen).map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    if let Some(delta) = text.and_then(|t| topic::teach(&t, chosen)) {
+        store.save_model_delta(&delta).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Birçok öğenin konuları tek seferde; konusu olmayan öğe listede yer almaz.
+#[tauri::command]
+fn topic_map(
+    ids: Vec<i64>,
+    state: tauri::State<'_, StoreState>,
+) -> Result<std::collections::HashMap<i64, Vec<&'static str>>, String> {
+    let store = lock(&state)?;
+    let mut map = std::collections::HashMap::new();
+    for id in ids {
+        let topics = store.topics(id).map_err(|e| e.to_string())?;
+        if !topics.is_empty() {
+            map.insert(id, topics.into_iter().map(|(t, _, _)| topic::LABELS[t]).collect());
+        }
+    }
+    Ok(map)
+}
+
+/// Konu dilimleri (alt halka ve kenar çubuğu için): yalnızca dolu olanlar.
+#[tauri::command]
+fn topic_slices(state: tauri::State<'_, StoreState>) -> Result<Vec<SliceInfo>, String> {
+    let counts = lock(&state)?.topic_counts().map_err(|e| e.to_string())?;
+    Ok(counts
+        .into_iter()
+        .enumerate()
+        .filter(|(_, n)| *n > 0)
+        .map(|(t, count)| SliceInfo { id: Slice::Topic(t as u8).id(), count, name: None })
+        .collect())
 }
 
 /// Bir öğeyle "related" bağlı öğeler (OQ-89).
@@ -349,6 +443,13 @@ fn delete_snippet(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), St
     Ok(())
 }
 
+/// Snippet yapıştırılmadan önce menüde sorulacak `{input:Ad}` adları.
+#[tauri::command]
+fn snippet_inputs(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<String>, String> {
+    let body = lock(&state)?.snippet(id).map_err(|e| e.to_string())?.ok_or("snippet not found")?.body;
+    Ok(snippet::input_names(&body))
+}
+
 /// Menü aramasına uyan snippetler (adı tam yazılınca ya da ">" ile).
 #[tauri::command]
 fn find_snippets(query: String, state: tauri::State<'_, StoreState>) -> Result<Vec<snippet::Snippet>, String> {
@@ -358,8 +459,10 @@ fn find_snippets(query: String, state: tauri::State<'_, StoreState>) -> Result<V
 
 /// Snippetin yapıştırılacak metni: değişkenler şimdi doldurulur.
 #[cfg(windows)]
-fn snippet_text(body: &str) -> snippet::Expanded {
+fn snippet_text(body: &str, counter: u64, inputs: HashMap<String, String>) -> snippet::Expanded {
     let mut vars = snippet::local_vars();
+    vars.counter = Some(counter);
+    vars.inputs = inputs.into_iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
     vars.clipboard = if snippet::wants_clipboard(body) {
         match watcher::read_snapshot().ok().and_then(|s| s.content) {
             Some(watcher::ClipContent::Text { plain, .. }) => plain,
@@ -954,6 +1057,7 @@ fn toggle_incognito(app: &tauri::AppHandle) {
         project: String::new(),
         related: 0,
         vault: false,
+        topic_ask: Vec::new(),
     };
     if let Err(e) = show_toast(app, info) {
         eprintln!("tucklet: could not show toast: {e}");
@@ -1047,6 +1151,8 @@ pub struct ToastInfo {
     pub related: usize,
     /// Uyarıda "Save to vault" düğmesi gösterilsin mi (kasa açık).
     pub vault: bool,
+    /// Model konuda emin değilse en olası iki konu; bildirimde düğme olarak sorulur.
+    pub topic_ask: Vec<&'static str>,
 }
 
 /// Kayıt bildirimi için etkin proje ve related sayısı.
@@ -1065,7 +1171,19 @@ fn saved_toast_info(store: &Store, summary: &ClipSummary) -> ToastInfo {
         project,
         related: store.related(summary.id).map(|r| r.len()).unwrap_or(0),
         vault: false,
+        topic_ask: topic_ask(store, summary.id),
     }
+}
+
+/// Model emin olamadıysa sorulacak konular.
+fn topic_ask(store: &Store, id: i64) -> Vec<&'static str> {
+    if !store.topic_unsure(id).unwrap_or(false) {
+        return Vec::new();
+    }
+    let Ok(Some(text)) = store.text_for_topic(id) else {
+        return Vec::new();
+    };
+    topic::decide(&topic::predict(&text)).ask.into_iter().map(|t| topic::LABELS[t]).collect()
 }
 
 /// Bildirimde gösterilecek kategori adı: akıllı kategori varsa o, yoksa tür.
@@ -1125,7 +1243,8 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
     // "skipped" ve "notice" aynı dar boyutta.
     let skipped = info.kind != "saved";
-    let warning = toast_waits_for_a_choice(info.kind);
+    // Konu soruluyorsa kullanıcıya seçecek zaman kalsın.
+    let warning = toast_waits_for_a_choice(info.kind) || !info.topic_ask.is_empty();
     // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
     if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
         return Ok(());
@@ -1145,6 +1264,10 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     if info.vault {
         // "Save to vault" düğmesi için yer.
         lw += 104.0;
+    }
+    if !info.topic_ask.is_empty() {
+        // Konu düğmeleri için yer.
+        lw += 190.0;
     }
     // Çeviriler İngilizceden uzun olabilir; düğmeler taşmasın diye pencere genişler.
     lw *= toast_width_factor(app);
@@ -1463,6 +1586,8 @@ async fn paste_item(
     alternate: Option<bool>,
     // Kasa token'ı için, Windows Hello yoksa menüde girilen Tucklet PIN'i.
     pin: Option<String>,
+    // Snippetteki `{input:Ad}` değerleri; menü yapıştırmadan önce sorar.
+    inputs: Option<HashMap<String, String>>,
     window: tauri::WebviewWindow,
     store: tauri::State<'_, StoreState>,
     menu: tauri::State<'_, MenuState>,
@@ -1479,9 +1604,9 @@ async fn paste_item(
         } else if slice == SNIPPETS_SLICE {
             // Snippet: değişkenler doldurulur, düz metin olarak yapıştırılır.
             let body = store.snippet(id).map_err(|e| e.to_string())?.ok_or("snippet not found")?.body;
-            store.touch_snippet(id).map_err(|e| e.to_string())?;
+            let counter = store.touch_snippet(id).map_err(|e| e.to_string())?;
             drop(store);
-            let expanded = snippet_text(&body);
+            let expanded = snippet_text(&body, counter, inputs.unwrap_or_default());
             cursor_back = expanded.cursor_back;
             let plain = expanded.text;
             (Some(watcher::ClipContent::Text { plain, html: None, rtf: None }), prefs, None)
@@ -1851,12 +1976,16 @@ pub fn run() {
             save_snippet,
             delete_snippet,
             find_snippets,
+            snippet_inputs,
             set_in_user_category,
             item_user_categories,
             user_category_suggestions,
             recent_items,
             related_items,
             related_map,
+            set_item_topic,
+            topic_map,
+            topic_slices,
             set_related,
             menu_slices,
             slice_items,
@@ -1927,6 +2056,12 @@ pub fn run() {
                     return Ok(());
                 }
                 spawn_sensitive_purge(app.handle().clone());
+                // Kullanıcı etiketlerinden öğrenilenler modele eklenir, sonra eski kopyalar etiketlenir.
+                let delta = app.state::<StoreState>().0.lock().ok().and_then(|s| s.model_delta().ok().flatten());
+                if let (Some(delta), Ok(mut m)) = (delta, topic::shared().lock()) {
+                    m.load_delta(&delta);
+                }
+                spawn_topic_backfill(app.handle().clone());
                 let ocr_handle = app.handle().clone();
                 app.manage(ocr::spawn(move |f| ocr::locked(&ocr_handle.state::<StoreState>().0, f)));
 
@@ -1967,6 +2102,7 @@ pub fn run() {
                                     related: 0,
                                     // Kasa açıksa uyarıda "Save to vault" da görünür.
                                     vault: prefs.vault_enabled,
+                                    topic_ask: Vec::new(),
                                 };
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {

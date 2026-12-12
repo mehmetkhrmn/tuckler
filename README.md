@@ -13,6 +13,10 @@ Built with Rust, Tauri 2 and Svelte 5.
   - Search history, then paste into the window you came from. Search forgives typos and missing letters.
   - Run app shortcuts from the same search box (type `calc` and press Enter).
 - **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tucklet suggests them from examples.
+- **Topics:** a small on-device model (about 10 MB, 10–20 µs per short copy) labels plain text by what it is about: work, shopping, money, travel, health, education, tech, food, news, personal messages, or an AI prompt.
+  - When it is unsure, the toast asks; your answer teaches the model, and what it learns stays in the encrypted database.
+  - Besides letter patterns, it uses word-meaning vectors (cut down from Model2Vec's potion-multilingual-128M), so "migraine" and "baş ağrısı" land near each other.
+  - It picks the right topic for about 95% of sentences in the MASSIVE test set, and for about 85% of new hand-written sentences unlike its training text. When it saves a label, that label is almost always right; when it is unsure, it asks or stays quiet.
 - **Projects:** tag everything you copy while a project is active, and switch projects from the toast.
 - **Snippets:** frequently used text under a short name, with variables such as the date, the clipboard, your user name, a random ID and where the caret should land.
   - Type the name in the menu to paste it.
@@ -95,3 +99,5 @@ The installer is not code-signed yet, so Windows SmartScreen may warn "Windows p
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Third-party data and models used by the topic model are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

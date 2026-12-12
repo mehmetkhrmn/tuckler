@@ -2,6 +2,7 @@
   import { LOOK_MOTIONS } from "$lib/motion";
   import Thumb from "$lib/Thumb.svelte";
   import { LANGUAGES, locale, t } from "$lib/i18n.svelte";
+  import { TOPICS, TOPIC_NAMES } from "$lib/topics";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { open, save } from "@tauri-apps/plugin-dialog";
@@ -153,6 +154,8 @@
     { token: "{uuid}", help: "A random unique ID" },
     { token: "{random}", help: "A random number from 0 to 9999" },
     { token: "{cursor}", help: "Where the caret goes after pasting" },
+    { token: "{counter}", help: "How many times this snippet has been pasted, this time included" },
+    { token: "{input:Name}", help: "Asked in the menu before pasting; change Name to what you want asked" },
   ];
 
   function insertVariable(token: string) {
@@ -257,6 +260,8 @@
   let picker = $state<{ item: number; x: number; y: number; inside: number[] } | null>(null);
   // "Related" bağları (OQ-88/89): öğe kimliği → bağlı öğeler.
   let related = $state<Record<number, ClipSummary[]>>({});
+  // Satırların konuları (konu modeli); sağ tıkla değiştirilebilir.
+  let topics = $state<Record<number, string[]>>({});
   // Elle bağlama: ilk seçilen öğe; sonra tıklanan öğe onunla bağlanır.
   let linkFrom = $state<ClipSummary | null>(null);
   // Şifre kasası (OQ-90 – OQ-93).
@@ -910,10 +915,13 @@
       // Kenar çubuğu sabit sırada: önce Recent ve Pinned, sonra dolu kategoriler.
       const order = Object.keys(LABELS);
       // Kullanıcı kategorileri boş olsa da görünür ve en sonda durur.
-      const rank = (id: string) => (id.startsWith("user-") ? 1000 : order.indexOf(id));
-      slices = info.slices
-        // Kasa kenar çubuğunda ayrı düğmeyle durur.
-        .filter((x) => x.id !== "vault")
+      // Konular kategorilerden sonra, kullanıcı kategorilerinden önce; yalnızca dolu olanlar.
+      const rank = (id: string) =>
+        id.startsWith("user-") ? 1000 : id.startsWith("topic-") ? 500 + TOPICS.indexOf(id.slice(6) as never) : order.indexOf(id);
+      const topicSlices = await invoke<SliceInfo[]>("topic_slices");
+      slices = [...info.slices, ...topicSlices]
+        // Kasa kenar çubuğunda ayrı düğmeyle durur; konular tek tek listelenir.
+        .filter((x) => x.id !== "vault" && x.id !== "topics")
         .filter((x) => x.id === "recent" || x.id === "pinned" || x.id.startsWith("user-") || x.count > 0)
         .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id, undefined, { numeric: true }));
       categories = await invoke<UserCategory[]>("user_categories");
@@ -926,6 +934,7 @@
         ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
         : await invoke<ClipSummary[]>("slice_items", { slice });
       related = await invoke<Record<number, ClipSummary[]>>("related_map", { ids: items.map((x) => x.id) });
+      topics = await invoke<Record<number, string[]>>("topic_map", { ids: items.map((x) => x.id) });
       error = null;
     } catch (e) {
       error = String(e);
@@ -954,7 +963,14 @@
 
   function sliceName(id: string): string {
     const name = slices.find((x) => x.id === id)?.name;
+    if (!name && id.startsWith("topic-")) return t(TOPIC_NAMES[id.slice(6)] ?? id.slice(6));
     return name ?? (LABELS[id] ? t(LABELS[id]) : id);
+  }
+
+  /// Kopyanın konusunu elle seçer (ya da kaldırır); model bu seçimden öğrenir.
+  async function setTopic(item: number, topic: string | null) {
+    picker = null;
+    await act("set_item_topic", { id: item, topic });
   }
 
   const splitList = (s: string) =>
@@ -2100,7 +2116,8 @@
                   >
                 </span>
                 <span class="meta"
-                  >{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}{#if item.id in fullText}
+                  >{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}{#each topics[item.id] ?? [] as tp (tp)}
+                    · <span class="topic-tag">◇ {t(TOPIC_NAMES[tp] ?? tp)}</span>{/each}{#if item.id in fullText}
                     · <button class="link" onclick={() => toggleFull(item)}>{t("Show less")}</button>{/if}</span
                 >
                 {#if related[item.id]?.length}
@@ -2152,6 +2169,28 @@
               if (picker) saveAsSnippet(picker.item);
             }}>{t("Save as snippet…")}</button
           >
+        {/if}
+        {#if items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.category && !items.find((x) => x.id === picker?.item)?.vault}
+          <span class="group">{t("Topic")}</span>
+          {#each TOPICS as tp (tp)}
+            <button
+              role="menuitemradio"
+              aria-checked={(topics[picker.item] ?? []).includes(tp)}
+              onclick={(e) => {
+                e.stopPropagation();
+                if (picker) setTopic(picker.item, tp);
+              }}>{(topics[picker.item] ?? []).includes(tp) ? "✓" : ""} {t(TOPIC_NAMES[tp])}</button
+            >
+          {/each}
+          {#if topics[picker.item]?.length}
+            <button
+              role="menuitem"
+              onclick={(e) => {
+                e.stopPropagation();
+                if (picker) setTopic(picker.item, null);
+              }}>{t("No topic")}</button
+            >
+          {/if}
         {/if}
         {#if categories.length}<span class="group">{t("Your categories")}</span>{/if}
         {#each categories as c (c.id)}
@@ -2352,6 +2391,9 @@
   .suggest .preview {
     flex: 1;
     min-width: 0;
+  }
+  .topic-tag {
+    opacity: 0.85;
   }
   .related {
     grid-column: 1 / -1;

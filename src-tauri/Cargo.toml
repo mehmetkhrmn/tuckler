@@ -30,6 +30,7 @@ rusqlite = { version = "0.37", features = ["bundled-sqlcipher-vendored-openssl"]
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 regex = "1"
+unicode-normalization = "0.1"
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg"] }
 
 # Pano erişimi yalnızca Windows'ta (hedef platform: Windows 11).

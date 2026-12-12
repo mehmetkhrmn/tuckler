@@ -4,10 +4,12 @@
 //!
 //! Metindeki değişkenler yapıştırılırken doldurulur: `{date}`, `{time}`, `{iso}`,
 //! `{weekday}`, `{year}`, `{month}`, `{date+7}`, `{user}`, `{computer}`, `{uuid}`,
-//! `{random}`, `{clipboard}` (ve `{clipboard:upper|lower|trim}`), `{cursor}`.
+//! `{random}`, `{clipboard}` (ve `{clipboard:upper|lower|trim}`), `{cursor}`,
+//! `{counter}` (her yapıştırmada bir artar) ve `{input:Ad}` (yapıştırırken sorulur).
 //! Türkçe karşılıkları da olur (`{tarih}`, `{saat}`, `{gün}`, `{pano}`, `{imleç}` …).
 //! Bilinmeyen süslü parantezler olduğu gibi kalır.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -81,6 +83,33 @@ pub struct Vars {
     pub date_in: Option<Arc<dyn Fn(i64) -> String + Send + Sync>>,
     /// 128 rastgele bit; her `{uuid}` ve `{random}` için yeniden çağrılır.
     pub random: Option<Arc<dyn Fn() -> u128 + Send + Sync>>,
+    /// Bu yapıştırmayla birlikte kaç kez kullanıldı (ilk yapıştırmada 1).
+    pub counter: Option<u64>,
+    /// `{input:Ad}` için menüde girilen değerler; anahtar küçük harfli ad.
+    pub inputs: HashMap<String, String>,
+}
+
+/// `{input:Ad}` / `{girdi:Ad}` içindeki ad (büyük-küçük harf korunur).
+fn input_name(token: &str) -> Option<&str> {
+    let (kind, name) = token.split_once(':')?;
+    let kind = kind.to_lowercase();
+    let name = name.trim();
+    ((kind == "input" || kind == "girdi") && !name.is_empty()).then_some(name)
+}
+
+/// Yapıştırmadan önce sorulacak adlar: ilk görülen yazımıyla, her ad bir kez.
+pub fn input_names(body: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (open, _) in body.match_indices('{') {
+        let after = &body[open + 1..];
+        let Some(close) = after.find('}') else { break };
+        if let Some(name) = input_name(&after[..close])
+            && !names.iter().any(|n| n.to_lowercase() == name.to_lowercase())
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
 }
 
 /// Doldurulmuş metin ve imlecin yapıştırmadan sonra geri gideceği karakter sayısı.
@@ -155,7 +184,8 @@ pub fn expand(body: &str, vars: &Vars) -> Expanded {
             rest = "";
             break;
         };
-        let token = after[1..close].to_lowercase();
+        let raw = &after[1..close];
+        let token = raw.to_lowercase();
         let value: Option<String> = match token.as_str() {
             "date" | "tarih" => Some(vars.date.clone()),
             "time" | "saat" => Some(vars.time.clone()),
@@ -168,14 +198,17 @@ pub fn expand(body: &str, vars: &Vars) -> Expanded {
             "clipboard" | "pano" => Some(vars.clipboard.clone()),
             "uuid" => vars.random.as_ref().map(|r| uuid_v4(r())),
             "random" | "rastgele" => vars.random.as_ref().map(|r| (r() % 10_000).to_string()),
+            "counter" | "sayaç" | "sayac" => vars.counter.map(|n| n.to_string()),
             "cursor" | "imleç" | "imlec" => {
                 // Yalnızca ilki sayılır; diğerleri sessizce silinir.
                 cursor.get_or_insert(out.len());
                 Some(String::new())
             }
-            t => match day_offset(t) {
-                Some(n) => vars.date_in.as_ref().map(|f| f(n)),
-                None => clipboard_with(t, &vars.clipboard),
+            t => match (day_offset(t), input_name(raw)) {
+                (Some(n), _) => vars.date_in.as_ref().map(|f| f(n)),
+                // Girilmeyen değer boş kalır.
+                (None, Some(name)) => Some(vars.inputs.get(&name.to_lowercase()).cloned().unwrap_or_default()),
+                (None, None) => clipboard_with(t, &vars.clipboard),
             },
         };
         match value {
@@ -272,6 +305,8 @@ pub fn local_vars() -> Vars {
         clipboard: String::new(),
         date_in,
         random: Some(random),
+        counter: None,
+        inputs: HashMap::new(),
     }
 }
 
@@ -318,6 +353,8 @@ mod tests {
             clipboard: "  {date} Merhaba  ".into(),
             date_in: Some(Arc::new(|n| format!("gün{n:+}"))),
             random: Some(Arc::new(|| 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef)),
+            counter: Some(3),
+            inputs: HashMap::from([("müşteri".to_string(), "Ayşe".to_string())]),
         }
     }
 
@@ -383,6 +420,27 @@ mod tests {
         assert_eq!((e.text.as_str(), e.cursor_back), ("abc", Some(2)));
         assert_eq!(expand("abc{cursor}", &vars()).cursor_back, None);
         assert_eq!(expand("abc", &vars()).cursor_back, None);
+    }
+
+    #[test]
+    fn counter_and_inputs() {
+        assert_eq!(text("No {counter} / {sayaç}"), "No 3 / 3");
+        assert_eq!(expand("{counter}", &Vars::default()).text, "{counter}");
+        // Ad büyük-küçük harfe bakmaz; girilmeyen boş kalır; adsız olduğu gibi kalır.
+        assert_eq!(text("Sayın {input:Müşteri}, {girdi:müşteri} [{input:Konu}] {input:}"), "Sayın Ayşe, Ayşe [] {input:}");
+        // Girilen değerdeki süslü parantez yeniden doldurulmaz.
+        let mut v = vars();
+        v.inputs.insert("konu".into(), "{date}".into());
+        assert_eq!(expand("{input:Konu}", &v).text, "{date}");
+    }
+
+    #[test]
+    fn input_names_are_asked_once_in_order() {
+        assert_eq!(
+            input_names("{input:Müşteri} {date} {girdi: Konu } {INPUT:müşteri} {input:} {input:Tarih"),
+            ["Müşteri", "Konu"]
+        );
+        assert!(input_names("Saygılarımla").is_empty());
     }
 
     #[test]

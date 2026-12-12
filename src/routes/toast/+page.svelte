@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import { t } from "$lib/i18n.svelte";
+  import { TOPIC_NAMES } from "$lib/topics";
 
   type ToastInfo = {
     kind: "saved" | "skipped" | "notice" | "private";
@@ -13,6 +14,7 @@
     project: string;
     related: number;
     vault: boolean;
+    topic_ask: string[];
   };
   type ProjectInfo = { id: number; name: string; color: string; active: boolean };
 
@@ -27,6 +29,8 @@
   // Proje listesi açık mı (OQ-71).
   let open = $state(false);
   let projects = $state<ProjectInfo[]>([]);
+  // Konu soruldu ve seçildi mi.
+  let chosenTopic = $state<string | null>(null);
 
   async function resize(height: number) {
     await invoke("toast_resize", { height }).catch(() => {});
@@ -88,6 +92,17 @@
     }
   }
 
+  // Model emin değilken kullanıcının seçtiği konu; model bundan öğrenir.
+  async function chooseTopic(topic: string) {
+    if (!info || info.id === null) return;
+    try {
+      await invoke("set_item_topic", { id: info.id, topic });
+      chosenTopic = topic;
+    } catch (e) {
+      console.error("set topic failed", e);
+    }
+  }
+
   async function togglePin() {
     if (!info || info.id === null) return;
     const pinned = !info.pinned;
@@ -109,6 +124,7 @@
       info = e.payload;
       saveError = false;
       open = false;
+      chosenTopic = null;
       shown += 1;
     });
     return () => {
@@ -172,7 +188,7 @@
       onmouseenter={() => hover(true)}
       onmouseleave={() => hover(false)}
     >
-    <div class="toast" class:open role="status">
+    <div class="toast" class:open class:asking={info.topic_ask.length > 0} role="status">
       <!-- Tucklet logosu: kıvrık köşeli pano kâğıdı -->
       <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
@@ -181,6 +197,15 @@
         <path d="M9.2 12h5.6M9.2 14.6h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" />
       </svg>
       <span class="text">{t("Saved")} · <strong>{t(info.label)}</strong></span>
+      {#if chosenTopic}
+        <span class="topic-done">✓ {t(TOPIC_NAMES[chosenTopic] ?? chosenTopic)}</span>
+      {:else}
+        {#each info.topic_ask as topic (topic)}
+          <button class="topic" onclick={() => chooseTopic(topic)} title={t("Label this copy")}>
+            {t(TOPIC_NAMES[topic] ?? topic)}?
+          </button>
+        {/each}
+      {/if}
       {#if info.related > 0}
         <span class="related" title={t("Linked with related copies: {count}", { count: info.related })}
           >🔗 {info.related}</span
@@ -262,6 +287,16 @@
 
   .toast.skipped {
     animation-duration: 5000ms;
+  }
+
+  /* Konu soruluyorsa seçmek için zaman kalsın (pencere de o kadar açık). */
+  .toast.asking {
+    animation-duration: 5000ms;
+  }
+
+  .topic-done {
+    font-size: 12px;
+    opacity: 0.8;
   }
 
   .toast.skipped.notice {

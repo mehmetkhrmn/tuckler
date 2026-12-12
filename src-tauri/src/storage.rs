@@ -17,6 +17,7 @@ mod sensitive;
 mod snippets;
 mod settings;
 mod thumbnails;
+mod topics;
 mod vault;
 pub use vault::VaultEntry;
 mod user_categories;
@@ -33,7 +34,7 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 13;
+const SCHEMA_VERSION: i32 = 15;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -281,6 +282,12 @@ impl Store {
         }
         if from < 13 {
             projects::migrate_v13(&self.conn)?;
+        }
+        if from < 14 {
+            snippets::migrate_v14(&self.conn)?;
+        }
+        if from < 15 {
+            topics::migrate_v15(&self.conn)?;
         }
         Ok(())
     }
@@ -577,11 +584,15 @@ pub enum Slice {
     Project,
     /// Kullanıcı kategorisi (kimliğiyle).
     User(i64),
+    /// Konusu olan bütün kopyalar; çemberde konuların alt halkasını açar.
+    Topics,
+    /// Tek bir konu (`topic::LABELS` sırası).
+    Topic(u8),
 }
 
 impl Slice {
     /// Varsayılan sıra; kullanım ve doluluk bu sırayı değiştirir.
-    pub const ALL: [Slice; 17] = [
+    pub const ALL: [Slice; 18] = [
         Slice::Recent,
         Slice::Project,
         Slice::Pinned,
@@ -599,6 +610,7 @@ impl Slice {
         Slice::Category(Category::Path),
         Slice::Category(Category::Number),
         Slice::Category(Category::Date),
+        Slice::Topics,
     ];
 
     pub fn id(self) -> String {
@@ -611,12 +623,17 @@ impl Slice {
             Slice::Files => "files".into(),
             Slice::Project => "project".into(),
             Slice::User(id) => format!("user-{id}"),
+            Slice::Topics => "topics".into(),
+            Slice::Topic(t) => format!("topic-{}", crate::topic::LABELS[t as usize]),
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
         if let Some(n) = id.strip_prefix("user-") {
             return n.parse().ok().filter(|n| *n > 0).map(Slice::User);
+        }
+        if let Some(t) = id.strip_prefix("topic-") {
+            return crate::topic::label_index(t).map(|t| Slice::Topic(t as u8));
         }
         Self::ALL.into_iter().find(|s| s.id() == id)
     }
@@ -636,6 +653,8 @@ impl Slice {
             ),
             // Kimlik bir sayıdır; SQL'e güvenle girer.
             Slice::User(id) => user_categories::member_sql(id),
+            Slice::Topics => topics::ANY_SQL.into(),
+            Slice::Topic(t) => topics::member_sql(t as usize),
         }
     }
 }

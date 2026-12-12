@@ -1,0 +1,96 @@
+{"text": "Şu sloganı 3 farklı tonda yeniden yaz: samimi, kurumsal, esprili.", "labels": ["prompt"]}
+{"text": "Give me a 7-day meal plan as a markdown table, vegetarian.", "labels": ["prompt"]}
+{"text": "Bu tweet'e kibar ama net bir cevap taslağı hazırla.", "labels": ["prompt"]}
+{"text": "Pretend you are Socrates and question my argument about free will.", "labels": ["prompt"]}
+{"text": "Aşağıdaki SQL sorgusunun ne yaptığını sade Türkçe ile anlat.", "labels": ["prompt"]}
+{"text": "Write a limerick about a cat who learns to code.", "labels": ["prompt"]}
+{"text": "Bir yapay zekâ asistanı olarak bana 10 mülakat sorusu sor, cevaplarımı puanla.", "labels": ["prompt"]}
+{"text": "Rewrite my LinkedIn headline to sound more confident.", "labels": ["prompt"]}
+{"text": "Bütçe sunumunu cuma 14:00'te yönetime yapacağız.", "labels": ["work"]}
+{"text": "Can you review my PR before the standup?", "labels": ["work"]}
+{"text": "Yarın müşteri ziyareti var, numune ürünleri hazırlayalım.", "labels": ["work"]}
+{"text": "My manager approved the remote work request.", "labels": ["work"]}
+{"text": "İşe alım sürecinde 3 aday final mülakatına kaldı.", "labels": ["work"]}
+{"text": "Quarterly OKRs are due next Wednesday.", "labels": ["work"]}
+{"text": "Ofiste klima yine bozuk, tesis yönetimine yazdım.", "labels": ["work"]}
+{"text": "Please update the timesheet before payroll closes.", "labels": ["work"]}
+{"text": "Hepsiburada'dan sipariş ettiğim süpürge hâlâ kargoya verilmedi.", "labels": ["shopping"]}
+{"text": "Found a great deal on running shoes, 40% off.", "labels": ["shopping"]}
+{"text": "Pazardan 2 kilo domates, 1 kilo biber aldım.", "labels": ["shopping"]}
+{"text": "The jacket I ordered is too tight, starting an exchange.", "labels": ["shopping"]}
+{"text": "Anneme hediye olarak parfüm bakıyorum, önerin var mı?", "labels": ["shopping"]}
+{"text": "Costco run this weekend, need paper towels and coffee.", "labels": ["shopping"]}
+{"text": "Sepetteki kupon süresi bu gece bitiyor.", "labels": ["shopping"]}
+{"text": "Is the blue version of this backpack back in stock?", "labels": ["shopping"]}
+{"text": "Kredi kartı ekstrem 12.400 TL gelmiş, taksitlendireyim mi?", "labels": ["finance"]}
+{"text": "Moved $500 into my Roth IRA today.", "labels": ["finance"]}
+{"text": "Ev kredisi faizleri düşerse yapılandırma yapacağız.", "labels": ["finance"]}
+{"text": "Did the client payment clear yet?", "labels": ["finance"]}
+{"text": "Aylık aidat ve kira toplamı maaşın yarısını götürüyor.", "labels": ["finance"]}
+{"text": "Bitcoin dropped 8% overnight, should I sell?", "labels": ["finance"]}
+{"text": "Banka hesabımdan tanımadığım bir çekim yapılmış.", "labels": ["finance"]}
+{"text": "Splitwise says I owe you $23.50 for dinner.", "labels": ["finance"]}
+{"text": "Pasaportumun süresi dolmak üzere, yenilemem lazım.", "labels": ["travel"]}
+{"text": "Our flight to Barcelona got cancelled, rebooking now.", "labels": ["travel"]}
+{"text": "Bodrum'da denize sıfır bir otel bulduk.", "labels": ["travel"]}
+{"text": "Is a rental car worth it in Iceland?", "labels": ["travel"]}
+{"text": "Erken check-in için otele mail attım.", "labels": ["travel"]}
+{"text": "Train from Milan to Venice is only 2 hours.", "labels": ["travel"]}
+{"text": "Kayıp valiz formunu havalimanında doldurdum.", "labels": ["travel"]}
+{"text": "Packing list: adapter, sunscreen, passport copies.", "labels": ["travel"]}
+{"text": "Kolesterolüm yüksek çıktı, diyetisyene gideceğim.", "labels": ["health"]}
+{"text": "My allergist recommended a daily antihistamine.", "labels": ["health"]}
+{"text": "Bileğimi burktum, buz koyuyorum.", "labels": ["health"]}
+{"text": "Therapist appointment moved to Thursday 5pm.", "labels": ["health"]}
+{"text": "Göz doktoru yeni gözlük numaramı verdi.", "labels": ["health"]}
+{"text": "Started taking iron supplements for my anemia.", "labels": ["health"]}
+{"text": "Gece boyunca öksürükten uyuyamadım.", "labels": ["health"]}
+{"text": "The ER visit was for a minor concussion.", "labels": ["health"]}
+{"text": "Ödevimi teslim etmeyi unuttum, hocaya mail atmalıyım.", "labels": ["education"]}
+{"text": "Our chemistry teacher assigned a lab report due Monday.", "labels": ["education"]}
+{"text": "YKS'ye 120 gün kaldı, deneme sınavlarına başladım.", "labels": ["education"]}
+{"text": "I got accepted into the master's program!", "labels": ["education"]}
+{"text": "Coğrafya dersinde iklim tiplerini işledik.", "labels": ["education"]}
+{"text": "Study group meets in the library at 7.", "labels": ["education"]}
+{"text": "Burs başvurusu için transkript lazım.", "labels": ["education"]}
+{"text": "Can you quiz me on French irregular verbs?", "labels": ["education"]}
+{"text": "VS Code eklentisi yüklendikten sonra editör çöküyor.", "labels": ["tech"]}
+{"text": "Our SSL certificate expires tomorrow, renew it.", "labels": ["tech"]}
+{"text": "Excel makrosu çalışmıyor, hata 1004 veriyor.", "labels": ["tech"]}
+{"text": "How do I reset my router to factory settings?", "labels": ["tech"]}
+{"text": "Telefonda iki adımlı doğrulama kodu gelmiyor.", "labels": ["tech"]}
+{"text": "kubectl logs -f deploy/api --tail=100", "labels": ["tech"]}
+{"text": "Yeni SSD taktım ama BIOS görmüyor.", "labels": ["tech"]}
+{"text": "The app crashes on Android 14 when opening the camera.", "labels": ["tech"]}
+{"text": "Bu akşam mantı yapıyorum, yoğurdu sarımsaklı mı olsun?", "labels": ["food"]}
+{"text": "The bakery on 5th street makes amazing croissants.", "labels": ["food"]}
+{"text": "Kahvemi sütsüz ve şekersiz içiyorum.", "labels": ["food"]}
+{"text": "Chili needs to simmer for at least 2 hours.", "labels": ["food"]}
+{"text": "Pizzayı Domino's'tan mı söyleyelim, yoksa evde mi yapalım?", "labels": ["food"]}
+{"text": "Meal prepped chicken and rice for the whole week.", "labels": ["food"]}
+{"text": "Börek için yufkayı marketten aldım.", "labels": ["food"]}
+{"text": "Tried the new Thai place, the green curry was spicy!", "labels": ["food"]}
+{"text": "Hükümet yeni ekonomik paketi açıkladı.", "labels": ["news"]}
+{"text": "Wildfires force thousands to evacuate in California.", "labels": ["news"]}
+{"text": "AB liderleri Brüksel'de olağanüstü zirvede buluştu.", "labels": ["news"]}
+{"text": "Stocks fell sharply after the jobs report.", "labels": ["news"]}
+{"text": "Fenerbahçe derbide 2-1 galip geldi.", "labels": ["news"]}
+{"text": "A new study links microplastics to heart disease.", "labels": ["news"]}
+{"text": "Deprem bölgesinde konut inşaatı hızlandı.", "labels": ["news"]}
+{"text": "The president vetoed the spending bill.", "labels": ["news"]}
+{"text": "Kızım bugün ilk adımlarını attı! 🥹", "labels": ["personal"]}
+{"text": "Thanks for the birthday wishes, love you all.", "labels": ["personal"]}
+{"text": "Akşam sinemaya gidelim mi, ben bilet alırım.", "labels": ["personal"]}
+{"text": "Can you pick up the kids from school today?", "labels": ["personal"]}
+{"text": "Babaannemi ziyarete gittik, çok mutlu oldu.", "labels": ["personal"]}
+{"text": "Running 10 minutes late, save me a seat!", "labels": ["personal"]}
+{"text": "Yarın kahvaltıya bize gelin, özledik.", "labels": ["personal"]}
+{"text": "Happy anniversary my love ❤️", "labels": ["personal"]}
+{"text": "https://", "labels": []}
+{"text": "2026-12-13", "labels": []}
+{"text": "Untitled-1", "labels": []}
+{"text": "∑", "labels": []}
+{"text": "ok ok", "labels": []}
+{"text": "Ctrl+V", "labels": []}
+{"text": "--", "labels": []}
+{"text": "1234-5678", "labels": []}

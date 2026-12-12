@@ -1,6 +1,7 @@
 <script lang="ts">
   import Thumb from "$lib/Thumb.svelte";
   import { t } from "$lib/i18n.svelte";
+  import { TOPIC_NAMES } from "$lib/topics";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -128,6 +129,10 @@
   function reset() {
     view = listMode ? "search" : "ring";
     selected = 0;
+    if (topicRing) {
+      topicRing = false;
+      slices = topSlices;
+    }
     openSlice = null;
     items = [];
     shortcuts = [];
@@ -143,12 +148,33 @@
   async function loadSlices() {
     try {
       const info = await invoke<MenuInfo>("menu_slices");
-      slices = info.slices;
+      topSlices = info.slices;
+      slices = topicRing ? await invoke<SliceInfo[]>("topic_slices") : info.slices;
       project = info.project;
       listMode = info.view === "list";
     } catch (e) {
       error = String(e);
     }
+  }
+
+  // "Topics" dilimi konuların alt halkasını açar; geri (Esc, sağ tık) üst halkaya döner.
+  let topicRing = $state(false);
+  let topSlices: SliceInfo[] = [];
+
+  async function openTopicRing() {
+    try {
+      slices = await invoke<SliceInfo[]>("topic_slices");
+      topicRing = true;
+      selected = 0;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function closeTopicRing() {
+    topicRing = false;
+    slices = topSlices;
+    selected = Math.max(0, slices.findIndex((s) => s.id === "topics"));
   }
 
   // Cam görünümde açılışta halka yeniden çizilir (animasyon her açılışta oynar),
@@ -186,6 +212,10 @@
   async function openAt(index: number) {
     const slice = slices[index];
     if (!slice || slice.count === 0) return;
+    if (slice.id === "topics") {
+      await openTopicRing();
+      return;
+    }
     selected = index;
     try {
       items = await invoke<ClipSummary[]>("slice_items", { slice: slice.id });
@@ -239,10 +269,40 @@
   let pinValue = $state("");
   let pinError = $state<string | null>(null);
 
-  async function pasteWith(id: number, slice: string, alternate: boolean, pin: string | null) {
+  // Snippetteki `{input:Ad}` alanları: yapıştırmadan önce burada sorulur.
+  let inputAsk = $state<{ id: number; slice: string; alternate: boolean; names: string[]; values: string[] } | null>(
+    null,
+  );
+
+  function submitInputs() {
+    if (!inputAsk) return;
+    const ask = inputAsk;
+    const values = Object.fromEntries(ask.names.map((n, i) => [n, ask.values[i]]));
+    pasteWith(ask.id, ask.slice, ask.alternate, null, values);
+  }
+
+  async function pasteWith(
+    id: number,
+    slice: string,
+    alternate: boolean,
+    pin: string | null,
+    inputs: Record<string, string> | null = null,
+  ) {
+    if (slice === "snippets" && inputs === null) {
+      try {
+        const names = await invoke<string[]>("snippet_inputs", { id });
+        if (names.length > 0) {
+          inputAsk = { id, slice, alternate, names, values: names.map(() => "") };
+          return;
+        }
+      } catch (e) {
+        console.error("snippet inputs failed", e);
+      }
+    }
     try {
-      await invoke("paste_item", { id, slice, alternate, pin });
+      await invoke("paste_item", { id, slice, alternate, pin, inputs });
       pinAsk = null;
+      inputAsk = null;
     } catch (e) {
       const code = String(e);
       if (code === "pin-required" || code === "wrong-pin" || code === "pin-locked") {
@@ -605,6 +665,8 @@
       // Liste görünümünde geri: proje ekranından listeye, listeden kapat.
       if (view === "projects") startList();
       else close();
+    } else if (view === "ring" && topicRing) {
+      closeTopicRing();
     } else if (view === "ring") {
       close();
     } else if (view === "search" && openSlice) {
@@ -628,11 +690,12 @@
       return;
     }
     shiftHeld = e.shiftKey;
-    if (pinAsk) {
-      // PIN kutusu kendi tuşlarını işler; Esc vazgeçer ve menüyü kapatır.
+    if (pinAsk || inputAsk) {
+      // PIN ve snippet alanları kendi tuşlarını işler; Esc vazgeçer ve menüyü kapatır.
       if (e.key === "Escape") {
         e.preventDefault();
         pinAsk = null;
+        inputAsk = null;
         close();
       }
       return;
@@ -681,10 +744,11 @@
       } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
         e.preventDefault();
         selected = (selected - 1 + n) % n;
-      } else if (e.key === "PageDown") {
+      } else if (e.key === "PageDown" || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "d")) {
+        // Ctrl+D sonraki, Ctrl+A önceki sayfa (tekerlek gibi).
         e.preventDefault();
         goToPage(page + 1);
-      } else if (e.key === "PageUp") {
+      } else if (e.key === "PageUp" || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a")) {
         e.preventDefault();
         goToPage(page - 1);
       } else if (e.key === "Enter") {
@@ -786,6 +850,8 @@
     if (id === "project") return project ? `${project.icon ? project.icon + " " : ""}${project.name}` : t("Project");
     if (id === "vault") return "🔐 " + t("Vault");
     if (id === "snippets") return "✎ " + t("Snippets");
+    if (id === "topics") return "◇ " + t("Topics");
+    if (id.startsWith("topic-")) return t(TOPIC_NAMES[id.slice(6)] ?? id.slice(6));
     const name = slices.find((s) => s.id === id)?.name;
     return name ?? (LABELS[id] ? t(LABELS[id]) : id);
   }
@@ -827,7 +893,7 @@
 <main onwheel={onWheel} style:--hover={accent} class:closing>
   {#if pinAsk}
     <form
-      class="pin-ask"
+      class="panel pin-ask"
       onsubmit={(e) => {
         e.preventDefault();
         if (pinAsk) pasteWith(pinAsk.id, pinAsk.slice, pinAsk.alternate, pinValue);
@@ -837,7 +903,36 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label={t("Tucklet PIN")} />
       {#if pinError}<span class="pin-error">{pinError}</span>{/if}
-      <button type="submit" disabled={pinValue.length < 4}>{t("Paste")}</button>
+      <button type="submit" class="paste" disabled={pinValue.length < 4}>{t("Paste")}</button>
+    </form>
+  {/if}
+  {#if inputAsk}
+    <form
+      class="panel pin-ask input-ask"
+      onsubmit={(e) => {
+        e.preventDefault();
+        submitInputs();
+      }}
+    >
+      <span>📝 {t("Fill in the snippet")}</span>
+      {#each inputAsk.names as name, i (name)}
+        <label>
+          <span class="input-name">{name}</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input type="text" bind:value={inputAsk.values[i]} autofocus={i === 0} />
+        </label>
+      {/each}
+      <button
+        type="submit"
+        class="paste"
+        onkeydown={(e) => {
+          // Yapıştır düğmesindeyken bir Tab daha: yapıştırır (Shift+Tab geri gider).
+          if (e.key === "Tab" && !e.shiftKey) {
+            e.preventDefault();
+            submitInputs();
+          }
+        }}>{t("Paste")}</button
+      >
     </form>
   {/if}
   {#if view === "ring"}
@@ -1081,22 +1176,68 @@
 </main>
 
 <style>
-  .pin-ask {
+  /* PIN ve snippet alanları: menü paneli gibi görünür (görünümlerin .panel kuralları da uygulanır). */
+  .panel.pin-ask {
     position: fixed;
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
     z-index: 30;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 200px;
-    padding: 12px;
-    border-radius: 10px;
-    background: #fff;
-    color: #1b1b1b;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
-    font: 13px "Segoe UI Variable", "Segoe UI", sans-serif;
+    width: 220px;
+    height: auto;
+    max-height: 380px;
+    overflow-y: auto;
+    gap: 8px;
+    padding: 14px;
+    color: var(--fg);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+    font-size: 13px;
+  }
+  .panel.pin-ask > span:first-child {
+    font-weight: 600;
+  }
+  .panel.pin-ask input {
+    flex: none;
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 14px;
+    transition: border-color var(--t-fast);
+  }
+  .panel.pin-ask input:focus {
+    border-color: var(--hover);
+  }
+  .panel.pin-ask button.paste {
+    margin-top: 2px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--hover);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .panel.pin-ask button.paste:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .panel.pin-ask button.paste:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+  .panel.input-ask {
+    width: 260px;
+  }
+  .input-ask label {
+    display: grid;
+    gap: 3px;
+  }
+  .input-ask .input-name {
+    font-size: 12px;
+    color: var(--muted);
   }
   .notice {
     margin: 0 10px 4px;
