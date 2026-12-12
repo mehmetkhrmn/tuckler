@@ -1093,6 +1093,22 @@ pub fn toast_label(summary: &ClipSummary) -> &'static str {
 #[derive(Default)]
 struct ToastState(std::sync::atomic::AtomicU64);
 
+/// Kaydedilmeyen kopya için bildirim türü ve yazısı; yazı yoksa bildirim çıkmaz.
+/// Gizli sekme kendi bildirimini alır: kilit uyarısı değil, ama "Yine de kaydet" var.
+fn skip_toast(reason: &SkipReason) -> (&'static str, Option<&'static str>) {
+    match reason {
+        SkipReason::PasswordManager => ("skipped", Some("Password")),
+        SkipReason::PrivateBrowsing => ("private", Some("Copying is disabled in private tabs")),
+        SkipReason::Secret(kind) => ("skipped", Some(kind.label())),
+        _ => ("skipped", None),
+    }
+}
+
+/// Düğmeli bildirimler (şifre, gizli sekme) seçim için daha uzun açık kalır.
+fn toast_waits_for_a_choice(kind: &str) -> bool {
+    matches!(kind, "skipped" | "private")
+}
+
 /// Bildirimi imlecin sağ altında, odağı almadan gösterir ve süre dolunca gizler.
 /// Ana iş parçacığında çağrılmalıdır.
 #[cfg(windows)]
@@ -1104,7 +1120,7 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     let window = app.get_webview_window(TOAST_WINDOW).ok_or("toast window missing")?;
     // "skipped" ve "notice" aynı dar boyutta.
     let skipped = info.kind != "saved";
-    let warning = info.kind == "skipped";
+    let warning = toast_waits_for_a_choice(info.kind);
     // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
     if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
         return Ok(());
@@ -1116,6 +1132,10 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     if info.related > 0 {
         // 🔗 göstergesi için yer.
         lw += 48.0;
+    }
+    if info.kind == "private" {
+        // Uzun yazı ve "Save anyway" düğmesi için yer.
+        lw += 130.0;
     }
     if info.vault {
         // "Save to vault" düğmesi için yer.
@@ -1921,13 +1941,7 @@ pub fn run() {
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
-                            // Gizli sekme: yalnızca bilgi verilir, "Yine de kaydet" sunulmaz.
-                            let (kind, label) = match reason {
-                                SkipReason::PasswordManager => ("skipped", Some("Password")),
-                                SkipReason::PrivateBrowsing => ("notice", Some("Copying is disabled in private tabs")),
-                                SkipReason::Secret(kind) => ("skipped", Some(kind.label())),
-                                _ => ("skipped", None),
-                            };
+                            let (kind, label) = skip_toast(reason);
                             if let (Some(label), true) = (label, toasts.1) {
                                 let info = ToastInfo {
                                     kind,
@@ -2130,6 +2144,16 @@ mod tests {
         assert!(list.iter().any(|x| x.active && x.name == "Tez"));
         let json = serde_json::to_value(&list[0]).unwrap();
         assert!(json.get("isDefault").is_some());
+    }
+
+    #[test]
+    fn a_private_tab_copy_gets_its_own_toast_with_save_anyway() {
+        assert_eq!(skip_toast(&SkipReason::PrivateBrowsing), ("private", Some("Copying is disabled in private tabs")));
+        assert_eq!(skip_toast(&SkipReason::PasswordManager), ("skipped", Some("Password")));
+        assert_eq!(skip_toast(&SkipReason::Empty), ("skipped", None));
+        assert!(toast_waits_for_a_choice("private"));
+        assert!(toast_waits_for_a_choice("skipped"));
+        assert!(!toast_waits_for_a_choice("notice"));
     }
 
     #[test]

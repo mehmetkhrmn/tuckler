@@ -5,7 +5,7 @@
   import { t } from "$lib/i18n.svelte";
 
   type ToastInfo = {
-    kind: "saved" | "skipped" | "notice";
+    kind: "saved" | "skipped" | "notice" | "private";
     id: number | null;
     pinned: boolean;
     label: string;
@@ -129,6 +129,21 @@
           <path d="M11 13h2M5 9h14" stroke="#fff" stroke-width="1.6" />
         </svg>
         <span class="text">{t(info.label)}</span>
+      </div>
+    {:else if info.kind === "private"}
+      <!-- Gizli sekmeden kopya: kaydedilmedi, istersen tek tıkla kaydedilir. -->
+      <div class="toast skipped private" role="status" onmouseenter={() => hover(true)} onmouseleave={() => hover(false)}>
+        <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="1" y="1" width="22" height="22" rx="6" fill="#5b5b66" />
+          <circle cx="8.5" cy="13" r="2.6" fill="none" stroke="#fff" stroke-width="1.6" />
+          <circle cx="15.5" cy="13" r="2.6" fill="none" stroke="#fff" stroke-width="1.6" />
+          <path d="M11 13h2M5 9h14" stroke="#fff" stroke-width="1.6" />
+        </svg>
+        <span class="text">{saveError ? t("Could not save") : t(info.label)}</span>
+        {#if info.vault}
+          <button onclick={saveToVault} disabled={saving}>{t("Save to vault")}</button>
+        {/if}
+        <button onclick={saveAnyway} disabled={saving}>{t("Save anyway")}</button>
       </div>
     {:else if info.kind === "skipped"}
       <div
@@ -403,6 +418,12 @@
   :global([data-motion="on"]) .toast.skipped.notice {
     animation:
       hold 1500ms ease forwards,
+      var(--kf-enter) var(--mo-enter) var(--mo-ease);
+  }
+  /* Gizli sekme: düğme için uyarı kadar açık kalır ama sallanmaz, bir uyarı değil. */
+  :global([data-motion="on"]) .toast.skipped.private {
+    animation:
+      hold 5000ms ease forwards,
       var(--kf-enter) var(--mo-enter) var(--mo-ease);
   }
   :global([data-motion="on"]) .saved:hover .toast,
