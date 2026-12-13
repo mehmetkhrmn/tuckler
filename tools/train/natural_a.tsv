@@ -1,0 +1,364 @@
+prompt	Şu e-postaya üç farklı yanıt taslağı çıkar: biri reddeden, biri kabul eden, biri erteleyen.
+prompt	Bu SQL sorgusunu açıkla, her satırın ne yaptığını tek cümleyle yaz.
+prompt	Act as a travel agent and plan a 5 day itinerary in Morocco for a family with two toddlers.
+prompt	Give me 12 tagline options for a sustainable sneaker brand, each under 6 words.
+prompt	Bu metindeki yazım ve noktalama hatalarını düzelt, değişiklikleri kalın yaz.
+prompt	Turn these meeting notes into an action item list with owners and due dates.
+prompt	Bir çocuk masalı yaz: kahramanı utangaç bir kirpi, sonunda arkadaş edinsin.
+prompt	Rewrite the paragraph below at a 6th grade reading level.
+prompt	Sen bir diyetisyensin; bana yüksek proteinli, et içermeyen bir haftalık menü öner.
+prompt	Write a SQL query that returns the top 5 customers by total order value in 2024.
+prompt	Aşağıdaki şikayete müşteri hizmetleri ağzından özür dileyen bir cevap yaz.
+prompt	Pretend to be a job interviewer for a data analyst role and ask me one question at a time.
+prompt	Bu fikri bir yatırımcıya 60 saniyede anlatacak bir asansör konuşmasına çevir.
+prompt	Convert this JSON into a TypeScript interface.
+prompt	Lütfen bana Osmanlı tarihinden ilginç 7 bilgi ver, kaynak göstermeye çalış.
+prompt	Respond only in emojis from now on until I say stop.
+prompt	Bu ürün açıklamasını SEO uyumlu hale getir, anahtar kelime: bambu diş fırçası.
+prompt	Draft a polite follow-up message to a recruiter who hasn't replied in two weeks.
+prompt	Şu iki metni karşılaştır ve aralarındaki farkları madde madde yaz.
+prompt	You are an expert chess coach. Analyze this opening and suggest improvements.
+prompt	Bir doğum günü konuşması yaz, 30 yaşına giren en yakın arkadaşım için, biraz komik olsun.
+prompt	Generate 10 multiple choice questions about photosynthesis with answers.
+prompt	Bu cümleyi resmi bir dile çevir: abi rapor yarına yetişmez ya.
+prompt	Write a regex that matches Turkish license plates.
+prompt	Bana bu konuda devil's advocate ol ve fikrimin zayıf yanlarını söyle.
+prompt	Create a stable diffusion prompt for a watercolor painting of Istanbul at dusk.
+prompt	Aşağıdaki makaleden 5 tweet'lik bir flood hazırla.
+prompt	Explain the difference between TCP and UDP using a restaurant analogy.
+prompt	Rol yapalım: sen kaba bir müşterisin, ben de çağrı merkezi çalışanıyım.
+prompt	Make this resume bullet more impactful and quantify the result if possible.
+prompt	Şu kodu Rust'a çevir ve hata yönetimini Result ile yap.
+prompt	Write a short horror story in exactly 50 words.
+prompt	Bana bu yazının ana fikrini tek cümleyle söyle, sonra 3 alt başlık öner.
+prompt	Simulate a debate between Aristotle and Nietzsche about happiness.
+prompt	Lütfen şu listeyi önem sırasına göre yeniden düzenle ve gerekçeni kısaca yaz.
+prompt	Give step-by-step instructions as if I've never used Excel before.
+prompt	Bir kitap kulübü için tartışma soruları hazırla: Kürk Mantolu Madonna.
+prompt	Write a cold outreach email for a freelance web designer targeting local dentists.
+prompt	Bu sözleşme maddesini sade Türkçeyle açıkla, hukuk dili kullanma.
+prompt	Continue this story from where it stops, keep the same narrator voice.
+prompt	Kendini bir Linux terminali gibi davranacak şekilde ayarla, sadece komut çıktısı ver.
+prompt	List pros and cons of this business idea in a two-column table.
+prompt	Şarkı sözü yaz: yağmurlu bir İstanbul akşamı, hüzünlü ama umutlu.
+prompt	Answer as a pirate: what's the best way to learn programming?
+prompt	Bu ders notlarından 20 soruluk bir test oluştur, cevap anahtarı en sonda olsun.
+prompt	Give me a prompt I can use to get better answers from an AI about my fitness goals.
+prompt	Aşağıdaki veriyi analiz et ve en dikkat çekici üç eğilimi yaz.
+prompt	Write unit tests for the function below using pytest.
+prompt	Bir LinkedIn gönderisi yaz: yeni işime başladığımı duyuran, alçakgönüllü bir tonla.
+prompt	Paraphrase this text so it passes as my own writing style: casual and short.
+prompt	Bu hikâyeyi çizgi roman senaryosu formatına dönüştür, panel panel.
+prompt	Can you act as my accountability buddy and check in on my goals every message?
+prompt	Şunu bir tablo halinde özetle: ülke, başkent, nüfus, para birimi.
+prompt	Create a dungeon master intro for a D&D one-shot set in a flooded city.
+prompt	Bana sanki 5 yaşındaymışım gibi enflasyonu anlat.
+prompt	Rate this logo concept from 1 to 10 and explain your score.
+prompt	Bu metni sesli okumaya uygun hale getir, uzun cümleleri böl.
+prompt	Produce three title options and a meta description for this blog post.
+prompt	Yanıtlarını her zaman önce kısa özet, sonra detay şeklinde ver.
+prompt	Write me a bedtime meditation script, calm voice, about 3 minutes.
+prompt	ChatGPT gibi davranma, kısa ve net cevaplar ver, gereksiz nezaket yok.
+prompt	Turn this recipe into a shopping list grouped by aisle.
+prompt	Bu hata mesajını anlamama yardım et ve olası üç çözüm öner.
+prompt	Write a limerick about a forgetful robot.
+prompt	Bir sunum için 10 slaytlık iskelet çıkar: yapay zekâ ve eğitim.
+prompt	From now on, when I write a word, give me its etymology and two example sentences.
+prompt	Şu atasözlerinin İngilizce karşılıklarını bul.
+prompt	Outline a YouTube script about the history of coffee, with hooks every minute.
+work	Haftalık raporu cuma 16:00'ya kadar yöneticiye iletmemiz gerekiyor.
+work	Can someone take notes in the client call at 3? I'm presenting.
+work	Departmanlar arası koordinasyon toplantısı bu ay iptal edildi.
+work	The hiring freeze means we can't backfill Sam's position until Q2.
+work	Yeni CRM sistemine geçiş eğitimi salı ve perşembe öğleden sonra.
+work	Please review the slide deck before tomorrow's leadership sync.
+work	Müşteri sözleşmeyi imzaladı, proje resmen başlıyor.
+work	I'm blocked on the design approval, pinging the PM again.
+work	Ofis taşınması nedeniyle gelecek hafta herkes evden çalışacak.
+work	Our team retro surfaced too many meetings as the main pain point.
+work	Satın alma talebini sisteme girdim, müdür onayı bekleniyor.
+work	Timesheets need to be submitted by noon Friday.
+work	Yıl sonu primleri şubat maaşıyla ödenecekmiş.
+work	The partner agency missed another deadline, escalating to the account lead.
+work	Tedarikçi ile fiyat müzakeresi yarın 10'da Zoom'da.
+work	Let's sync after lunch about the roadmap priorities.
+work	İş ilanına 200'den fazla başvuru geldi, ön eleme yapmamız lazım.
+work	Payroll was processed early because of the holiday.
+work	Yönetim kurulu sunumu için finans ekibinden rakamlar bekleniyor.
+work	I accepted the offer, my start date is March 3rd.
+work	Kurumsal e-posta imzalarımız yeni logoyla güncellenmeli.
+work	The quarterly business review is scheduled with the client on the 12th.
+work	Çalışan memnuniyeti anketini doldurmayı unutmayın, anonim.
+work	My manager asked me to lead the migration project starting next sprint.
+work	Toplantı odası rezervasyonu yaptım, B blok 3. kat.
+work	Could you approve my PTO request for the 2nd and 3rd?
+work	Proje bütçesi yüzde 15 aşıldı, gerekçe raporu istendi.
+work	Customer escalations are up 20% since the policy change.
+work	Yeni gelen müdürle tanışma kahvaltısı pazartesi 9'da.
+work	The intern's last day is Friday, let's get a card.
+work	Fazla mesai ücretleri bu ay bordroya yansımamış.
+work	Please cc legal on anything involving the merger.
+work	Sözleşmeli çalışanların kartları dönem sonunda iptal edilecek.
+work	We need a volunteer to own the release notes this cycle.
+work	Bayi toplantısında yeni kampanya hedefleri paylaşıldı.
+work	My notice period is four weeks, so I'm here until the 28th.
+work	Raporda müşteri kaybı oranını ayrıca göster dedi genel müdür.
+work	Conference room projector is broken, use the TV in room 2.
+work	İşyerinde iş güvenliği eğitimi zorunlu, katılım listesi imzalanacak.
+work	I'll own the stakeholder update, you handle the vendor questions.
+work	Haftaya iki gün saha ziyaretim var, mailleri geç cevaplayabilirim.
+work	The new commission structure takes effect next quarter.
+work	Ekibe yeni bir analist katılıyor, masasını hazırlayalım.
+work	Can we push the go/no-go meeting to Wednesday?
+work	Performans görüşmesinde terfi konusunu açacağım.
+work	Shift swap approved, I'm working Saturday instead of Sunday.
+work	Şirket içi hackathon kayıtları bu cuma kapanıyor.
+work	Client feedback: they want the deliverable as a PDF, not slides.
+work	Mesai sonrası gelen işler için ayrı bir nöbet listesi yapılacak.
+work	Our department's headcount plan was approved for next year.
+work	Yöneticim bugün herkesin önünde beni övdü, çok iyi hissettim.
+work	Please don't schedule anything on Thursday mornings, that's focus time.
+work	Ortaklık anlaşması için hukuk birimi görüş yazacak.
+work	The warehouse team needs the updated shift roster by tonight.
+work	Aylık satış toplantısında bölge hedefleri revize edildi.
+work	Uploaded the signed timesheet to the HR portal.
+work	Yeni iş arkadaşım uzaktan çalışıyor, onu Slack kanalına ekledim.
+work	The audit team arrives Monday, have the documents ready.
+work	Müşteri ziyareti için şirket aracını rezerve ettim.
+work	Let's park this topic and bring it to the next steering committee.
+shopping	Halı yıkama makinesi kiralamak mı satın almak mı daha mantıklı?
+shopping	The jeans fit great, ordering a second pair in black.
+shopping	Sipariş numaram 48213, hâlâ kargoya verilmemiş.
+shopping	Coupon stacking isn't allowed on sale items, annoying.
+shopping	Bebek arabası alacağız, katlanabilir ve hafif olsun.
+shopping	Picked up a new frying pan at the outlet, half price.
+shopping	Kasada poşet parası istediler, bez çanta unuttum.
+shopping	Is it cheaper to buy the printer ink in bulk online?
+shopping	Kırmızı elbiseyi kargoya verdim, iade sürecini başlattım.
+shopping	Got the wrong color sofa delivered, they're sending a replacement.
+shopping	Hafta sonu AVM'de kış indirimleri başlamış.
+shopping	Comparing prices for the same blender on three sites.
+shopping	Mobilya mağazasında teslimat süresi 6 hafta dediler.
+shopping	Need a gift card for my nephew, maybe a game store.
+shopping	Manavdan iki kilo mandalina, bir demet maydanoz.
+shopping	The sales assistant was super helpful finding my size.
+shopping	Bu saat orijinal mi, satıcı yorumları şüpheli.
+shopping	Restocked on dish soap and paper towels at Costco.
+shopping	Kombi alacağız, hangi marka daha az arıza yapıyor?
+shopping	Package delayed again, now estimated for Monday.
+shopping	Sepete ekledim ama kargo ücreti ürün fiyatı kadar.
+shopping	Thinking of buying refurbished headphones to save money.
+shopping	Çamaşır makinesi teslim edildi, montajı yarın yapacaklar.
+shopping	Return window closes in 3 days, don't forget the box.
+shopping	Kampanyada iki al bir öde var, şampuan stoklayalım.
+shopping	Which mattress brand has the best trial period?
+shopping	Hediye paketi yaptırdım, kartını da yazdım.
+shopping	The pre-order ships in November according to the email.
+shopping	Spor ayakkabıda numara değişimi için mağazaya gittim.
+shopping	Bought a used bike on Marketplace for 120.
+shopping	Kitapçıda iki kitap aldım, biri indirimdeydi.
+shopping	The checkout page keeps failing at payment, gonna try later.
+shopping	Abonelik kutusunu iptal ettim, ürünler pahalı geliyordu.
+shopping	Do these curtains come in a longer length?
+shopping	Cep telefonuna kılıf ve ekran koruyucu sipariş ettim.
+shopping	Found the same lamp 20 dollars cheaper at another store.
+shopping	Market fişini kontrol ettim, bir ürün iki kere okutulmuş.
+shopping	Ordering school uniforms before they sell out again.
+shopping	Akıllı süpürge alsam mı, ev küçük ama tüy çok.
+shopping	Tracking says the parcel is at the local depot.
+shopping	Seçtiğim beden tükenmiş, stok bildirimi açtım.
+shopping	We need new towels, the old ones are falling apart.
+shopping	Pazar alışverişinde peynir ve zeytin aldım, toptancı ucuz.
+shopping	The flash sale ended before I could check out.
+shopping	Laptop için taksit seçeneklerine baktım.
+shopping	Buying a secondhand stroller from a neighbor.
+shopping	Kozmetik mağazasında yeni çıkan ruju denedim, aldım.
+shopping	Is the extended warranty worth it for a fridge?
+shopping	Tamirci yedek parçayı internetten sipariş etmemi söyledi.
+shopping	The Amazon order got split into three deliveries.
+shopping	Çocuğa doğum günü için lego seti bakıyoruz.
+shopping	Coupon for 15% off expires tonight, buy the boots?
+shopping	Kargo görevlisi kapıda yokken paketi komşuya bırakmış.
+shopping	Need to buy a new phone charger, the cable frayed.
+shopping	Kırtasiye listesinde boya kalemi ve makas da var.
+shopping	Window shopping downtown, nothing I really needed.
+shopping	Ev tekstili indiriminde nevresim takımı kaptım.
+shopping	The marketplace seller refunded me after the item never arrived.
+shopping	Ürünün kutusu hasarlı geldi, fotoğraf çekip bildirdim.
+shopping	Checking if the store price-matches online deals.
+finance	Bu ay kredi kartı ekstresi beklediğimden yüksek geldi.
+finance	Set up an automatic transfer of 200 to savings every payday.
+finance	Ev kredisinde sabit faiz mi değişken faiz mi seçmeli?
+finance	My bank charged me an overdraft fee for 3 dollars short.
+finance	Kardeşime borç verdiğim parayı geri istemek zor geliyor.
+finance	Retirement account statement came, balance up 8% this year.
+finance	Banka kartımı kaybettim, hemen kapattırdım.
+finance	Should I pay off debt or invest the bonus?
+finance	Yıllık gelir vergisi beyannamesi mart sonuna kadar.
+finance	The insurance claim payout finally hit my account.
+finance	Bütçe uygulaması abonelikler için ayda 600 TL harcadığımı gösterdi.
+finance	Need to transfer money to my landlord, what's his account number?
+finance	Hisse senedi portföyümü çeşitlendirmek istiyorum.
+finance	Interest on my savings is barely 1%, terrible.
+finance	Kredi notum düşük çıktı, sebebini anlamadım.
+finance	Pay the water bill before the 20th to avoid late fees.
+finance	Birikim hesabından acil durum fonu ayırdım, üç aylık masraf.
+finance	I owe my roommate 45 for utilities.
+finance	Bankanın mobil uygulamasında havale limiti düşük.
+finance	The crypto wallet balance dropped by half overnight.
+finance	Aidat ödemesi her ayın 5'inde, otomatik talimat verelim.
+finance	Filing taxes as a freelancer is so confusing.
+finance	Maaşıma zam geldi ama enflasyonun altında kaldı.
+finance	Got a loan pre-approval for the car.
+finance	Döviz bürosunda euro alış satış farkı çok yüksek.
+finance	Monthly spending report: dining out is the biggest category.
+finance	Kredi kartından nakit avans çekmek çok pahalıymış.
+finance	Remember to cancel the free trial before it charges.
+finance	Banka şubesinde hesap açmak için kimlik ve ikametgah istediler.
+finance	The quarterly estimated tax payment is due on the 15th.
+finance	Borçlarımı tek kalemde toplamak için kredi yapılandırması düşünüyorum.
+finance	Paid back the payday loan, never again.
+finance	Fatura ödemesi için banka otomatik ödeme talimatı oluşturdum.
+finance	Dividend payout came in, reinvesting it.
+finance	Ortak kasaya herkes ayda 500 TL koyacak.
+finance	My pension contributions are matched up to 5%.
+finance	Hesabımdan tanımadığım bir abonelik ücreti çekilmiş.
+finance	Need to update my bank details for direct deposit.
+finance	Bu yıl kiraya ödediğimiz toplam para dudak uçuklattı.
+finance	The ATM ate my card, calling the bank tomorrow.
+finance	Yatırım fonlarında yönetim ücretleri ne kadar?
+finance	Sent you 25 for the gas, check your account.
+finance	Kredi kartı aidatını iade ettirmek için bankayı aradım.
+finance	Household budget meeting: we need to cut 300 a month.
+finance	Altın hesabındaki gramlar bu ay arttı.
+finance	The invoice from the plumber is 380, paying by transfer.
+finance	Taksitli alışverişlerin toplamı limiti zorluyor.
+finance	Compound interest calculator says I'll have 50k by 40.
+finance	Eşimle ortak hesabın şifresini değiştirdik.
+finance	Got charged twice for the same transaction, disputing it.
+finance	Para birimi değişince faturalar da arttı.
+finance	Rent increase of 12% starting next lease.
+finance	Bankadaki vadeli mevduat süresi doldu, yeniden bağlayayım mı?
+finance	Saving up for a house deposit, 18 months to go.
+finance	Harçlığını kendi yönetsin diye çocuğa banka kartı açtık.
+finance	The accountant needs last year's receipts by Friday.
+finance	Kredi taksiti bu ay ertelendi, faiz işliyor mu?
+finance	Bill reminder: phone, internet and streaming due this week.
+travel	Uçağa binerken biniş kartını telefondan gösterdim.
+travel	Our hotel upgraded us to a sea view room for free!
+travel	Vizesiz gidilebilecek yakın ülkeler hangileri?
+travel	Train strike in France, need a backup plan for Lyon.
+travel	Bavul 23 kiloyu geçmiş, fazla bagaj ücreti ödedik.
+travel	Which terminal does the Lufthansa flight leave from?
+travel	Karadeniz turunda yayla gezisi de var mı?
+travel	Renting a campervan for a week in New Zealand.
+travel	Otel rezervasyonu iptal edilirse ücret iadesi oluyor mu?
+travel	Jet lag is killing me, slept at 5am local time.
+travel	Bodrum'a arabayla gideceğiz, yolda nerede mola verelim?
+travel	The cruise stops in Santorini for just 8 hours.
+travel	Biletimi yanlış güne almışım, değişiklik ücreti istiyorlar.
+travel	Is it safe to drink tap water in Mexico City?
+travel	Havalimanına metroyla gitmek daha hızlı.
+travel	We got stuck at the border crossing for three hours.
+travel	Yurt dışında telefon için roaming paketi aldım.
+travel	Best time to visit Iceland for the northern lights?
+travel	Gece otobüsü molada 20 dakika durdu.
+travel	The resort has an all-inclusive package with airport transfer.
+travel	Valizim Frankfurt'ta kalmış, ertesi gün getireceklermiş.
+travel	Checking out by 11, can we leave bags at reception?
+travel	Kruvaziyer gemisinde kamaramız penceresiz çıktı.
+travel	Need an international driving permit for Japan?
+travel	Tren biletleri tükenmiş, uçakla gitmek zorundayız.
+travel	Exploring the old town on foot, the cobblestones are brutal.
+travel	Pasaportumu otelin kasasında bıraktım.
+travel	Booked a guided tour of Petra for Tuesday morning.
+travel	Gidiş dönüş uçak bileti fiyatları bayramda ikiye katlanmış.
+travel	Travel insurance covers trip cancellation, right?
+travel	Kamp alanına geç vardık, çadırı karanlıkta kurduk.
+travel	Our flight got diverted to another airport because of fog.
+travel	Venedik'te gondol turu çok pahalı ama değer.
+travel	Hotel breakfast is included, starts at 7.
+travel	Yurt dışı seyahat sağlık sigortası yaptırmayı unutma.
+travel	Took the overnight sleeper train to Vienna.
+travel	Taksiye havalimanından şehir merkezine 900 TL verdik.
+travel	Can we check in online 24 hours before departure?
+travel	Hostelde ortak odada kaldık, ucuz ama gürültülü.
+travel	Driving the Pacific Coast Highway next month.
+travel	Aktarmalı uçuşta bagaj direkt varış noktasına mı gider?
+travel	The tour bus leaves the hotel at 6:45 sharp.
+travel	Balayı için Maldivler mi Bali mi?
+travel	Hiking the Lycian Way, day 4, legs are dead.
+travel	Gümrükte valizimi açtırdılar.
+travel	Airport lounge access came with the credit card.
+travel	Erken rezervasyon indirimiyle tatili ucuza getirdik.
+travel	The ferry to Bozcaada takes about 35 minutes.
+travel	Şehir turu otobüsünde kulaklıkla rehber dinledik.
+travel	Seat 14C, near the wing, boarding group 3.
+travel	Oteldeki klima çalışmıyor, oda değiştirmek istedik.
+travel	We're backpacking through Vietnam for three weeks.
+travel	Kayak tatili için Uludağ'da otel bulamadık.
+travel	The visa on arrival costs 35 dollars cash.
+travel	Uçuş saatini öğrenmek için PNR kodunu gir.
+travel	Ski pass for 3 days is more than the hotel.
+travel	Tatilde kiraladığımız araba yolda kaldı.
+travel	Passport renewal takes 6 weeks, check expiry before booking.
+health	Üç gündür kulak ağrım var, gece uyutmuyor.
+health	The physio gave me exercises for my shoulder.
+health	Kan şekerim açlıkta 130 çıktı, endokrinolog önerdi.
+health	Booked my annual checkup for next Tuesday.
+health	Çocuğun ateşi düşmüyor, acile gidiyoruz.
+health	I think I pulled a muscle in my neck sleeping.
+health	Diş eti kanamasıyla ilgili periodontoloğa gideceğim.
+health	New prescription: one pill every morning on an empty stomach.
+health	Depresyon için terapiye başladım, iyi geliyor.
+health	The eye doctor dilated my pupils, can't drive for a few hours.
+health	Fıtık ameliyatı sonrası fizik tedaviye başladım.
+health	My asthma flares up whenever the pollen count is high.
+health	Laboratuvar sonuçlarında karaciğer değerleri yüksek.
+health	Covid test came back negative, still feel awful.
+health	Doktor bel fıtığı için MR istedi.
+health	Should I get the shingles vaccine at 50?
+health	Kolumda kızarıklık ve kaşıntı var, alerji olabilir.
+health	Nurse said to keep the wound dry for 48 hours.
+health	Hamileliğin 20. haftasında detaylı ultrason yapıldı.
+health	Can't shake this cough for two weeks now.
+health	Sigarayı bırakmak için nikotin bandı kullanıyorum.
+health	Chest tightness during runs, the cardiologist wants an ECG.
+health	Romatizma ağrıları soğukta artıyor.
+health	My tinnitus is worse after concerts.
+health	Göz kuruluğu için yapay gözyaşı damlası önerdi.
+health	Broke my wrist skateboarding, cast for six weeks.
+health	Psikiyatrist ilacın dozunu artırdı.
+health	The pediatrician said the baby's weight is on track.
+health	Böbrek taşı ağrısı yüzünden gece acile gittim.
+health	Feeling dizzy and nauseous since this morning.
+health	Diyabet hastası olduğum için ayak bakımı önemli.
+health	Got my wisdom teeth out, face is swollen.
+health	Kemoterapinin üçüncü kürü yarın.
+health	Physical therapy for my knee after the ACL tear.
+health	Tiroid ilacını aç karnına almam gerekiyormuş.
+health	Allergic reaction to the new antibiotic, stopped taking it.
+health	Uykusuzluk yüzünden gün içinde odaklanamıyorum.
+health	The mammogram results came back clear.
+health	Ayağımda nasır oluştu, yürürken acıyor.
+health	Need to refill my blood pressure medication.
+health	Sinüzit yine azdı, burnum tıkalı.
+health	Recovering from food poisoning, only eating toast.
+health	Hastanede yatan hastalar için ziyaret saatleri değişmiş.
+health	My heart rate monitor shows resting HR of 95, is that high?
+health	Bebeğin ishali için doktor ağızdan sıvı önerdi.
+health	Physician referred me to a neurologist for the headaches.
+health	Spor yaparken dizimde ağrı başladı, menisküs olabilir.
+health	Cast came off today, arm looks so thin.
+health	Grip aşısı için aile hekimine randevu aldım.
+health	Anxiety has been bad this week, using breathing exercises.
+health	Kolesterol ilacına başlamam gerekebilir dedi doktor.
+health	Pharmacist said not to mix it with alcohol.
+health	Diz protezi ameliyatı sonrası yürüteçle yürüyorum.
+health	Woke up with a stiff neck and a pounding headache.
+health	Hastane randevusu için MHRS'den yer bulamıyorum.
+health	The ER triage nurse took my vitals right away.
+health	Bağırsak sorunlarım için gastroenterolojiye gideceğim.
+health	Started a course of iron supplements for anemia.
+health	Gözümde arpacık çıktı, sıcak kompres yapıyorum.
+health	Mental health day today, staying home to rest.

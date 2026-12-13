@@ -1,0 +1,358 @@
+education	Final sınavları ocağın ikinci haftasında başlıyor.
+education	Got a B+ on the midterm, better than expected.
+education	Ödev teslim sistemi çöktü, hocaya mail attım.
+education	Applying to master's programs in Germany this fall.
+education	Okul servisi sabah 7:15'te geçiyor.
+education	The teacher sent home a note about the reading log.
+education	Üniversite tercih listemi hazırlarken çok kararsız kaldım.
+education	Studying for the bar exam is a full-time job.
+education	Dershane ücretleri bu yıl çok artmış.
+education	My research paper got accepted to the conference!
+education	Hocanın ofis saatleri salı 14-16 arası.
+education	Need to pick electives for next semester.
+education	Matematik öğretmeni ek ders verecekmiş, sınava hazırlık.
+education	Our school is switching to a four-day week.
+education	Lise kayıtları için gerekli belgeleri topladım.
+education	The online course certificate finally came through.
+education	Yüksek lisans tezimin savunma tarihi belli oldu.
+education	Studying abroad in Spain for a semester next year.
+education	Çocuğun karnesinde Türkçe notu düşük çıktı.
+education	My tutor says my essay structure has improved.
+education	Akademik takvime göre bahar dönemi şubat 17'de başlıyor.
+education	Lab report is due before the next practical session.
+education	Kampüste yurt başvuruları açıldı.
+education	The kindergarten has a parent volunteer day.
+education	ALES sınavında sayısal bölümde zorlandım.
+education	I'm auditing a philosophy class just for fun.
+education	Öğrenci kulübünde münazara takımına katıldım.
+education	The school canceled classes due to the snowstorm.
+education	Doktora başvurusu için niyet mektubu yazıyorum.
+education	Learning Japanese on weekends, hiragana is done.
+education	Sınıf öğretmeni velilerle WhatsApp grubu kurdu.
+education	Our professor uploaded the lecture recordings late.
+education	Bu dönem 7 ders aldım, çok yoğun.
+education	Graduation photos are scheduled for May 10th.
+education	Öğrenci affı çıkarsa okula geri dönebilirim.
+education	Need help understanding derivatives for calculus homework.
+education	İngilizce hazırlık sınıfını geçemedim, tekrar edeceğim.
+education	The university library extended its hours for exams.
+education	Burs başvuru sonuçları önümüzdeki hafta açıklanacak.
+education	My kid's science fair project is a volcano, of course.
+education	Okulda kantin fiyatları çok yüksek dedi oğlum.
+education	The professor offered extra credit for attending the seminar.
+education	Online eğitim platformunda yazılım kursu aldım.
+education	Wrote 3,000 words of my dissertation today.
+education	Mesleki yeterlilik sınavına çalışıyorum.
+education	The teacher asked parents to help with spelling practice.
+education	Ders programı değişti, cuma günleri boşum.
+education	I'm TA'ing an intro to economics class this semester.
+education	Okul gezisi için izin belgesi imzalanacak.
+education	Taking the GRE in two weeks, vocab is my weak spot.
+education	Fakülte dekanı mezuniyet konuşması yapacak.
+education	The homeschooling curriculum we use is very hands-on.
+education	Ortaokul için LGS hazırlığına başladık.
+education	Our study group meets in the library every Thursday.
+education	Akademik danışmanımla ders seçimini konuştum.
+education	Plagiarism check flagged my citations, need to fix them.
+education	Ödevde kaynakça APA formatında olmalıymış.
+education	The school board voted to extend recess.
+education	Yabancı dil kursuna kaydoldum, A2 seviyesinden başlıyorum.
+education	Reading comprehension test results were sent to parents.
+tech	Bilgisayar mavi ekran verip yeniden başlıyor.
+tech	TypeError: cannot read properties of undefined (reading 'map').
+tech	Telefonun şarjı çok çabuk bitiyor, pil sağlığı yüzde 78.
+tech	The database migration locked the users table for 10 minutes.
+tech	Modem ışıkları turuncu yanıyor, internet yok.
+tech	How do I set up SSH keys for GitHub?
+tech	Windows güncellemesinden sonra ses kartı tanınmıyor.
+tech	Our CI pipeline is failing on the lint step.
+tech	Akıllı TV uygulamaları açılmıyor, yazılım güncellemesi lazım.
+tech	Memory leak in the Node service, RSS keeps climbing.
+tech	Harici disk bilgisayarda görünmüyor.
+tech	Need to configure CORS on the backend for the new domain.
+tech	Outlook her açılışta şifre soruyor.
+tech	The load balancer health check keeps failing.
+tech	Laptopun fanı çok gürültülü, termal macun değişmeli.
+tech	Can't connect to the database: connection refused on port 5432.
+tech	Bulut yedeklemesi yüzde 99'da takıldı.
+tech	The iOS build fails after upgrading Xcode.
+tech	Ekran kartı fiyatları düşmüş, sistemi toplamayı düşünüyorum.
+tech	Segmentation fault when running the C program with large input.
+tech	E-posta hesabım hacklenmiş, şifreyi değiştirdim.
+tech	Redis cache is returning stale data after the deploy.
+tech	Telefon ekranı dokunmatik tepki vermiyor.
+tech	Set up a cron job to back up the database nightly.
+tech	Linux'ta bir klasörün izinlerini nasıl değiştiririm?
+tech	The website's SSL shows as not secure in Chrome.
+tech	Yazılım lisansı süresi dolmuş, program açılmıyor.
+tech	Kotlin coroutine is blocking the main thread.
+tech	Wi-Fi şifresini unuttum, modemin arkasında yazıyor mu?
+tech	Unit tests pass locally but fail on the build server.
+tech	Bilgisayar çok yavaşladı, başlangıçta çok program açılıyor.
+tech	Need to upgrade the Kubernetes cluster to 1.30.
+tech	USB bellek yazmaya karşı korumalı diyor.
+tech	The API rate limit is 100 requests per minute.
+tech	Google hesabıma giriş yapamıyorum, doğrulama SMS'i gelmiyor.
+tech	Our Terraform state got corrupted, restoring from backup.
+tech	Kulaklığın bir tarafından ses gelmiyor.
+tech	Webpack build is taking 4 minutes, need to optimize.
+tech	Ofisteki ağ yazıcısına sürücü yükleyemiyorum.
+tech	The mobile app crashes on Android 14 when opening the camera.
+tech	Sabit diskte bozuk sektör var, verileri yedekle.
+tech	Merge conflict in package-lock.json again.
+tech	Akıllı ev sistemi internet kesilince çalışmıyor.
+tech	DNS propagation can take up to 48 hours.
+tech	Bilgisayar virüs kaptı, tarayıcı reklam açıyor.
+tech	The Python virtualenv can't find the installed packages.
+tech	Monitörde ölü piksel var, garantiye gönderdim.
+tech	Elasticsearch query returns no hits for Turkish characters.
+tech	Telefonumu güncelledim, bazı uygulamalar çalışmıyor.
+tech	Rolled back the release after the 500 errors spiked.
+tech	Klavye ve mouse kablosuz bağlantısı kopuyor.
+tech	How do I fix 'permission denied (publickey)' on git clone?
+tech	Bulut sunucusunun faturası beklenenden yüksek geldi.
+tech	The cron job ran twice because of daylight saving time.
+tech	Tablet şarj olmuyor, kablo mu bozuk port mu?
+tech	Our Slack integration stopped posting notifications.
+tech	Excel dosyası açılırken bozuk olduğunu söylüyor.
+tech	Firmware update bricked the router.
+food	Akşama fırında karnıyarık yapacağım.
+food	This bakery's croissants are flakier than anywhere in Paris.
+food	Mercimek köftesine ne kadar bulgur koymak lazım?
+food	Ordered sushi for the team lunch.
+food	Ekmek mayası tutmadı, hamur hiç kabarmadı.
+food	Best way to reheat leftover pizza without it getting soggy?
+food	Kahvaltıya simit, beyaz peynir ve domates.
+food	The new taco truck downtown is amazing.
+food	Pilavım hep lapa oluyor, suyunu nasıl ayarlarım?
+food	Made banana bread with overripe bananas.
+food	Restoranda servis çok yavaştı ama yemekler lezzetliydi.
+food	Can I substitute yogurt for sour cream in this recipe?
+food	Annemin yaptığı içli köfteyi kimse yapamaz.
+food	Grilling burgers this weekend, who's bringing buns?
+food	Zeytinyağlı fasulye için domates salçası şart mı?
+food	Tried oat milk in my latte, not bad.
+food	Yemek siparişinde tatlıyı unutmuşlar.
+food	The chef's tasting menu had seven courses.
+food	Sütlaç yaparken pirinç tencereye yapıştı.
+food	Homemade pasta takes forever but it's worth it.
+food	Kurban etini nasıl pişirelim, kavurma mı?
+food	Vegan options at that restaurant are limited.
+food	Çorba için tavuk suyu hazırladım, dondurucuya koydum.
+food	Pancakes for breakfast, with blueberries.
+food	Döner mi lahmacun mu, karar veremedim.
+food	The soup needs more salt and a squeeze of lemon.
+food	Kurabiye hamuru buzdolabında dinlenmeli mi?
+food	Fermenting kimchi at home, smells strong.
+food	Akşam misafir gelecek, mezeler hazır.
+food	Coffee beans from Ethiopia have a fruity taste.
+food	Mantarlı risotto yaptım, peynir yerine besin mayası koydum.
+food	Dinner reservation at the Italian place at 8.
+food	Fırında makarna üstüne kaşar rendeleyin.
+food	Best spices for roasted vegetables?
+food	Lokantada günün yemeği kuru fasulyeydi.
+food	This chili recipe uses three kinds of beans.
+food	Tatlı krizine karşı evde kek yaptım.
+food	Brought homemade dumplings to the potluck.
+food	Bal kabağı tatlısı için şeker oranı ne olmalı?
+food	The burger joint has a secret menu item.
+food	Hamsi tava için mısır unu kullan.
+food	Eating more salads this week, need dressing ideas.
+food	Börekçide su böreği tükenmiş.
+food	Smoked brisket for 12 hours on the grill.
+food	Sabah kahvemi Türk kahvesi olarak içiyorum.
+food	Trying intermittent fasting, skipping breakfast.
+food	Dolmalık biberleri pazardan seçtim.
+food	The dessert menu had a matcha tiramisu.
+food	Mutfakta kokan şey yanmış soğan mı?
+food	How long should I marinate chicken thighs?
+food	Pazar kahvaltısında gözleme ve ayran.
+food	The wine bar does great small plates.
+food	Kiraz reçeli kaynatırken taşırdım.
+food	Our favorite pho place closed down.
+food	Yemek tarifinde 2 su bardağı un yazıyor, hangi bardak?
+food	Picnic menu: sandwiches, fruit, lemonade.
+food	Etli nohut için nohutu akşamdan ıslatmayı unuttum.
+food	The pastry chef recommended the lemon tart.
+food	Tavuk sote için hangi sebzeler gider?
+food	Ice cream shop has a new pistachio flavor.
+news	Hükümet yeni ekonomik paketi açıkladı.
+news	Protesters gathered outside parliament overnight.
+news	Şiddetli fırtına nedeniyle okullar tatil edildi.
+news	The election debate drew record viewership.
+news	Yeni anayasa taslağı mecliste görüşülecek.
+news	Earthquake of magnitude 6.1 struck off the coast.
+news	Merkez Bankası politika faizini 250 baz puan artırdı.
+news	A ceasefire was announced after weeks of fighting.
+news	Ünlü futbolcu transfer rekoru kırdı.
+news	Scientists warn this summer could be the hottest on record.
+news	Belediye başkanı yolsuzluk iddiasıyla gözaltına alındı.
+news	The stock market closed at an all-time high.
+news	Sel felaketinde can kaybı artıyor.
+news	The president will address the nation tonight.
+news	Yeni nüfus sayımı sonuçları açıklandı.
+news	Major outage hits cloud services across Europe.
+news	Türkiye ile Yunanistan arasında yeni anlaşma imzalandı.
+news	A rare painting was stolen from the museum.
+news	Otomobil fiyatlarına yeni ÖTV düzenlemesi geldi.
+news	The health ministry confirmed a new outbreak.
+news	Kar yağışı nedeniyle köy yolları kapandı.
+news	Lawmakers passed the bill after a long debate.
+news	Uzay ajansı Ay'a yeni bir görev gönderdi.
+news	Police arrested suspects in the bank robbery.
+news	Eğitim Bakanlığı müfredatta değişikliğe gitti.
+news	A tsunami warning was lifted after a few hours.
+news	Yangın ormanlık alanda kontrol altına alındı.
+news	The Olympic committee announced the host city.
+news	İşsizlik oranı yüzde 9'a geriledi.
+news	Wildlife officials report a rise in bear sightings.
+news	Gazeteci tutuklanmasına tepki büyüyor.
+news	Gas prices hit a three-year low.
+news	Trafik kazasında iki kişi hayatını kaybetti.
+news	The tech company faces an antitrust lawsuit.
+news	Yeni köprü bugün törenle açıldı.
+news	Heavy snowfall disrupted flights across the northeast.
+news	Sağlık çalışanları iş bırakma eylemi yaptı.
+news	The diplomatic talks broke down without agreement.
+news	Kültür Bakanlığı yeni müze projesini duyurdu.
+news	Researchers discovered a new species of frog in Peru.
+news	Enflasyon verileri beklentilerin üzerinde geldi.
+news	The city council approved the new bike lanes.
+news	Doğalgaz zammı mutfağı da etkileyecek.
+news	A cyberattack disrupted hospital systems nationwide.
+news	Ünlü oyuncu hayatını kaybetti, sanat dünyası yasta.
+news	Volcano eruption forced thousands to evacuate.
+news	Yeni seçim kanunu teklifi meclise sunuldu.
+news	The court sentenced the former minister to prison.
+news	Hayvan hakları yasası değişikliği tartışma yarattı.
+news	Exports rose 12% compared to last year.
+news	Yerel seçimlerde muhalefet büyük şehirleri kazandı.
+news	A heatwave triggered power cuts in several regions.
+news	Dünya Sağlık Örgütü yeni bir uyarı yayınladı.
+news	The airline announced it is filing for bankruptcy.
+news	Toplu taşımada yeni tarife yarın başlıyor.
+news	The festival was canceled due to security concerns.
+news	Polis, maç sonrası çıkan olaylarda 30 kişiyi gözaltına aldı.
+news	Global leaders met to discuss the refugee crisis.
+news	Kira artış sınırı bir yıl daha uzatıldı.
+news	The housing market cooled for the third month in a row.
+personal	Babamın ameliyatı iyi geçti, çok rahatladık.
+personal	Love you, sleep well 💕
+personal	Akşam yemeğine bize gelir misiniz, annem de burada.
+personal	Our wedding anniversary dinner is booked!
+personal	Kardeşimle bayramda memlekete gideceğiz.
+personal	Can you feed the cat while I'm away this weekend?
+personal	Çocuklar bugün parkta çok eğlendi.
+personal	I'm so proud of you for finishing the marathon!
+personal	Doğum gününü unuttum diye bana küsmüş.
+personal	Family group chat is planning a reunion in August.
+personal	Teyzemlerde kahvaltıya davetliyiz.
+personal	Thanks for the birthday wishes everyone 🥳
+personal	Kızım ilk kez bisiklet sürdü, mutluluktan ağladım.
+personal	We broke up last night, I don't want to talk about it.
+personal	Annem telefonda yine evlilik konusunu açtı.
+personal	Let's FaceTime tonight, the kids want to say hi.
+personal	Arkadaşımın bebeği doğdu, hastaneye ziyarete gidiyoruz.
+personal	My best friend is moving to another city, I'm devastated.
+personal	Nişan için yüzük bakmaya başladım, ona söyleme!
+personal	Dad's 60th birthday party is a surprise, keep it quiet.
+personal	Komşumuzun kedisi bizim balkona yerleşti.
+personal	Missing you a lot today, come home soon.
+personal	Kuzenimin kına gecesi cuma akşamı.
+personal	Can you remind Grandpa to take his pills?
+personal	Oğlum okulda arkadaşıyla kavga etmiş.
+personal	Date night tomorrow, I booked a table.
+personal	Babaannem yaşlılık yüzünden artık yalnız kalamıyor.
+personal	Happy Mother's Day mom, you're the best ❤️
+personal	Evcil hamsterımız bu sabah öldü, çocuklar çok üzgün.
+personal	Are you free this weekend? Let's catch up.
+personal	Eşimin terfisini kutlamak için küçük bir parti yapıyoruz.
+personal	I said some things I regret, can we talk?
+personal	Annemle babam 40. evlilik yıldönümlerini kutluyor.
+personal	The twins turn three on Sunday!
+personal	Sevgilime sürpriz hafta sonu kaçamağı planladım.
+personal	Our dog learned to open the fridge, help 😂
+personal	Kardeşimle aramız bozuk, barışmak istiyorum.
+personal	Text me when you get home safe.
+personal	Bugün düğün fotoğraflarımız geldi, çok güzel olmuş.
+personal	Mom's moving in with us next month.
+personal	Arkadaşlar akşam halı sahaya gidiyoruz, gelen?
+personal	My girlfriend said yes!! We're engaged!
+personal	Dedem bize gençlik hikâyelerini anlattı.
+personal	Sorry I missed your call, was putting the baby down.
+personal	Yeğenim için doğum günü pastası sipariş ettim.
+personal	My parents are getting divorced, it's a lot.
+personal	Akşam annemleri arayalım, uzun zamandır konuşmadık.
+personal	We're expecting a baby girl in April!
+personal	En yakın arkadaşımın düğününde sağdıç olacağım.
+personal	Can't wait to see you at Christmas 🎄
+personal	Babamla balık tutmaya gittik, hiç tutamadık ama güzeldi.
+personal	My brother finally passed his driving test.
+personal	Çocukların bakıcısı hastalanmış, yarın kim bakacak?
+personal	Our neighbors invited us to their housewarming.
+personal	Seni çok özledim, ne zaman görüşürüz?
+personal	Grandma turned 90 today, the whole family came.
+personal	Eşim bugün işten erken geldi, sürpriz yaptı.
+personal	Hey babe, running late, start dinner without me.
+personal	Annem yine bana kazak örmüş.
+personal	Proud aunt moment: my niece won the spelling bee!
+-	tamam abi
+-	got it
+-	09:00
+-	https://docs.example.org/page/2
+-	yes
+-	no problem
+-	Kopyala yapıştır.
+-	thanks a lot
+-	12.5
+-	ok
+-	Anladım.
+-	what time is it
+-	sesini aç
+-	skip this song
+-	pause the music
+-	hava yarın yağmurlu mu
+-	turn on the bedroom fan
+-	set the alarm for 5 am
+-	ışıkları kapat
+-	Aynen öyle.
+-	lol
+-	haha tamam
+-	see above
+-	Peki.
+-	Bilmiyorum.
+-	maybe later
+-	test test 123
+-	qwerty
+-	???
+-	...
+-	👍
+-	Evet.
+-	no
+-	Hayır.
+-	Olabilir.
+-	what's the date today
+-	kaç gün kaldı
+-	remind me in an hour
+-	saat 3'te hatırlat
+-	next song please
+-	Teşekkürler!
+-	you too
+-	Görüşürüz.
+-	how are you
+-	İyiyim, sen?
+-	never mind
+-	Boş ver.
+-	sounds fine to me
+-	Neyse.
+-	copy that
+-	Şaka yapıyorum.
+-	same here
+-	abc123
+-	0.75
+-	12/05/2025
+-	Lütfen bekleyiniz.
+-	Ok, done.
+-	Haklısın.
+-	who sings this song
+-	Bu ne ya?

@@ -197,6 +197,49 @@
   }
 }
 
+/* 8-bit (Arcade): sprite gibi dört kademede büyür, bir kez göz kırpıp yerine oturur. */
+:root[data-anim="bit"] {
+  --kf-enter: mo-bit-enter;
+  --kf-item: mo-bit-item;
+  --mo-enter: 280ms;
+  --mo-item: 200ms;
+  --mo-ease: steps(4, end);
+  --stagger: 40ms;
+}
+@keyframes mo-bit-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(0.8);
+  }
+  60% {
+    opacity: 0.2;
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes mo-bit-item {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-4px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
 /* Daktilo (Terminal): soldan sağa adım adım açılır, imleç yazıyormuş gibi. */
 :root[data-anim="type"] {
   --kf-enter: mo-type-enter;

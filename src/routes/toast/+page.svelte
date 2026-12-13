@@ -189,7 +189,7 @@
       onmouseleave={() => hover(false)}
     >
     <div class="toast" class:open class:asking={info.topic_ask.length > 0} role="status">
-      <!-- Tucklet logosu: kıvrık köşeli pano kâğıdı -->
+      <!-- Tuckler logosu: kıvrık köşeli pano kâğıdı -->
       <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
         <path d="M7 6.5h7.5L17 9v8.5H7z" fill="#fff" />

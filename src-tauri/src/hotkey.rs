@@ -475,7 +475,7 @@ mod win {
         MAPVK_VK_TO_VSC, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
+        CallNextHookEx, GetForegroundWindow, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
         KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_TIMER,
         WM_SYSKEYUP,
     };
@@ -555,6 +555,23 @@ mod win {
         unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
     }
 
+    /// Ctrl+V ya da Shift+Insert: yapıştırılan pencere hatırlanır (yapıştır → kopyala
+    /// bağı, relate.rs). Tuşun kendisi engellenmez; yalnızca kısa bir not alınır.
+    fn note_paste_key(vk: u32) {
+        let held = |k: i32| unsafe { GetAsyncKeyState(k) } < 0;
+        const VK_V: u32 = 0x56;
+        const VK_INSERT: u32 = 0x2D;
+        let paste = match vk {
+            VK_V => held(0x11) && !held(0x12),
+            VK_INSERT => held(0x10) && !held(0x11),
+            _ => false,
+        };
+        if paste {
+            let window = unsafe { GetForegroundWindow() };
+            crate::relate::note_paste(window.0 as isize, None);
+        }
+    }
+
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32 {
             let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
@@ -563,6 +580,9 @@ mod win {
                 let msg = wparam.0 as u32;
                 let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
                 let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+                if down {
+                    note_paste_key(info.vkCode);
+                }
                 if down || up {
                     let swallow = STATE.with(|s| {
                         let mut s = s.borrow_mut();
@@ -628,7 +648,7 @@ mod win {
         let shared = control.clone();
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<u32>>();
         let thread = std::thread::Builder::new()
-            .name("tucklet-hotkey".into())
+            .name("tuckler-hotkey".into())
             .spawn(move || {
                 STATE.with(|s| *s.borrow_mut() = Some((Engine::default(), Box::new(on_trigger), shared)));
                 let install = || unsafe {

@@ -62,7 +62,7 @@ mod tests {
 
     fn image(n: u8) -> ClipItem {
         let content = ClipContent::Image { bmp: vec![n; 16] };
-        ClipItem { hash: content.content_hash(), content, source_app: None, captured_at: at(n as u64) }
+        ClipItem { hash: content.content_hash(), content, source_app: None, captured_at: at(n as u64), origin: Default::default() }
     }
 
     #[test]

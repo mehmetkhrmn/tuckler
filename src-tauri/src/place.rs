@@ -64,7 +64,7 @@ mod win {
     }
 
     /// Kısayoldan sonra öne gelen ilk yeni pencereyi `monitor` ekranına taşır.
-    /// `ignore`: önceden öndeki pencere ve Tucklet'in kendi pencereleri.
+    /// `ignore`: önceden öndeki pencere ve Tuckler'in kendi pencereleri.
     /// Arka planda çalışır; 4 saniyede yeni pencere çıkmazsa vazgeçer.
     pub fn follow_new_window(monitor: isize, ignore: Vec<isize>) {
         std::thread::spawn(move || {

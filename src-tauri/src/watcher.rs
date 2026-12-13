@@ -17,9 +17,9 @@ use sha2::{Digest, Sha256};
 /// Tek bir öğenin en büyük boyutu (metin ve görsel için aynı): 10 MB.
 pub const MAX_ITEM_BYTES: usize = 10 * 1024 * 1024;
 
-/// Tucklet'in panoya kendi yazdığı içeriği işaretlediği özel format.
+/// Tuckler'in panoya kendi yazdığı içeriği işaretlediği özel format.
 /// Bu formatı taşıyan içerik geçmişe yeni kayıt olarak eklenmez.
-pub const OWN_MARKER_FORMAT: &str = "Tucklet.Internal";
+pub const OWN_MARKER_FORMAT: &str = "Tuckler.Internal";
 
 /// Şifre yöneticilerinin "bu içeriği izleme" anlamında eklediği formatlar.
 pub const EXCLUDE_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
@@ -118,7 +118,7 @@ pub struct Markers {
     pub history_disallowed: bool,
     /// `Clipboard Viewer Ignore` var.
     pub viewer_ignore: bool,
-    /// Tucklet'in kendi işaret formatı var.
+    /// Tuckler'in kendi işaret formatı var.
     pub own_write: bool,
 }
 
@@ -137,6 +137,16 @@ pub struct Snapshot {
     /// Kopyalamanın yapıldığı uygulamanın dosya adı (ör. `chrome.exe`).
     pub source_app: Option<String>,
     pub captured_at: SystemTime,
+    pub origin: Origin,
+}
+
+/// Kopyanın yapıldığı pencere: "related" bağları için (relate.rs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// Uygulama + pencere başlığının özeti (aynı sekme); başlık saklanmaz.
+    pub context: Option<i64>,
+    /// Ön plandaki pencerenin kimliği (yapıştır → kopyala); 0 bilinmiyor.
+    pub window: isize,
 }
 
 /// Geçmişe kaydedilecek öğe.
@@ -146,12 +156,13 @@ pub struct ClipItem {
     pub hash: [u8; 32],
     pub source_app: Option<String>,
     pub captured_at: SystemTime,
+    pub origin: Origin,
 }
 
 /// Bir öğenin neden kaydedilmediği.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
-    /// Tucklet'in kendi yazdığı içerik.
+    /// Tuckler'in kendi yazdığı içerik.
     OwnWrite,
     /// Bir şifre yöneticisi içeriği işaretlemiş (gizlilik Katman 1).
     PasswordManager,
@@ -174,7 +185,7 @@ pub enum Decision {
 
 /// Bir pano görüntüsünün kaydedilip kaydedilmeyeceğine karar verir.
 ///
-/// Sıra önemlidir: önce Tucklet'in kendi yazdığı içerik, sonra şifre
+/// Sıra önemlidir: önce Tuckler'in kendi yazdığı içerik, sonra şifre
 /// yöneticisi işaretleri kontrol edilir. Böylece işaretli bir şifrenin
 /// boyutu ya da içeriği hiç incelenmez.
 pub fn decide(snapshot: Snapshot) -> Decision {
@@ -202,6 +213,7 @@ pub fn decide(snapshot: Snapshot) -> Decision {
         content,
         source_app: snapshot.source_app,
         captured_at: snapshot.captured_at,
+        origin: snapshot.origin,
     })
 }
 
@@ -267,7 +279,7 @@ mod win {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
     use windows::core::PWSTR;
 
     use super::*;
@@ -333,7 +345,7 @@ mod win {
     {
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<Shutdown>>();
         let thread = thread::Builder::new()
-            .name("tucklet-watcher".into())
+            .name("tuckler-watcher".into())
             .spawn(move || {
                 // Master, dinleyici penceresini bu iş parçacığında oluşturur;
                 // mesaj döngüsü de aynı iş parçacığında çalışmalıdır.
@@ -362,6 +374,7 @@ mod win {
     pub fn read_snapshot() -> io::Result<Snapshot> {
         let captured_at = SystemTime::now();
         let source_app = source_app();
+        let origin = origin(source_app.as_deref());
         let _guard = Clipboard::new_attempts(OPEN_ATTEMPTS).map_err(to_io)?;
 
         let markers = read_markers();
@@ -377,6 +390,7 @@ mod win {
             content,
             source_app,
             captured_at,
+            origin,
         })
     }
 
@@ -489,6 +503,21 @@ mod win {
         }
     }
 
+    /// Ön plandaki pencere ve başlığının özeti. Başlık bellekte kısa süre durur, saklanmaz.
+    fn origin(app: Option<&str>) -> super::Origin {
+        let window = unsafe { GetForegroundWindow() };
+        if window.0.is_null() {
+            return super::Origin::default();
+        }
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(window, &mut buf) };
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        super::Origin {
+            context: app.and_then(|a| crate::relate::context_key(a, &title)),
+            window: window.0 as isize,
+        }
+    }
+
     fn to_io(error: clipboard_win::ErrorCode) -> io::Error {
         io::Error::other(error.to_string())
     }
@@ -521,6 +550,7 @@ mod tests {
             content,
             source_app: Some("notepad.exe".to_string()),
             captured_at: SystemTime::UNIX_EPOCH,
+            origin: Origin::default(),
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## potion-multilingual-128M (Model2Vec)
 
-Tucklet ships a cut-down copy of this model's word-piece vectors and vocabulary (`src-tauri/assets/embed.bin`): about 117,000 of its 500,000 pieces, reduced from 256 to 64 dimensions and stored as 8-bit integers (`tools/train/build_embed.py`).
+Tuckler ships a cut-down copy of this model's word-piece vectors and vocabulary (`src-tauri/assets/embed.bin`): about 117,000 of its 500,000 pieces, reduced from 256 to 64 dimensions and stored as 8-bit integers (`tools/train/build_embed.py`).
 
 - Source: https://huggingface.co/minishlab/potion-multilingual-128M
 - Authors: Minish Lab (Stephan Tulkens, Thomas van Dongen), https://github.com/MinishLab/model2vec
@@ -17,7 +17,7 @@ Tucklet ships a cut-down copy of this model's word-piece vectors and vocabulary 
 
 ## Training data
 
-Tucklet's topic model (`src-tauri/assets/topics.bin`) was trained on the data sets below together with text written for this project. No text from them ships with Tucklet; only the trained weights do.
+Tuckler's topic model (`src-tauri/assets/topics.bin`) was trained on the data sets below together with text written for this project. No text from them ships with Tuckler; only the trained weights do.
 
 ### prompts.chat (Awesome ChatGPT Prompts)
 
@@ -29,7 +29,7 @@ Tucklet's topic model (`src-tauri/assets/topics.bin`) was trained on the data se
 - Source: https://github.com/alexa/massive (used via the SetFit/amazon_massive_scenario_tr-TR and en-US copies on Hugging Face)
 - Copyright Amazon.com, Inc. or its affiliates.
 - License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
-- Changes: scenarios were mapped to Tucklet's topics; some scenarios were dropped.
+- Changes: scenarios were mapped to Tuckler's topics; some scenarios were dropped.
 - Paper: FitzGerald et al., "MASSIVE: A 1M-Example Multilingual Natural Language Understanding Dataset with 51 Typologically-Diverse Languages", 2022.
 
 ### BANKING77

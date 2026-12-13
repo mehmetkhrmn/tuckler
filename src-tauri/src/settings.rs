@@ -26,13 +26,14 @@ const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
 const PLAIN_PASTE: &str = "plain_paste";
 const FUZZY_SEARCH: &str = "fuzzy_search";
+const RELATED_OFF: &str = "related_off";
 const LOOK: &str = "look";
 const MOTION: &str = "motion";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
 const VAULT_ENABLED: &str = "vault_enabled";
 const VAULT_FORM: &str = "vault_form";
 const VAULT_UNLOCK: &str = "vault_unlock";
-/// Tucklet PIN'inin tuzlu özeti (Windows Hello yoksa kasayı açar).
+/// Tuckler PIN'inin tuzlu özeti (Windows Hello yoksa kasayı açar).
 pub const VAULT_PIN: &str = "vault_pin";
 
 /// Quota choices on the settings screen, in MB; 0 means unlimited.
@@ -132,6 +133,10 @@ pub enum Look {
     Aurora,
     Paper,
     Anime,
+    /// Arcade: 80'ler atari oyunu gibi piksel görünüm (koyu mor zemin, neon renkler, tarama çizgileri).
+    Pixel,
+    /// Blocks: blok inşa oyunu havası (toprak, tahta, taş, çimen dokuları).
+    Blocks,
     Classic,
 }
 
@@ -146,6 +151,8 @@ impl Look {
             Self::Aurora => "aurora",
             Self::Paper => "paper",
             Self::Anime => "anime",
+            Self::Pixel => "pixel",
+            Self::Blocks => "blocks",
             Self::Classic => "classic",
         }
     }
@@ -161,6 +168,8 @@ impl Look {
             "aurora" => Some(Self::Aurora),
             "paper" => Some(Self::Paper),
             "anime" => Some(Self::Anime),
+            "pixel" => Some(Self::Pixel),
+            "blocks" => Some(Self::Blocks),
             "classic" => Some(Self::Classic),
             _ => None,
         }
@@ -188,11 +197,13 @@ pub enum Motion {
     Sparkle,
     Glow,
     Squish,
+    /// 8-bit (Arcade): sprite gibi kademeli büyüyüp yerine oturur.
+    Bit,
     Off,
 }
 
 impl Motion {
-    pub const ALL: [Motion; 14] = [Self::Auto, Self::Slide, Self::Blur, Self::Pop, Self::Spin, Self::Drop, Self::Glitch, Self::Type, Self::Slam, Self::Flip, Self::Sparkle, Self::Glow, Self::Squish, Self::Off];
+    pub const ALL: [Motion; 15] = [Self::Auto, Self::Slide, Self::Blur, Self::Pop, Self::Spin, Self::Drop, Self::Glitch, Self::Type, Self::Slam, Self::Flip, Self::Sparkle, Self::Glow, Self::Squish, Self::Bit, Self::Off];
 
     fn as_str(self) -> &'static str {
         match self {
@@ -209,6 +220,7 @@ impl Motion {
             Self::Sparkle => "sparkle",
             Self::Glow => "glow",
             Self::Squish => "squish",
+            Self::Bit => "bit",
             Self::Off => "off",
         }
     }
@@ -227,6 +239,7 @@ impl Motion {
             "flip" => Some(Self::Flip),
             "sparkle" => Some(Self::Sparkle),
             "glow" => Some(Self::Glow),
+            "bit" => Some(Self::Bit),
             "squish" => Some(Self::Squish),
             "off" => Some(Self::Off),
             _ => None,
@@ -299,6 +312,8 @@ pub struct Settings {
     pub plain_paste: bool,
     /// Search also finds copies with typos and missing letters.
     pub fuzzy_search: bool,
+    /// Kendiliğinden kurulmayan "related" türleri (`relate::LinkKind::as_str`); boş = hepsi açık.
+    pub related_off: Vec<String>,
     pub look: Look,
     pub motion: Motion,
     /// Total size limit for saved copies in MB; 0 = unlimited.
@@ -307,7 +322,7 @@ pub struct Settings {
     pub vault_form: crate::vault::VaultForm,
     /// How long one Windows Hello / PIN check lasts.
     pub vault_unlock: crate::vault::UnlockFor,
-    /// Tucklet's windows are left out of screenshots, recordings and screen sharing.
+    /// Tuckler's windows are left out of screenshots, recordings and screen sharing.
     pub hide_from_capture: bool,
     /// Interface language: "auto" (Windows display language) or a code from `i18n::LANGUAGES`.
     pub language: String,
@@ -330,6 +345,7 @@ impl Default for Settings {
             auto_paste: true,
             plain_paste: false,
             fuzzy_search: true,
+            related_off: Vec::new(),
             look: Look::default(),
             motion: Motion::default(),
             disk_quota_mb: 0,
@@ -358,6 +374,8 @@ pub enum Change {
     AutoPaste(bool),
     PlainPaste(bool),
     FuzzySearch(bool),
+    /// Kapalı "related" türlerinin tam listesi.
+    RelatedOff(Vec<String>),
     Look(Look),
     Motion(Motion),
     DiskQuotaMb(u32),
@@ -373,6 +391,15 @@ pub enum Change {
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
     Ok(store.setting(key)?.map_or(default, |v| v == "1"))
+}
+
+/// "Related" types turned off in settings; unknown and manual names are dropped.
+pub fn related_off(store: &Store) -> StoreResult<Vec<crate::relate::LinkKind>> {
+    Ok(clean_related_off(store.setting(RELATED_OFF)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()))
+}
+
+fn clean_related_off(names: Vec<String>) -> Vec<crate::relate::LinkKind> {
+    crate::relate::LinkKind::AUTO.into_iter().filter(|k| names.iter().any(|n| n == k.as_str())).collect()
 }
 
 /// Only the fuzzy search switch; read on every search, so not the whole settings.
@@ -405,6 +432,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         auto_paste: flag(store, AUTO_PASTE, true)?,
         plain_paste: flag(store, PLAIN_PASTE, false)?,
         fuzzy_search: fuzzy_search(store)?,
+        related_off: related_off(store)?.into_iter().map(|k| k.as_str().to_string()).collect(),
         look: store.setting(LOOK)?.as_deref().and_then(Look::parse).unwrap_or_default(),
         motion: store.setting(MOTION)?.as_deref().and_then(Motion::parse).unwrap_or_default(),
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
@@ -470,6 +498,10 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
         Change::FuzzySearch(b) => store.set_setting(FUZZY_SEARCH, on(b)),
+        Change::RelatedOff(names) => {
+            let names: Vec<&str> = clean_related_off(names).into_iter().map(|k| k.as_str()).collect();
+            store.set_setting(RELATED_OFF, &serde_json::to_string(&names).unwrap_or_else(|_| "[]".into()))
+        }
         Change::Look(l) => store.set_setting(LOOK, l.as_str()),
         Change::Motion(m) => store.set_setting(MOTION, m.as_str()),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
@@ -553,7 +585,7 @@ mod tests {
         assert_eq!(Look::parse("glass"), Some(Look::Glass));
         // Önceki sürümün değeri: Modern, Cam'a dönüştü.
         assert_eq!(Look::parse("modern"), Some(Look::Glass));
-        for look in [Look::Glass, Look::Black, Look::Brutal, Look::Clay, Look::Terminal, Look::Aurora, Look::Paper, Look::Anime, Look::Classic] {
+        for look in [Look::Glass, Look::Black, Look::Brutal, Look::Clay, Look::Terminal, Look::Aurora, Look::Paper, Look::Anime, Look::Pixel, Look::Blocks, Look::Classic] {
             assert_eq!(Look::parse(look.as_str()), Some(look));
         }
         assert_eq!(Look::parse("fancy"), None);
@@ -592,6 +624,7 @@ mod tests {
                 auto_paste: true,
                 plain_paste: false,
                 fuzzy_search: true,
+                related_off: Vec::new(),
                 look: Look::Glass,
                 motion: Motion::Auto,
                 disk_quota_mb: 0,

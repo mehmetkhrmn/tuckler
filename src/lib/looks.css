@@ -745,3 +745,314 @@
   scrollbar-width: thin;
   scrollbar-color: #ff9cc8 transparent;
 }
+
+/* ---------- Arcade: 80'ler atari oyunu; koyu mor zemin, neon renkler, köşeli piksel
+   kenarlar, sert basamaklı gölgeler ve CRT tarama çizgileri ---------- */
+:root:root[data-look="pixel"] {
+  color-scheme: dark;
+}
+:root:root[data-window="main"][data-look="pixel"] {
+  color: #f4f0ff;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgb(0 0 0 / 22%) 0 2px,
+      transparent 2px 4px
+    ),
+    #1b1036;
+}
+:root:root[data-look="pixel"] {
+  --card: #241548;
+  --line: #5b3fa8;
+  --muted: #a99bd6;
+  --accent: #ff3df0;
+  --px-cyan: #29d8ff;
+  --px-yellow: #ffe14d;
+  --px-green: #3dff7a;
+  --px-shadow: #0b0618;
+}
+:root:root[data-look="pixel"] * {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace !important;
+  border-radius: 0 !important;
+  image-rendering: pixelated;
+}
+:root:root[data-look="pixel"] :is(h1, h2, nav button, .panel header, .group) {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+:root:root[data-look="pixel"] h2 {
+  color: var(--px-yellow);
+  text-shadow: 2px 2px 0 var(--px-shadow);
+}
+:root:root[data-look="pixel"] main {
+  --bg: #1b1036;
+  --fg: #f4f0ff;
+  --muted: #a99bd6;
+  --slice: #241548;
+  --line: #5b3fa8;
+}
+:root:root[data-look="pixel"] .toast {
+  --bg: #241548;
+  --fg: #f4f0ff;
+  --line: var(--px-cyan);
+  border: 3px solid var(--px-cyan);
+  box-shadow: 4px 4px 0 var(--px-shadow);
+}
+:root:root[data-window="main"][data-look="pixel"] section {
+  background: var(--card);
+  border: 3px solid var(--line);
+  box-shadow: 6px 6px 0 var(--px-shadow);
+}
+:root:root[data-look="pixel"] :is(button, input, select, textarea) {
+  border: 2px solid var(--line);
+  box-shadow: 3px 3px 0 var(--px-shadow);
+}
+:root:root[data-look="pixel"] button:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+:root:root[data-look="pixel"]
+  :is(button.primary, button.current:not(.chip):not(.cat), nav button.current) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1b1036;
+}
+:root:root[data-look="pixel"] .ask {
+  background: var(--card);
+  border: 3px solid var(--px-yellow);
+  box-shadow: 6px 6px 0 var(--px-shadow);
+}
+:root:root[data-look="pixel"] nav {
+  background: var(--px-shadow);
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+:root:root[data-look="pixel"] .tab-ind,
+:root:root[data-look="pixel"] .glide {
+  background: var(--accent);
+}
+:root:root[data-look="pixel"] .slice path {
+  fill: #241548;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+:root:root[data-look="pixel"] .slice.selected path {
+  fill: var(--px-cyan);
+  stroke: var(--px-yellow);
+}
+:root:root[data-look="pixel"] .slice.selected text {
+  fill: #1b1036;
+}
+:root:root[data-look="pixel"] .center circle.hub {
+  fill: var(--px-shadow);
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+:root:root[data-look="pixel"] .panel {
+  border: 3px solid var(--px-cyan);
+  box-shadow: 6px 6px 0 var(--px-shadow);
+}
+:root:root[data-look="pixel"] li button.active {
+  color: #1b1036;
+}
+:root:root[data-look="pixel"] .chip.current {
+  background: var(--px-yellow);
+  color: #1b1036;
+}
+:root:root[data-look="pixel"] .cat.current {
+  color: var(--px-green);
+  background: rgb(61 255 122 / 14%);
+}
+:root:root[data-look="pixel"]
+  :is(.badge, .picker button:hover, ul.apps button:hover) {
+  background: rgb(41 216 255 / 18%);
+  color: var(--px-cyan);
+}
+:root:root[data-look="pixel"] :is(.switch .track) {
+  border: 2px solid var(--line);
+}
+:root:root[data-look="pixel"] ::selection {
+  background: var(--px-yellow);
+  color: #1b1036;
+}
+
+/* ---------- Blocks: blok blok inşa oyunu havası; toprak dokulu zemin, tahta plaka
+   paneller, kabartmalı taş ve çimen düğmeler, sert gölgeli piksel yazı. Dokular
+   yalnızca CSS degradeleriyle (resim yok); hepsi 4 piksellik kareler. ---------- */
+:root:root[data-look="blocks"] {
+  color-scheme: dark;
+  --bk-dirt: #6e4b2e;
+  --bk-dirt-dark: #573a22;
+  --bk-grass: #5a9c2e;
+  --bk-grass-light: #7cc443;
+  --bk-grass-dark: #3d6e1d;
+  --bk-plank: #9c6f3c;
+  --bk-plank-dark: #6f4c27;
+  --bk-plank-light: #b98b52;
+  --bk-stone: #7d7d7d;
+  --bk-stone-light: #a9a9a9;
+  --bk-stone-dark: #4a4a4a;
+  --bk-ink: #2b2b2b;
+  --bk-noise:
+    linear-gradient(
+      45deg,
+      rgb(0 0 0 / 14%) 25%,
+      transparent 25% 75%,
+      rgb(0 0 0 / 14%) 75%
+    ),
+    linear-gradient(
+      45deg,
+      rgb(255 255 255 / 6%) 25%,
+      transparent 25% 75%,
+      rgb(255 255 255 / 6%) 75%
+    );
+  --card: var(--bk-plank);
+  --line: var(--bk-plank-dark);
+  --muted: #e6d3b0;
+  --accent: var(--bk-grass-light);
+}
+:root:root[data-window="main"][data-look="blocks"] {
+  color: #fff;
+  background:
+    linear-gradient(
+      var(--bk-grass) 0 12px,
+      var(--bk-grass-dark) 12px 16px,
+      transparent 16px
+    ),
+    var(--bk-noise), var(--bk-dirt);
+  background-size:
+    100% 100%,
+    8px 8px,
+    8px 8px,
+    auto;
+  background-position:
+    0 0,
+    0 0,
+    4px 4px,
+    0 0;
+}
+:root:root[data-look="blocks"] * {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace !important;
+  border-radius: 0 !important;
+  image-rendering: pixelated;
+}
+:root:root[data-look="blocks"] body {
+  text-shadow: 2px 2px 0 var(--bk-ink);
+}
+:root:root[data-look="blocks"] :is(h1, h2, nav button, .panel header, .group) {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+:root:root[data-look="blocks"] h2 {
+  color: #fff6c8;
+}
+:root:root[data-look="blocks"] main {
+  --bg: var(--bk-dirt);
+  --fg: #fff;
+  --muted: #e6d3b0;
+  --slice: var(--bk-plank);
+  --line: var(--bk-plank-dark);
+}
+/* Panel: yatay tahta plakalar, kenarda kabartma. */
+:root:root[data-window="main"][data-look="blocks"] section,
+:root:root[data-look="blocks"] :is(.ask, .panel, .toast) {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0 14px,
+      var(--bk-plank-dark) 14px 16px
+    ),
+    var(--bk-noise), var(--bk-plank);
+  background-size:
+    auto,
+    8px 8px,
+    8px 8px,
+    auto;
+  border: 3px solid var(--bk-ink);
+  box-shadow:
+    inset 3px 3px 0 var(--bk-plank-light),
+    inset -3px -3px 0 var(--bk-plank-dark);
+}
+:root:root[data-look="blocks"] .toast {
+  --bg: var(--bk-plank);
+  --fg: #fff;
+  --line: var(--bk-ink);
+}
+/* Düğme ve alanlar: kabartmalı taş blok; basınca içeri göçer. */
+:root:root[data-look="blocks"] :is(button, select) {
+  background: var(--bk-noise), var(--bk-stone);
+  background-size: 8px 8px;
+  color: #fff;
+  border: 2px solid var(--bk-ink);
+  box-shadow:
+    inset 2px 2px 0 var(--bk-stone-light),
+    inset -2px -2px 0 var(--bk-stone-dark);
+}
+:root:root[data-look="blocks"] button:hover {
+  filter: brightness(1.12);
+}
+:root:root[data-look="blocks"] button:active {
+  box-shadow:
+    inset 2px 2px 0 var(--bk-stone-dark),
+    inset -2px -2px 0 var(--bk-stone-light);
+}
+:root:root[data-look="blocks"] :is(input, textarea) {
+  background: #1e1e1e;
+  color: #fff;
+  border: 2px solid var(--bk-ink);
+  box-shadow: inset 2px 2px 0 #000;
+}
+/* Seçili ve birincil: çimen blok. */
+:root:root[data-look="blocks"]
+  :is(
+    button.primary,
+    button.current:not(.cat),
+    nav button.current,
+    .chip.current
+  ) {
+  background: var(--bk-noise), var(--bk-grass);
+  background-size: 8px 8px;
+  box-shadow:
+    inset 2px 2px 0 var(--bk-grass-light),
+    inset -2px -2px 0 var(--bk-grass-dark);
+}
+:root:root[data-look="blocks"] nav {
+  background: var(--bk-ink);
+  box-shadow: inset 0 0 0 2px #000;
+}
+:root:root[data-look="blocks"] :is(.tab-ind, .glide) {
+  background: var(--bk-grass);
+}
+:root:root[data-look="blocks"] .slice path {
+  fill: var(--bk-plank);
+  stroke: var(--bk-ink);
+  stroke-width: 3;
+}
+:root:root[data-look="blocks"] .slice.selected path {
+  fill: var(--bk-grass);
+}
+:root:root[data-look="blocks"] .center circle.hub {
+  fill: var(--bk-stone);
+  stroke: var(--bk-ink);
+  stroke-width: 3;
+}
+:root:root[data-look="blocks"] .cat.current {
+  color: #fff;
+  background: rgb(124 196 67 / 30%);
+}
+:root:root[data-look="blocks"]
+  :is(.badge, .picker button:hover, ul.apps button:hover) {
+  background: rgb(0 0 0 / 30%);
+  color: #fff6c8;
+}
+:root:root[data-look="blocks"] .switch .track {
+  border: 2px solid var(--bk-ink);
+  background: var(--bk-stone-dark);
+}
+:root:root[data-look="blocks"] .switch input:checked + .track {
+  background: var(--bk-grass);
+}
+:root:root[data-look="blocks"] ::selection {
+  background: var(--bk-grass-light);
+  color: var(--bk-ink);
+  text-shadow: none;
+}

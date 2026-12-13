@@ -11,7 +11,7 @@ use std::io;
 use crate::storage::Key;
 
 /// Credential Manager'daki kaydın adı.
-pub const DEFAULT_TARGET: &str = "Tucklet/database-key";
+pub const DEFAULT_TARGET: &str = "Tuckler/database-key";
 
 /// Yeni, rastgele bir anahtar üretir.
 pub fn generate_key() -> io::Result<Key> {
@@ -146,7 +146,7 @@ mod win {
 
     pub fn write(target: &str, key: &Key) -> io::Result<()> {
         let mut name: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
-        let mut user: Vec<u16> = "Tucklet".encode_utf16().chain(Some(0)).collect();
+        let mut user: Vec<u16> = "Tuckler".encode_utf16().chain(Some(0)).collect();
         let mut blob = *key;
         let cred = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
@@ -189,7 +189,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn credential_round_trip() {
-        let target = format!("Tucklet/test-{}", std::process::id());
+        let target = format!("Tuckler/test-{}", std::process::id());
         delete(&target).unwrap();
         assert_eq!(read(&target).unwrap(), None);
 

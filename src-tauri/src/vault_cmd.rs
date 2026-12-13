@@ -1,4 +1,4 @@
-//! Kasa komutları (OQ-90 – OQ-93). Değer yalnızca Windows Hello ya da Tucklet
+//! Kasa komutları (OQ-90 – OQ-93). Değer yalnızca Windows Hello ya da Tuckler
 //! PIN'i ile doğrulandıktan sonra açılır; arayüze hiçbir zaman gönderilmez,
 //! doğrudan panoya (pano geçmişine girmeyecek biçimde) yazılır.
 
@@ -98,7 +98,7 @@ pub async fn vault_status(state: tauri::State<'_, StoreState>) -> Result<VaultSt
     })
 }
 
-/// Tucklet PIN'ini koyar ya da değiştirir; değiştirmek için eskisi gerekir.
+/// Tuckler PIN'ini koyar ya da değiştirir; değiştirmek için eskisi gerekir.
 #[tauri::command]
 pub fn vault_set_pin(
     pin: String,

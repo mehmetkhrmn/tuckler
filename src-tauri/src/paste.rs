@@ -1,6 +1,6 @@
 //! Seçilen öğeyi panoya yazma ve önceki pencereye yapıştırma.
 //!
-//! Panoya yazarken `Tucklet.Internal` işareti de eklenir; izleyici bu işareti
+//! Panoya yazarken `Tuckler.Internal` işareti de eklenir; izleyici bu işareti
 //! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
 
 #[cfg(windows)]
@@ -52,7 +52,7 @@ mod win {
         io::Error::other(e.to_string())
     }
 
-    /// İçeriği tüm biçimleriyle panoya yazar ve Tucklet işaretini ekler.
+    /// İçeriği tüm biçimleriyle panoya yazar ve Tuckler işaretini ekler.
     pub fn write_clipboard(content: &ClipContent) -> io::Result<()> {
         let _clip = Clipboard::new_attempts(10).map_err(to_io)?;
         raw::empty().map_err(to_io)?;

@@ -19,6 +19,7 @@ mod settings;
 mod thumbnails;
 mod topics;
 mod vault;
+pub use links::RelatedRow;
 pub use vault::VaultEntry;
 mod user_categories;
 pub use projects::{Project, DEFAULT_PROJECT_ID};
@@ -34,14 +35,14 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 15;
+const SCHEMA_VERSION: i32 = 16;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
 
 #[derive(Debug)]
 pub enum StoreError {
-    /// Anahtar yanlış ya da dosya bir Tucklet veritabanı değil.
+    /// Anahtar yanlış ya da dosya bir Tuckler veritabanı değil.
     WrongKeyOrNotADatabase,
     /// SQLCipher olmadan derlenmiş SQLite; şifreleme yok, açmayı reddederiz.
     CipherUnavailable,
@@ -70,7 +71,7 @@ pub enum StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongKeyOrNotADatabase => write!(f, "wrong key or not a Tucklet database"),
+            Self::WrongKeyOrNotADatabase => write!(f, "wrong key or not a Tuckler database"),
             Self::CipherUnavailable => write!(f, "SQLite was built without SQLCipher"),
             Self::SchemaTooNew { found } => write!(f, "database schema {found} is newer than supported"),
             Self::InvalidProjectName => write!(f, "project name must be 1-40 characters"),
@@ -289,6 +290,9 @@ impl Store {
         if from < 15 {
             topics::migrate_v15(&self.conn)?;
         }
+        if from < 16 {
+            links::migrate_v16(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -337,6 +341,11 @@ impl Store {
             user_categories::classify_new(&tx, id)?;
             Recorded::Inserted(id)
         };
+        // Kopyanın yapıldığı pencere (aynı sekme bağı); her kopyada yenilenir.
+        tx.execute(
+            "UPDATE items SET context = ?2, context_at_ms = ?3 WHERE id = ?1",
+            params![outcome.id(), item.origin.context, at],
+        )?;
         // Etkin projenin etiketi; aynı içerik başka projede kopyalanırsa o da eklenir.
         tx.execute(
             &format!("INSERT OR IGNORE INTO item_projects (item_id, project_id) VALUES (?1, {})", projects::ACTIVE_SQL),
@@ -772,7 +781,7 @@ mod tests {
 
     pub(super) fn text_item(s: &str, when: SystemTime) -> ClipItem {
         let content = ClipContent::Text { plain: s.into(), html: None, rtf: None };
-        ClipItem { hash: content.content_hash(), content, source_app: Some("notepad.exe".into()), captured_at: when }
+        ClipItem { hash: content.content_hash(), content, source_app: Some("notepad.exe".into()), captured_at: when, origin: Default::default() }
     }
 
     pub(super) fn store() -> Store {
@@ -820,7 +829,7 @@ mod tests {
             ClipContent::Image { bmp: vec![1, 2, 3, 4] },
         ];
         for c in contents {
-            let item = ClipItem { hash: c.content_hash(), content: c.clone(), source_app: None, captured_at: at(5) };
+            let item = ClipItem { hash: c.content_hash(), content: c.clone(), source_app: None, captured_at: at(5), origin: Default::default() };
             let id = s.record(&item).unwrap().id();
             assert_eq!(s.content(id).unwrap(), Some(c));
         }
@@ -874,7 +883,7 @@ mod tests {
 
     #[test]
     fn file_on_disk_is_encrypted_and_needs_the_key() {
-        let dir = std::env::temp_dir().join(format!("tucklet-store-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tuckler-store-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("history.db");
         let _ = std::fs::remove_file(&path);
@@ -904,18 +913,18 @@ mod tests {
     #[test]
     fn slices_split_items_by_kind_and_link_rule() {
         let mut s = store();
-        for (i, t) in ["https://example.com/a", "  www.tucklet.app ", "bkz https://x.com", "düz metin", "HTTP://UPPER.COM"]
+        for (i, t) in ["https://example.com/a", "  www.tuckler.app ", "bkz https://x.com", "düz metin", "HTTP://UPPER.COM"]
             .iter()
             .enumerate()
         {
             s.record(&text_item(t, at(i as u64))).unwrap();
         }
         let img = ClipContent::Image { bmp: vec![0; 10] };
-        s.record(&ClipItem { hash: img.content_hash(), content: img, source_app: None, captured_at: at(10) }).unwrap();
+        s.record(&ClipItem { hash: img.content_hash(), content: img, source_app: None, captured_at: at(10), origin: Default::default() }).unwrap();
 
         assert_eq!(
             ids(&s.by_slice(Slice::Category(Category::Link), 10).unwrap()),
-            ["HTTP://UPPER.COM", "www.tucklet.app", "https://example.com/a"]
+            ["HTTP://UPPER.COM", "www.tuckler.app", "https://example.com/a"]
         );
         assert_eq!(ids(&s.by_slice(Slice::Text, 10).unwrap()), ["düz metin", "bkz https://x.com"]);
         assert_eq!(s.by_slice(Slice::Image, 10).unwrap().len(), 1);
@@ -956,7 +965,7 @@ mod tests {
     fn empty_slices_go_last_even_if_used_before() {
         let mut s = store();
         s.note_slice_use(Slice::Files).unwrap();
-        s.record(&text_item("info@tucklet.app", at(1))).unwrap();
+        s.record(&text_item("info@tuckler.app", at(1))).unwrap();
         s.record(&text_item("selam", at(2))).unwrap();
         let order = s.slice_order().unwrap();
         // Recent sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
@@ -995,7 +1004,7 @@ mod tests {
     #[test]
     fn text_items_get_a_category() {
         let mut s = store();
-        let a = s.record(&text_item("info@tucklet.app", at(1))).unwrap().id();
+        let a = s.record(&text_item("info@tuckler.app", at(1))).unwrap().id();
         let b = s.record(&text_item("selam", at(2))).unwrap().id();
         assert_eq!(s.row(a).unwrap().unwrap().category, Some(Category::Email));
         assert_eq!(s.row(b).unwrap().unwrap().category, None);
@@ -1009,7 +1018,7 @@ mod tests {
             bmp[18..22].copy_from_slice(&w.to_le_bytes());
             bmp[22..26].copy_from_slice(&h.to_le_bytes());
             let content = ClipContent::Image { bmp };
-            ClipItem { hash: content.content_hash(), content, source_app: Some(app.into()), captured_at: when }
+            ClipItem { hash: content.content_hash(), content, source_app: Some(app.into()), captured_at: when, origin: Default::default() }
         }
         let mut s = store();
         let shot = s.record(&image(300, 200, "SnippingTool.exe", at(1))).unwrap().id();
@@ -1029,11 +1038,11 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE item_keys; DROP TABLE item_vectors; DROP INDEX items_context_at; ALTER TABLE items DROP COLUMN context; ALTER TABLE items DROP COLUMN context_at_ms; DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE project_apps; DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)
-                 VALUES (x'01', 'text', 'https://tucklet.app', 19, 1, 1);
+                 VALUES (x'01', 'text', 'https://tuckler.app', 19, 1, 1);
                  PRAGMA user_version = 2;",
             )
             .unwrap();
@@ -1046,12 +1055,12 @@ mod tests {
     #[test]
     fn search_can_stay_inside_a_slice() {
         let mut s = store();
-        s.record(&text_item("https://tucklet.app/docs", at(1))).unwrap();
-        s.record(&text_item("tucklet notları", at(2))).unwrap();
+        s.record(&text_item("https://tuckler.app/docs", at(1))).unwrap();
+        s.record(&text_item("tuckler notları", at(2))).unwrap();
         let link = Slice::Category(Category::Link);
-        assert_eq!(s.search("tucklet", None, 10).unwrap().len(), 2);
-        assert_eq!(ids(&s.search("tucklet", Some(link), 10).unwrap()), ["https://tucklet.app/docs"]);
-        assert_eq!(ids(&s.search("tucklet", Some(Slice::Text), 10).unwrap()), ["tucklet notları"]);
+        assert_eq!(s.search("tuckler", None, 10).unwrap().len(), 2);
+        assert_eq!(ids(&s.search("tuckler", Some(link), 10).unwrap()), ["https://tuckler.app/docs"]);
+        assert_eq!(ids(&s.search("tuckler", Some(Slice::Text), 10).unwrap()), ["tuckler notları"]);
     }
 
     #[test]

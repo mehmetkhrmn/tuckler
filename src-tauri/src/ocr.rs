@@ -35,7 +35,7 @@ where
         }
         drop(tx);
         let Some(engine) = win::Engine::new() else {
-            eprintln!("tucklet: Windows OCR is not available; image text will not be searchable");
+            eprintln!("tuckler: Windows OCR is not available; image text will not be searchable");
             return;
         };
         for id in rx {
@@ -46,7 +46,7 @@ where
             let text = engine.read(&bmp).unwrap_or_default();
             with_store(&mut |s| {
                 if let Err(e) = s.set_image_text(id, &text) {
-                    eprintln!("tucklet: could not save image text: {e}");
+                    eprintln!("tuckler: could not save image text: {e}");
                 }
             });
         }
@@ -144,8 +144,8 @@ mod tests {
             eprintln!("no OCR language on this machine; skipped");
             return;
         };
-        let text = engine.read(&text_bmp("Invoice 2026 Tucklet")).unwrap();
-        assert!(text.contains("Tucklet") && text.contains("2026"), "read: {text:?}");
+        let text = engine.read(&text_bmp("Invoice 2026 Tuckler")).unwrap();
+        assert!(text.contains("Tuckler") && text.contains("2026"), "read: {text:?}");
         assert_eq!(engine.read(&[1, 2, 3]).ok(), None);
     }
 }

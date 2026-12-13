@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give Tucklet's three windows (menu, toast, main window) a Modern look with short animations, and keep today's look as Classic, chosen under Settings → General.
+**Goal:** Give Tuckler's three windows (menu, toast, main window) a Modern look with short animations, and keep today's look as Classic, chosen under Settings → General.
 
 **Architecture:** One codebase, two looks. A new `look` setting is sent with the existing `settings-changed` event. A shared frontend module sets `data-look` and the Windows accent colour on `<html>` in every window. Today's CSS stays as Classic. Modern styles are added under `:global([data-look="modern"]) …` selectors in the same components. Motion uses shared CSS tokens, and those tokens drop to 0 under `prefers-reduced-motion`.
 
@@ -27,7 +27,7 @@
 - Pasting from the menu: the close fade must not delay the paste. The paste path hides the window at once; only Esc and an outside click fade. → Task 3 manual check.
 - Fast key use on the ring (number keys, arrows, Enter within 100 ms of opening) works during the open animation. → Task 3 manual check.
 - Windows "Animation effects" off: no motion anywhere, and the end states still render correctly (nothing stays at opacity 0). → Tasks 2–5 manual check.
-- Windows accent colour changed while Tucklet runs: it is picked up the next time a Tucklet window gets focus. No restart needed. → Task 1 test plus manual check.
+- Windows accent colour changed while Tuckler runs: it is picked up the next time a Tuckler window gets focus. No restart needed. → Task 1 test plus manual check.
 
 ---
 

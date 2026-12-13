@@ -1,8 +1,8 @@
-# Tucklet
+# Tuckler
 
 An offline, privacy-first clipboard manager for Windows 11.
 
-Tucklet keeps what you copy in an encrypted local database and brings it back with one shortcut. It has no account, no cloud and no telemetry, and it makes no network requests.
+Tuckler keeps what you copy in an encrypted local database and brings it back with one shortcut. It has no account, no cloud and no telemetry, and it makes no network requests.
 
 Built with Rust, Tauri 2 and Svelte 5.
 
@@ -12,7 +12,7 @@ Built with Rust, Tauri 2 and Svelte 5.
 - **Quick menu:** opened with a global shortcut (Ctrl+Alt by default, or your own combination).
   - Search history, then paste into the window you came from. Search forgives typos and missing letters.
   - Run app shortcuts from the same search box (type `calc` and press Enter).
-- **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tucklet suggests them from examples.
+- **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tuckler suggests them from examples.
 - **Topics:** a small on-device model (about 10 MB, 10–20 µs per short copy) labels plain text by what it is about: work, shopping, money, travel, health, education, tech, food, news, personal messages, or an AI prompt.
   - When it is unsure, the toast asks; your answer teaches the model, and what it learns stays in the encrypted database.
   - Besides letter patterns, it uses word-meaning vectors (cut down from Model2Vec's potion-multilingual-128M), so "migraine" and "baş ağrısı" land near each other.
@@ -26,9 +26,9 @@ Built with Rust, Tauri 2 and Svelte 5.
   - Passwords and API keys copied by hand are detected and not saved unless you choose to. Sensitive items you keep expire on their own.
   - Content that password managers mark as private, and copies from apps you exclude, are ignored.
   - Incognito mode (Ctrl+Alt+Z) pauses recording.
-  - Tucklet's windows are hidden from screen capture and screen sharing.
+  - Tuckler's windows are hidden from screen capture and screen sharing.
 - **Vault:** secrets sealed with Windows DPAPI.
-  - Opened only after Windows Hello or a Tucklet PIN.
+  - Opened only after Windows Hello or a Tuckler PIN.
   - Values are pasted directly and never sent to the interface.
 - **Encryption at rest:** the history database uses SQLCipher. Its key is kept in Windows Credential Manager.
   - A recovery key is shown at first start. If Windows is reinstalled, it opens the history again.

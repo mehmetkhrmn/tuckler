@@ -899,9 +899,9 @@
         if (pinAsk) pasteWith(pinAsk.id, pinAsk.slice, pinAsk.alternate, pinValue);
       }}
     >
-      <span>🔐 {t("Tucklet PIN")}</span>
+      <span>🔐 {t("Tuckler PIN")}</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label={t("Tucklet PIN")} />
+      <input type="password" inputmode="numeric" maxlength="12" bind:value={pinValue} autofocus aria-label={t("Tuckler PIN")} />
       {#if pinError}<span class="pin-error">{pinError}</span>{/if}
       <button type="submit" class="paste" disabled={pinValue.length < 4}>{t("Paste")}</button>
     </form>
@@ -937,7 +937,7 @@
   {/if}
   {#if view === "ring"}
     {#key opening}
-    <svg class="ring" viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label={t("Tucklet menu")}>
+    <svg class="ring" viewBox="0 0 420 420" width="420" height="420" role="menu" aria-label={t("Tuckler menu")}>
       <defs>
         <!-- Cam dilim: her dilimde aynı yumuşak, tek renkli (mavi) geçiş; içte biraz
              açık, dışa doğru koyulaşır. Halka merkezli olduğu için bütün dilimler eş görünür. -->

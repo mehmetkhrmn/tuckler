@@ -21,6 +21,40 @@
     category: string | null;
   };
 
+  // Bağın türü (relate.rs): elle, hassas, aynı sekme, yapıştır → kopyala, ortak değer, benzer, görselden.
+  type LinkKind = "manual" | "sensitive" | "tab" | "paste" | "shared" | "similar" | "image";
+  type RelatedSummary = ClipSummary & { link: LinkKind; shared: string | null };
+
+  // Ayarlarda açılıp kapatılabilen kendiliğinden bağ türleri: işaret, ad, açıklama.
+  const LINK_KINDS: [Exclude<LinkKind, "manual">, string, string, string][] = [
+    ["tab", "▭", "Same tab", "Copies made one after another in the same tab, until you copy in another one. At most 30 minutes apart."],
+    ["paste", "↩", "Pasted, then copied", "What you copy in a window right after pasting into it, like an answer to a pasted question."],
+    ["shared", "#", "Same number or address", "Copies that share an email address, IBAN, phone number or an order or tracking number. Only the kind is shown; values that appear in many copies are skipped."],
+    ["similar", "≈", "Almost the same text", "A reworded or edited version of an earlier copy. Copies on the same subject are not enough."],
+    ["image", "▣", "Text from an image", "Text you copy that also appears in a picture copied in the last day."],
+    ["sensitive", "🔒", "Next to a sensitive copy", "Copies from the same app within two minutes of a sensitive copy you saved anyway."],
+  ];
+  const SHARED_NAMES: Record<string, string> = { email: "email address", iban: "IBAN", phone: "phone number", number: "number" };
+
+  function linkMark(r: RelatedSummary): string {
+    if (r.link === "manual") return "🔗";
+    return LINK_KINDS.find(([k]) => k === r.link)?.[1] ?? "";
+  }
+
+  function linkTitle(r: RelatedSummary): string {
+    let why: string;
+    if (r.link === "manual") why = t("Linked by you");
+    else if (r.link === "shared" && r.shared) why = t("Same {kind}", { kind: t(SHARED_NAMES[r.shared] ?? r.shared) });
+    else why = t(LINK_KINDS.find(([k]) => k === r.link)?.[2] ?? "Related");
+    return `${why}\n${r.preview}`;
+  }
+
+  function setLinkKind(kind: string, on: boolean) {
+    if (!info) return;
+    const off = info.relatedOff.filter((k) => k !== kind);
+    change("relatedOff", on ? off : [...off, kind]);
+  }
+
   type VaultEntry = { id: number; name: string; sourceApp: string | null; createdAtMs: number };
   type VaultStatus = { hello: boolean; pinSet: boolean; entries: VaultEntry[] };
 
@@ -78,6 +112,7 @@
     autoPaste: boolean;
     plainPaste: boolean;
     fuzzySearch: boolean;
+    relatedOff: string[];
     look: string;
     motion: string;
     diskQuotaMb: number;
@@ -103,6 +138,8 @@
     ["aurora", "Aurora"],
     ["paper", "Paper"],
     ["anime", "Anime"],
+    ["pixel", "Arcade"],
+    ["blocks", "Blocks"],
     ["classic", "Classic"],
   ];
 
@@ -259,7 +296,7 @@
   // Sağ tık menüsü: hangi kopya, nerede, hangi kategorilerde.
   let picker = $state<{ item: number; x: number; y: number; inside: number[] } | null>(null);
   // "Related" bağları (OQ-88/89): öğe kimliği → bağlı öğeler.
-  let related = $state<Record<number, ClipSummary[]>>({});
+  let related = $state<Record<number, RelatedSummary[]>>({});
   // Satırların konuları (konu modeli); sağ tıkla değiştirilebilir.
   let topics = $state<Record<number, string[]>>({});
   // Elle bağlama: ilk seçilen öğe; sonra tıklanan öğe onunla bağlanır.
@@ -428,7 +465,7 @@
   async function saveRecoveryKey() {
     const path = await save({
       title: t("Save recovery key"),
-      defaultPath: "Tucklet recovery key.txt",
+      defaultPath: "Tuckler recovery key.txt",
       filters: [{ name: t("Text file"), extensions: ["txt"] }],
     });
     if (!path) return;
@@ -832,7 +869,7 @@
   const VAULT_ERRORS: Record<string, string> = {
     "wrong-pin": "Wrong PIN. Try again.",
     "pin-locked": "Too many wrong PINs. Wait 30 seconds.",
-    "no-verifier": "Windows Hello is not set up. Set a Tucklet PIN in Settings → Password vault.",
+    "no-verifier": "Windows Hello is not set up. Set a Tuckler PIN in Settings → Password vault.",
     "vault-disabled": "Turn on the password vault in Settings first.",
     cancelled: "",
   };
@@ -847,7 +884,7 @@
       } catch (e) {
         const code = String(e);
         if (code === "pin-required" || code === "wrong-pin") {
-          pin = await askFor(t("Enter your Tucklet PIN"), true, "", code === "wrong-pin" ? t(VAULT_ERRORS[code]) : null);
+          pin = await askFor(t("Enter your Tuckler PIN"), true, "", code === "wrong-pin" ? t(VAULT_ERRORS[code]) : null);
           if (pin === null) return false;
           continue;
         }
@@ -933,7 +970,7 @@
       items = q
         ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
         : await invoke<ClipSummary[]>("slice_items", { slice });
-      related = await invoke<Record<number, ClipSummary[]>>("related_map", { ids: items.map((x) => x.id) });
+      related = await invoke<Record<number, RelatedSummary[]>>("related_map", { ids: items.map((x) => x.id) });
       topics = await invoke<Record<number, string[]>>("topic_map", { ids: items.map((x) => x.id) });
       error = null;
     } catch (e) {
@@ -1189,10 +1226,10 @@
 
 {#if locked}
   <main class="locked">
-    <h1>Tucklet</h1>
+    <h1>Tuckler</h1>
     <h2>{t("Your history is locked")}</h2>
     <p>
-      {t("Tucklet cannot find the key that opens your history. This happens after Windows is reinstalled or the Windows account changes. Enter the recovery key you saved when you started using Tucklet.")}
+      {t("Tuckler cannot find the key that opens your history. This happens after Windows is reinstalled or the Windows account changes. Enter the recovery key you saved when you started using Tuckler.")}
     </p>
     <form
       onsubmit={(e) => {
@@ -1221,7 +1258,7 @@
     </p>
     {#if confirmStartOver}
       <p class="note">
-        {t("Start over with an empty history? The locked history is kept as a file next to the new one, but Tucklet cannot open it without the recovery key.")}
+        {t("Start over with an empty history? The locked history is kept as a file next to the new one, but Tuckler cannot open it without the recovery key.")}
       </p>
       <div class="row">
         <button class="danger" onclick={startOver}>{t("Start over")}</button>
@@ -1249,7 +1286,7 @@
 </svg>
 <main class:wide={tab === "history"}>
   <header>
-    <h1>Tucklet</h1>
+    <h1>Tuckler</h1>
     <nav bind:this={navEl}>
       {#if tabInd}
         <span
@@ -1370,7 +1407,7 @@
         {:else if hotkeyError?.key === "incognitoHotkey"}
           <p class="error">{t(hotkeyError.text)}</p>
         {/if}
-        <p class="note">{t("While incognito mode is on nothing is saved. It can also be turned on from the Tucklet icon in the system tray.")}</p>
+        <p class="note">{t("While incognito mode is on nothing is saved. It can also be turned on from the Tuckler icon in the system tray.")}</p>
       </section>
 
       <section>
@@ -1608,6 +1645,18 @@
       </section>
 
       <section>
+        <h2>{t("Related copies")}</h2>
+        <p class="note">{t("Tuckler links copies that belong together and shows them under each copy. Links you add yourself always stay.")}</p>
+        {#each LINK_KINDS as [kind, mark, name, about] (kind)}
+          <div class="setting">
+            <span class="label"><span aria-hidden="true">{mark}</span> {t(name)}</span>
+            {@render toggle(!info.relatedOff.includes(kind), (v) => setLinkKind(kind, v), t(name))}
+          </div>
+          <p class="note">{t(about)}</p>
+        {/each}
+      </section>
+
+      <section>
         <h2>{t("Privacy")}</h2>
         <div class="setting">
           <span class="label">{t(`Secret detector sensitivity`)}</span>
@@ -1703,11 +1752,11 @@
         {/if}
         </div>
         <div class="setting">
-          <span class="label">{t(`Hide Tucklet from screenshots, recordings and screen sharing`)}</span>
+          <span class="label">{t(`Hide Tuckler from screenshots, recordings and screen sharing`)}</span>
           {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), t("Hide from screen capture"))}
         </div>
         <p class="note">
-          {t("Teams, Zoom, Discord, OBS and screenshots see an empty area where Tucklet's windows are. Turn it off to take a screenshot of Tucklet itself.")}
+          {t("Teams, Zoom, Discord, OBS and screenshots see an empty area where Tuckler's windows are. Turn it off to take a screenshot of Tuckler itself.")}
         </p>
         {@render soon("Privacy")}
       </section>
@@ -1753,7 +1802,7 @@
             </div>
           </div>
           <div class="setting">
-            <span class="label">{t("Tucklet PIN")}{#if vault && !vault.hello} {t("(Windows Hello is not set up)")}{/if}</span>
+            <span class="label">{t("Tuckler PIN")}{#if vault && !vault.hello} {t("(Windows Hello is not set up)")}{/if}</span>
             <form
               class="row"
               onsubmit={(e) => {
@@ -1784,8 +1833,8 @@
           </div>
           {#if pinMsg}<p class="note">{pinMsg}</p>{/if}
           <p class="note">
-            {#if vault && !vault.hello}{t("Passwords are encrypted for your Windows account and opened only after your Tucklet PIN confirms it is you (Windows Hello is not available here).")}{:else}{t("Passwords are encrypted for your Windows account and opened only after Windows Hello confirms it is you.")}{/if}
-            {t('Right click a copy and choose Move to vault, or press Save to vault when Tucklet warns about a password. "Masked copy" keeps a row like "GitHub ••••••" in the history and pastes the real password after the check.')}
+            {#if vault && !vault.hello}{t("Passwords are encrypted for your Windows account and opened only after your Tuckler PIN confirms it is you (Windows Hello is not available here).")}{:else}{t("Passwords are encrypted for your Windows account and opened only after Windows Hello confirms it is you.")}{/if}
+            {t('Right click a copy and choose Move to vault, or press Save to vault when Tuckler warns about a password. "Masked copy" keeps a row like "GitHub ••••••" in the history and pastes the real password after the check.')}
           </p>
         {/if}
       </section>
@@ -2033,7 +2082,7 @@
           {#if error}<p class="error">{error}</p>{/if}
           {#if !vault || vault.entries.length === 0}
             <p class="empty">
-              {t("The vault is empty. Right click a copied password and choose Move to vault, or press Save to vault when Tucklet warns about a password.")}
+              {t("The vault is empty. Right click a copied password and choose Move to vault, or press Save to vault when Tuckler warns about a password.")}
             </p>
           {:else}
             <ul class="history">
@@ -2124,8 +2173,8 @@
                   <div class="related">
                     <span class="group">{t("Related")}</span>
                     {#each related[item.id] as r (r.id)}
-                      <span class="chip" title={r.preview}>
-                        {#if r.sensitive}🔒{/if}{r.preview.slice(0, 32)}
+                      <span class="chip" title={linkTitle(r)}>
+                        <span class="mark" aria-hidden="true">{linkMark(r)}</span>{#if r.sensitive && r.link !== "sensitive"}🔒{/if}{r.preview.slice(0, 32)}
                         <button onclick={() => copy(r.id)} title={t("Copy")}>{copiedId === r.id ? t("Copied") : t("Copy")}</button>
                         <button
                           onclick={() => act("set_related", { a: item.id, b: r.id, linked: false })}
@@ -2244,7 +2293,7 @@
       <div class="ask recovery" role="dialog" aria-modal="true" aria-label={t("Your recovery key")}>
         <h2>{t("Your recovery key")}</h2>
         <p class="note">
-          {t("Your history is encrypted with a key that only this Windows account holds. If Windows is reinstalled, Tucklet needs this recovery key to open your history. Keep it somewhere safe, away from this computer.")}
+          {t("Your history is encrypted with a key that only this Windows account holds. If Windows is reinstalled, Tuckler needs this recovery key to open your history. Keep it somewhere safe, away from this computer.")}
         </p>
         <code class="recovery-key">{recoveryKey}</code>
         <div class="row">
@@ -2416,6 +2465,11 @@
     padding: 1px 2px 1px 6px;
     font-size: 12px;
     max-width: 100%;
+  }
+  .related .chip .mark {
+    color: var(--muted);
+    min-width: 1em;
+    text-align: center;
   }
   .related .chip button {
     font-size: 11px;

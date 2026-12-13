@@ -3,7 +3,7 @@
 //! Kasadaki değerler SQLCipher veritabanının içinde, ayrıca Windows DPAPI ile
 //! (yalnızca bu Windows kullanıcısının açabileceği biçimde) şifreli durur.
 //! Değeri kullanmadan önce Windows Hello sorulur; Hello kurulu değilse
-//! kullanıcının belirlediği Tucklet PIN'i. Bir doğrulama ayardaki süre boyunca geçerlidir.
+//! kullanıcının belirlediği Tuckler PIN'i. Bir doğrulama ayardaki süre boyunca geçerlidir.
 
 use std::time::{Duration, Instant};
 

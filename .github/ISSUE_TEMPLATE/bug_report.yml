@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Tucklet does not work as it should.
+description: Something in Tuckler does not work as it should.
 labels: [bug]
 body:
   - type: markdown
@@ -26,7 +26,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Tucklet version
+      label: Tuckler version
       placeholder: e.g. 0.1.0 or commit 3e6ca81
     validations:
       required: true
@@ -44,5 +44,5 @@ body:
     id: log
     attributes:
       label: Error text or log
-      description: Anything Tucklet printed or showed. Remove personal data first.
+      description: Anything Tuckler printed or showed. Remove personal data first.
       render: text

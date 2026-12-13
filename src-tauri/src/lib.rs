@@ -12,6 +12,8 @@ pub mod ocr;
 pub mod paste;
 pub mod place;
 pub mod radial;
+pub mod relate;
+pub mod rename;
 pub mod secret;
 pub mod settings;
 pub mod shortcuts;
@@ -126,7 +128,7 @@ fn enforce_quota(store: &Store) -> usize {
         return 0;
     }
     store.enforce_quota(u64::from(mb) * 1024 * 1024).unwrap_or_else(|e| {
-        eprintln!("tucklet: quota check failed: {e}");
+        eprintln!("tuckler: quota check failed: {e}");
         0
     })
 }
@@ -145,8 +147,14 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
     enforce_quota(&store);
     // Aynı uygulamada az önce kaydedilmiş hassas öğe varsa onunla bağlanır (OQ-88).
     if let Err(e) = store.auto_link(id) {
-        eprintln!("tucklet: related links failed: {e}");
+        eprintln!("tuckler: related links failed: {e}");
     }
+    // Aynı sekme, yapıştır → kopyala, ortak değer, benzer, görselden (relate.rs).
+    let pasted = relate::pasted_into(item.origin.window, std::time::Instant::now(), id);
+    if let Err(e) = store.relate_new(id, pasted) {
+        eprintln!("tuckler: related links failed: {e}");
+    }
+    relate::set_clipboard_item(Some(id));
     Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
 }
 
@@ -157,7 +165,7 @@ fn label_topics(store: &Store, id: i64) {
     };
     let decision = topic::decide(&topic::predict(&text));
     if let Err(e) = store.set_model_topics(id, &decision.saved) {
-        eprintln!("tucklet: could not save topics: {e}");
+        eprintln!("tuckler: could not save topics: {e}");
     }
 }
 
@@ -245,18 +253,32 @@ fn related_items(id: i64, state: tauri::State<'_, StoreState>) -> Result<Vec<Cli
     Ok(rows.into_iter().map(ClipSummary::from).collect())
 }
 
+/// Bağlı bir öğe ve bağın türü (relate.rs). `shared` ortak değerin türüdür; değer gönderilmez.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedSummary {
+    #[serde(flatten)]
+    pub item: ClipSummary,
+    pub link: &'static str,
+    pub shared: Option<String>,
+}
+
 /// Birçok öğenin "related" bağları tek seferde; bağı olmayan öğe listede yer almaz.
 #[tauri::command]
 fn related_map(
     ids: Vec<i64>,
     state: tauri::State<'_, StoreState>,
-) -> Result<std::collections::HashMap<i64, Vec<ClipSummary>>, String> {
+) -> Result<std::collections::HashMap<i64, Vec<RelatedSummary>>, String> {
     let store = lock(&state)?;
     let mut map = std::collections::HashMap::new();
     for id in ids {
-        let rows = store.related(id).map_err(|e| e.to_string())?;
+        let rows = store.related_with_kinds(id).map_err(|e| e.to_string())?;
         if !rows.is_empty() {
-            map.insert(id, rows.into_iter().map(ClipSummary::from).collect());
+            let rows = rows
+                .into_iter()
+                .map(|r| RelatedSummary { item: ClipSummary::from(r.row), link: r.kind.as_str(), shared: r.shared })
+                .collect();
+            map.insert(id, rows);
         }
     }
     Ok(map)
@@ -662,7 +684,7 @@ fn run_shortcut(
     let all = settings::shortcuts(&*lock(&state)?).map_err(|e| e.to_string())?;
     let shortcut = shortcuts::find(&all, &name).ok_or("unknown shortcut")?;
     // Açılan pencere halkanın ekranına taşınır: halkanın ekranı gizlemeden önce alınır;
-    // izlenirken önceden öndeki pencere ve Tucklet'in kendi pencereleri yok sayılır.
+    // izlenirken önceden öndeki pencere ve Tuckler'in kendi pencereleri yok sayılır.
     #[cfg(windows)]
     let follow = window.hwnd().ok().map(|menu| {
         use tauri::Manager;
@@ -864,7 +886,7 @@ fn change_setting(
     Ok(info)
 }
 
-/// Tucklet pencerelerini ekran görüntüsü, kayıt ve ekran paylaşımından gizler
+/// Tuckler pencerelerini ekran görüntüsü, kayıt ve ekran paylaşımından gizler
 /// (Windows 10 2004+; yakalamada pencerenin yeri boş görünür) ya da geri açar.
 #[cfg(windows)]
 fn apply_capture_privacy(app: &tauri::AppHandle, hide: bool) {
@@ -876,7 +898,7 @@ fn apply_capture_privacy(app: &tauri::AppHandle, hide: bool) {
         if let Ok(handle) = window.hwnd()
             && let Err(e) = unsafe { SetWindowDisplayAffinity(HWND(handle.0 as *mut _), affinity) }
         {
-            eprintln!("tucklet: could not change capture privacy for {}: {e}", window.label());
+            eprintln!("tuckler: could not change capture privacy for {}: {e}", window.label());
         }
     }
 }
@@ -915,7 +937,7 @@ fn show_main(app: &tauri::AppHandle, tab: MainTab) -> Result<(), String> {
     let main = app.get_webview_window(MAIN_WINDOW).ok_or("main window missing")?;
     main.emit(EVENT_SHOW_TAB, tab).map_err(|e| e.to_string())?;
     if let Err(e) = move_to_cursor_monitor(app, &main) {
-        eprintln!("tucklet: could not move the window to the cursor's screen: {e}");
+        eprintln!("tuckler: could not move the window to the cursor's screen: {e}");
     }
     main.show().map_err(|e| e.to_string())?;
     main.unminimize().map_err(|e| e.to_string())?;
@@ -980,7 +1002,11 @@ async fn copy_item(
             let text = vault_cmd::secret(&*lock(&state)?, vault_id)?;
             paste::write_secret(&text).map_err(|e| e.to_string())
         }
-        None => paste::write_clipboard(&content).map_err(|e| e.to_string()),
+        None => {
+            paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+            relate::set_clipboard_item(Some(id));
+            Ok(())
+        }
     }
 }
 
@@ -1036,8 +1062,8 @@ fn set_incognito(app: &tauri::AppHandle, on: bool) {
     if let Some(item) = app.try_state::<TrayIncognito>() {
         let _ = item.0.set_checked(on);
     }
-    let tip = if on { "Tucklet (incognito: not saving)" } else { "Tucklet" };
-    if let Some(tray) = app.tray_by_id("tucklet") {
+    let tip = if on { "Tuckler (incognito: not saving)" } else { "Tuckler" };
+    if let Some(tray) = app.tray_by_id("tuckler") {
         let _ = tray.set_tooltip(Some(tip));
     }
 }
@@ -1060,7 +1086,7 @@ fn toggle_incognito(app: &tauri::AppHandle) {
         topic_ask: Vec::new(),
     };
     if let Err(e) = show_toast(app, info) {
-        eprintln!("tucklet: could not show toast: {e}");
+        eprintln!("tuckler: could not show toast: {e}");
     }
 }
 
@@ -1102,15 +1128,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     app.manage(TrayIncognito(incognito.clone()));
     app.manage(TrayItems { open: open_item.clone(), settings: settings_item.clone(), quit: quit.clone() });
 
-    let mut tray = TrayIconBuilder::with_id("tucklet")
-        .tooltip("Tucklet")
+    let mut tray = TrayIconBuilder::with_id("tuckler")
+        .tooltip("Tuckler")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" | "settings" => {
                 let tab = if event.id().as_ref() == "open" { MainTab::History } else { MainTab::Settings };
                 if let Err(e) = show_main(app, tab) {
-                    eprintln!("tucklet: could not open the window: {e}");
+                    eprintln!("tuckler: could not open the window: {e}");
                 }
             }
             "incognito" => set_incognito(app, incognito_item.is_checked().unwrap_or(false)),
@@ -1122,7 +1148,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event
                 && let Err(e) = show_main(tray.app_handle(), MainTab::History)
             {
-                eprintln!("tucklet: could not open the window: {e}");
+                eprintln!("tuckler: could not open the window: {e}");
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -1245,7 +1271,7 @@ fn show_toast(app: &tauri::AppHandle, info: ToastInfo) -> Result<(), Box<dyn std
     let skipped = info.kind != "saved";
     // Konu soruluyorsa kullanıcıya seçecek zaman kalsın.
     let warning = toast_waits_for_a_choice(info.kind) || !info.topic_ask.is_empty();
-    // Menü açıksa bildirim gereksiz; kullanıcı zaten Tucklet'e bakıyor.
+    // Menü açıksa bildirim gereksiz; kullanıcı zaten Tuckler'e bakıyor.
     if app.get_webview_window(MENU_WINDOW).map(|m| m.is_visible().unwrap_or(false)).unwrap_or(false) {
         return Ok(());
     }
@@ -1498,7 +1524,7 @@ fn close_menu(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 /// "Yine de kaydet": panoyu şimdi yeniden okur ve şifre işaretini yok sayarak kaydeder.
-/// Şifre, kullanıcı bu düğmeye basmadıkça Tucklet'in belleğinde de tutulmaz.
+/// Şifre, kullanıcı bu düğmeye basmadıkça Tuckler'in belleğinde de tutulmaz.
 #[cfg(windows)]
 #[tauri::command]
 async fn save_anyway(
@@ -1524,7 +1550,7 @@ async fn save_anyway(
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             if let Err(e) = show_toast(&handle, info) {
-                eprintln!("tucklet: could not show toast: {e}");
+                eprintln!("tuckler: could not show toast: {e}");
             }
         });
     } else {
@@ -1584,7 +1610,7 @@ async fn paste_item(
     slice: String,
     // Shift basılıysa ayar ne olursa olsun biçimsiz (düz metin).
     alternate: Option<bool>,
-    // Kasa token'ı için, Windows Hello yoksa menüde girilen Tucklet PIN'i.
+    // Kasa token'ı için, Windows Hello yoksa menüde girilen Tuckler PIN'i.
     pin: Option<String>,
     // Snippetteki `{input:Ad}` değerleri; menü yapıştırmadan önce sorar.
     inputs: Option<HashMap<String, String>>,
@@ -1636,6 +1662,8 @@ async fn paste_item(
         let plain = paste_plain(prefs.plain_paste, alternate.unwrap_or(false));
         let content = if plain { paste::plain_only(content) } else { content };
         paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+        // Kopya öğesiyse panoda o var; snippet geçmişte değil.
+        relate::set_clipboard_item((slice != SNIPPETS_SLICE).then_some(id));
     }
     let target = menu.0.lock().map_err(|_| "menu lock poisoned".to_string())?.take();
     window.hide().map_err(|e| e.to_string())?;
@@ -1643,6 +1671,10 @@ async fn paste_item(
         // Otomatik yapıştırma kapalıysa içerik yalnızca panoya gider.
         Some(target) if prefs.auto_paste => {
             paste::paste_to(target).map_err(|e| e.to_string())?;
+            // Yapıştır → kopyala bağı için (kasa değeri ve snippet hariç).
+            if vault_id.is_none() && slice != SNIPPETS_SLICE {
+                relate::note_paste(target.raw(), Some(id));
+            }
             if let Some(n) = cursor_back {
                 // Hedef yapıştırmayı bitirsin; sonra imleç `{cursor}` noktasına.
                 std::thread::sleep(std::time::Duration::from_millis(80));
@@ -1673,6 +1705,19 @@ async fn paste_item(
 fn open_store(app: &tauri::App) -> Result<Option<Store>, Box<dyn std::error::Error>> {
     use tauri::Manager;
     let dir = app.path().app_local_data_dir()?;
+    // Eski adla (Tucklet) kalan geçmiş ve anahtar yeni yere taşınır.
+    if let Some(parent) = dir.parent() {
+        let moved = rename::move_data(&parent.join(rename::OLD_IDENTIFIER), &dir)?;
+        if moved > 0 {
+            eprintln!("tuckler: moved {moved} files from the old Tucklet folder");
+        }
+    }
+    let old_key = keystore::read(rename::OLD_KEY_TARGET)?;
+    if let Some(old) = &old_key
+        && keystore::read(keystore::DEFAULT_TARGET)?.is_none()
+    {
+        keystore::write(keystore::DEFAULT_TARGET, old)?;
+    }
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(DB_FILE);
     let has_history = std::fs::metadata(&path).is_ok_and(|m| m.len() > 0);
@@ -1688,9 +1733,13 @@ fn open_store(app: &tauri::App) -> Result<Option<Store>, Box<dyn std::error::Err
             Store::open(&path, &key)?
         }
     };
+    // Geçmiş yeni anahtarla açıldı; eski kayıt artık gereksiz.
+    if old_key.is_some() && keystore::read(keystore::DEFAULT_TARGET)? == old_key {
+        keystore::delete(rename::OLD_KEY_TARGET)?;
+    }
     let purged = store.purge_expired(std::time::SystemTime::now())?;
     if purged > 0 {
-        eprintln!("tucklet: {purged} expired items removed");
+        eprintln!("tuckler: {purged} expired items removed");
     }
     enforce_quota(&store);
     Ok(Some(store))
@@ -1763,8 +1812,8 @@ fn copy_recovery_key(app: tauri::AppHandle) -> Result<(), String> {
 fn save_recovery_key(path: String, app: tauri::AppHandle) -> Result<(), String> {
     let text = recovery_key(app)?;
     let body = format!(
-        "Tucklet recovery key\r\n\r\n{text}\r\n\r\nKeep this somewhere safe, away from this computer. \
-         If Windows is reinstalled, Tucklet asks for it to open your history.\r\n"
+        "Tuckler recovery key\r\n\r\n{text}\r\n\r\nKeep this somewhere safe, away from this computer. \
+         If Windows is reinstalled, Tuckler asks for it to open your history.\r\n"
     );
     std::fs::write(path, body).map_err(|e| e.to_string())
 }
@@ -1840,7 +1889,7 @@ struct WatcherState(#[allow(dead_code)] Mutex<Option<watcher::WatcherHandle>>);
 #[cfg(windows)]
 struct HotkeyState(Mutex<Option<hotkey::HotkeyHandle>>);
 
-/// Tucklet penceresi öndeyken tuşlar klavye kancasına ulaşmaz; pencere tuşlarını
+/// Tuckler penceresi öndeyken tuşlar klavye kancasına ulaşmaz; pencere tuşlarını
 /// buraya iletir ve kısayollar kancadakiyle aynı durum makinesiyle tanınır.
 #[cfg(windows)]
 #[derive(Default)]
@@ -1906,7 +1955,7 @@ fn fire_trigger(app: &tauri::AppHandle, trigger: hotkey::Trigger) {
     match trigger {
         hotkey::Trigger::Menu => {
             if let Err(e) = open_menu(app) {
-                eprintln!("tucklet: could not open menu: {e}");
+                eprintln!("tuckler: could not open menu: {e}");
             }
         }
         hotkey::Trigger::Incognito => toggle_incognito(app),
@@ -2034,6 +2083,13 @@ pub fn run() {
                 // Geçmiş açılamazsa (anahtar kayıp) yalnızca kurtarma ekranı açılır. Komutlar
                 // çökmesin diye boş, bellek içi bir depo kullanılır; hiçbir şey diske yazılmaz.
                 let opened = open_store(app)?;
+                // Eski adla "Windows ile başlat" açıksa yeni adla açık kalır.
+                if rename::take_old_autostart() {
+                    use tauri_plugin_autostart::ManagerExt;
+                    if let Err(e) = app.autolaunch().enable() {
+                        eprintln!("tuckler: could not move start with Windows: {e}");
+                    }
+                }
                 let locked = opened.is_none();
                 app.manage(RecoveryState(locked));
                 let store = match opened {
@@ -2069,6 +2125,7 @@ pub fn run() {
                 let watcher = watcher::spawn(move |decision| {
                     // Gizli modda hiçbir kopya kaydedilmez ve bildirim çıkmaz.
                     if handle.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst) {
+                        relate::set_clipboard_item(None);
                         return;
                     }
                     let prefs = handle
@@ -2083,10 +2140,18 @@ pub fn run() {
                     if let Decision::Record(item) = &decision
                         && settings::is_excluded(&prefs, item.source_app.as_deref())
                     {
+                        relate::set_clipboard_item(None);
                         return;
                     }
                     let decision =
                         watcher::screen_secrets(decision, prefs.secret_sensitivity, prefs.personal_secrets);
+                    // Panoda artık kayıtlı bir öğe yok (Tuckler'in kendi yazdığı hariç); sonraki
+                    // Ctrl+V bir öğeyle bağ kurmasın.
+                    if let Decision::Skip(reason) = &decision
+                        && *reason != SkipReason::OwnWrite
+                    {
+                        relate::set_clipboard_item(None);
+                    }
                     let result = match &decision {
                         Decision::Skip(SkipReason::OwnWrite) => Ok(()),
                         Decision::Skip(reason) => {
@@ -2107,7 +2172,7 @@ pub fn run() {
                                 let app = handle.clone();
                                 let _ = handle.run_on_main_thread(move || {
                                     if let Err(e) = show_toast(&app, info) {
-                                        eprintln!("tucklet: could not show toast: {e}");
+                                        eprintln!("tuckler: could not show toast: {e}");
                                     }
                                 });
                             }
@@ -2131,21 +2196,21 @@ pub fn run() {
                                     let app = handle.clone();
                                     let _ = handle.run_on_main_thread(move || {
                                         if let Err(e) = show_toast(&app, info) {
-                                            eprintln!("tucklet: could not show toast: {e}");
+                                            eprintln!("tuckler: could not show toast: {e}");
                                         }
                                     });
                                     handle.emit(EVENT_RECORDED, summary)
                                 }
                                 Ok(None) => Ok(()),
                                 Err(e) => {
-                                    eprintln!("tucklet: could not save item: {e}");
+                                    eprintln!("tuckler: could not save item: {e}");
                                     Ok(())
                                 }
                             }
                         }
                     };
                     if let Err(e) = result {
-                        eprintln!("tucklet: could not emit event: {e}");
+                        eprintln!("tuckler: could not emit event: {e}");
                     }
                 })?;
                 app.manage(WatcherState(Mutex::new(Some(watcher))));
@@ -2167,15 +2232,15 @@ pub fn run() {
                 if let Some(toast) = app.get_webview_window(TOAST_WINDOW) {
                     // Bildirimdeki düğmeler tıklanabilir ama pencere odağı almaz.
                     if let Err(e) = make_no_activate(&toast) {
-                        eprintln!("tucklet: could not make toast non-activating: {e}");
+                        eprintln!("tuckler: could not make toast non-activating: {e}");
                     }
                     if let Err(e) = remove_window_border(&toast) {
-                        eprintln!("tucklet: could not remove toast border: {e}");
+                        eprintln!("tuckler: could not remove toast border: {e}");
                     }
                 }
                 if let Some(menu) = app.get_webview_window(MENU_WINDOW) {
                     if let Err(e) = remove_window_border(&menu) {
-                        eprintln!("tucklet: could not remove menu border: {e}");
+                        eprintln!("tuckler: could not remove menu border: {e}");
                     }
                 }
                 let handle = app.handle().clone();
@@ -2222,6 +2287,7 @@ mod tests {
             content,
             source_app: Some("notepad.exe".into()),
             captured_at: UNIX_EPOCH + Duration::from_millis(ms),
+            origin: Default::default(),
         })
     }
 
@@ -2270,7 +2336,7 @@ mod tests {
     #[test]
     fn slices_come_in_usage_order_with_counts() {
         let s = store();
-        record_decision(&s, text("https://tucklet.app", 1)).unwrap();
+        record_decision(&s, text("https://tuckler.app", 1)).unwrap();
         record_decision(&s, text("not", 2)).unwrap();
         let store = s.lock().unwrap();
         store.note_slice_use(Slice::Category(category::Category::Link)).unwrap();
@@ -2318,7 +2384,7 @@ mod tests {
     #[test]
     fn toast_label_prefers_category_then_kind() {
         let s = store();
-        let link = record_decision(&s, text("https://tucklet.app", 1)).unwrap().unwrap();
+        let link = record_decision(&s, text("https://tuckler.app", 1)).unwrap().unwrap();
         let plain = record_decision(&s, text("merhaba", 2)).unwrap().unwrap();
         assert_eq!(toast_label(&link), "Links");
         assert_eq!(toast_label(&plain), "Text");

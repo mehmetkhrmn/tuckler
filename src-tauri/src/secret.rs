@@ -317,7 +317,7 @@ mod tests {
     fn exemptions_are_not_secret() {
         for s in [
             "https://example.com/a?b=C1#x",
-            "info@tucklet.app",
+            "info@tuckler.app",
             "#a1B2c3",
             "1.234,56",
             "2026-12-11",
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(detect("merhaba dünya", N, false), None);
         assert_eq!(detect("toplantı yarın saat 10:30", N, false), None);
         assert_eq!(detect("the password is too weak, pick another one", N, false), None);
-        assert_eq!(detect("https://tucklet.app info@tucklet.app", N, false), None);
+        assert_eq!(detect("https://tuckler.app info@tuckler.app", N, false), None);
         assert_eq!(detect("şifremi unuttum", N, false), None);
     }
 }

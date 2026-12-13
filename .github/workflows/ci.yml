@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-test:
-    # Tucklet yalnızca Windows 11 hedefler; pano ve kısayol kodu Windows API'si kullanır.
+    # Tuckler yalnızca Windows 11 hedefler; pano ve kısayol kodu Windows API'si kullanır.
     runs-on: windows-latest
     env:
       # SQLCipher için OpenSSL kaynaktan derlenir; GitHub'ın Windows makinesinde Strawberry Perl kurulu gelir.

@@ -15,7 +15,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use clipboard_win::{formats, raw, Clipboard, Setter};
-use tucklet_lib::watcher::{
+use tuckler_lib::watcher::{
     self, ClipContent, Decision, SkipReason, EXCLUDE_FORMAT, HISTORY_FORMAT, OWN_MARKER_FORMAT,
 };
 
@@ -51,12 +51,12 @@ fn write_text_with_marker(text: &str, marker: Option<(&str, &[u8])>) {
 #[ignore = "kullanıcının panosunu değiştirir"]
 fn snapshot_reads_plain_text() {
     let _restore = RestoreClipboard::save();
-    write_text_with_marker("tucklet entegrasyon testi", None);
+    write_text_with_marker("tuckler entegrasyon testi", None);
 
     let snapshot = watcher::read_snapshot().expect("read snapshot");
     assert!(!snapshot.markers.set_by_password_manager());
     match snapshot.content {
-        Some(ClipContent::Text { plain, .. }) => assert_eq!(plain, "tucklet entegrasyon testi"),
+        Some(ClipContent::Text { plain, .. }) => assert_eq!(plain, "tuckler entegrasyon testi"),
         other => panic!("expected text, got {other:?}"),
     }
 }
@@ -88,7 +88,7 @@ fn history_dword_zero_is_detected() {
 #[ignore = "kullanıcının panosunu değiştirir"]
 fn own_marker_is_skipped() {
     let _restore = RestoreClipboard::save();
-    write_text_with_marker("Tucklet yapıştırdı", Some((OWN_MARKER_FORMAT, &[1])));
+    write_text_with_marker("Tuckler yapıştırdı", Some((OWN_MARKER_FORMAT, &[1])));
 
     let snapshot = watcher::read_snapshot().expect("read snapshot");
     assert_eq!(watcher::decide(snapshot), Decision::Skip(SkipReason::OwnWrite));

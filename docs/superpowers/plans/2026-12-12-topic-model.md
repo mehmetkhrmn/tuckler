@@ -17,7 +17,7 @@
 - Model file: magic `TKT1`, u32 dims, u32 label count, per label: u8 name length + name bytes, f32 scale, f32 bias, `dims` × i8. Little endian. Under 1 MB.
 - Save a label when p ≥ 0.5 (at most two, highest first); ask when the best p is in [0.2, 0.5); nothing below 0.2.
 - Only `kind = 'text'` items with no rule category and not vault/sensitive are labelled.
-- Nothing leaves the device; raw training data stays in `C:\Users\kahra\Documents\Tucklet\train-data`.
+- Nothing leaves the device; raw training data stays in `C:\Users\kahra\Documents\Tuckler\train-data`.
 - Do not run `cargo fmt`. Do not commit or push without the user's word. Stay on `main`.
 - Clippy warning count stays at the baseline (7).
 
@@ -54,7 +54,7 @@
 - [ ] Standard library only. `python tools/train/gen_topics.py <train-data dir>` writes `<dir>/topics.jsonl`, one `{"text": ..., "labels": [...]}` per line, fixed seed 7.
 - [ ] Each topic: Turkish and English templates with slot fillers, about 3000 samples, varied forms (message, note, email line, list item, question).
 - [ ] Prompt: every row of `prompts/prompts.csv` (`prompt` column, cut to 600 chars) plus about 1000 Turkish prompts from templates; topic-bearing prompts also get their topic label.
-- [ ] Tech: also 3–25 line pieces of Tucklet's own `*.rs` and `*.ts` files.
+- [ ] Tech: also 3–25 line pieces of Tuckler's own `*.rs` and `*.ts` files.
 - [ ] Negatives: about 1500 texts with no label (single words, names, random notes).
 
 ### Task 3: Trainer (`src-tauri/examples/train_topics.rs`) and the embedded model

@@ -8,7 +8,7 @@
 //! setidir (tools/train/eval_topics.jsonl).
 
 use std::collections::HashSet;
-use tucklet_lib::topic::{self, Model, DIMS, LABELS};
+use tuckler_lib::topic::{self, Model, DIMS, LABELS};
 
 fn env_or<T: std::str::FromStr>(k: &str, d: T) -> T {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)

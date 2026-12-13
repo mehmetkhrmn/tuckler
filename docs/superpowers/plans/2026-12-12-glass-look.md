@@ -40,7 +40,7 @@
 - Switching Glass → Classic while the menu or a toast is open: the effect and the clip are removed at once, and no frosted square stays behind. → Task 2 manual check.
 - Menu list view in Glass: the clip region is removed, so the list is not cut to a circle. → Task 2 manual check.
 - Display scale above 100% (125%, 150%): the circular clip matches the ring and does not cut it. → Task 2 manual check.
-- Transparency effects turned off in Windows while Tucklet runs: the change is picked up the next time a window gets focus. → Task 1 test plus manual check.
+- Transparency effects turned off in Windows while Tuckler runs: the change is picked up the next time a window gets focus. → Task 1 test plus manual check.
 - Main window in Classic after the window becomes transparent at creation: the background is solid, as before, with no see-through gaps. → Task 3 manual check.
 
 ---

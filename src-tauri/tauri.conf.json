@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tucklet",
+  "productName": "Tuckler",
   "version": "0.1.0",
-  "identifier": "app.tucklet",
+  "identifier": "app.tuckler",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Tucklet",
+        "title": "Tuckler",
         "width": 900,
         "height": 640,
         "visible": false,
@@ -21,7 +21,7 @@
       },
       {
         "label": "menu",
-        "title": "Tucklet menu",
+        "title": "Tuckler menu",
         "url": "/menu",
         "width": 420,
         "height": 420,
@@ -36,7 +36,7 @@
       },
       {
         "label": "toast",
-        "title": "Tucklet saved",
+        "title": "Tuckler saved",
         "url": "/toast",
         "width": 170,
         "height": 40,

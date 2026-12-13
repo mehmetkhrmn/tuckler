@@ -52,7 +52,7 @@ mod tests {
 
     fn image_item(bmp: Vec<u8>) -> ClipItem {
         let content = ClipContent::Image { bmp };
-        ClipItem { hash: content.content_hash(), content, source_app: None, captured_at: at(1) }
+        ClipItem { hash: content.content_hash(), content, source_app: None, captured_at: at(1), origin: Default::default() }
     }
 
     #[test]

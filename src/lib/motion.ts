@@ -42,6 +42,16 @@ export const LOOK_MOTIONS: Record<string, [string, string][]> = {
     ["pop", "Pop"],
     ["drop", "Drop"],
   ],
+  pixel: [
+    ["bit", "8-bit"],
+    ["glitch", "Glitch"],
+    ["drop", "Drop"],
+  ],
+  blocks: [
+    ["bit", "8-bit"],
+    ["drop", "Drop"],
+    ["slam", "Slam"],
+  ],
   classic: [["slide", "Slide"]],
 };
 

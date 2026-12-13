@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the Tucklet windows",
+  "description": "Capability for the Tuckler windows",
   "windows": [
     "main",
     "menu",

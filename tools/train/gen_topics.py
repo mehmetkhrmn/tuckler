@@ -6,12 +6,14 @@ Girdi:  <klasör>/prompts/prompts.csv (fka/prompts.chat, CC0 1.0)
 Çıktı:  <klasör>/topics.jsonl  — her satır {"text": ..., "labels": [...]}
 
 Konu metinleri aşağıdaki şablonlardan üretilir (Türkçe ve İngilizce); "tech"
-ayrıca Tucklet'in kendi kaynak kodundan parçalar alır. Yalnızca standart
+ayrıca Tuckler'in kendi kaynak kodundan parçalar alır. Yalnızca standart
 kütüphane kullanılır; aynı tohumla her zaman aynı çıktı oluşur.
 """
 
 import csv
+import hashlib
 import json
+import os
 import re
 import random
 import sys
@@ -531,7 +533,7 @@ def compose(topic, lang):
     return vary(sep.join(parts))
 
 
-# --- Tucklet kaynak kodu parçaları ----------------------------------------
+# --- Tuckler kaynak kodu parçaları ----------------------------------------
 
 SNIPPETS = [
     "SELECT {a}, COUNT(*) FROM {t} GROUP BY {a} HAVING COUNT(*) > {n};",
@@ -772,6 +774,33 @@ def main():
     for _ in range(NEGATIVES):
         rows.append({"text": negative(), "labels": []})
 
+    # Elle yazılmış doğal cümleler (natural_*.tsv: "etiket[,etiket]\tmetin", "-" = konu yok).
+    # Az ama şablonsuz oldukları için NATURAL_REPEAT kez eklenir.
+    repeat = int(os.environ.get("NATURAL_REPEAT", "5"))
+    natural = []
+    for path in sorted(Path(__file__).parent.glob("natural_*.tsv")):
+        for line in open(path, encoding="utf-8"):
+            if "\t" not in line:
+                continue
+            lab, text = line.rstrip("\n").split("\t", 1)
+            natural.append({"text": text, "labels": [] if lab == "-" else lab.split(",")})
+    print(f"{len(natural)} doğal cümle × {repeat}")
+    rows += natural * repeat
+
+    # Kendi pano geçmişinden elle etiketlenenler (examples/label_topics.rs → my_labels.jsonl).
+    # Metnin özetine göre sabit bir bölme: üçte biri my_eval.jsonl (gerçek kullanım testi),
+    # kalanı eğitime MY_REPEAT kez girer. Bölme etiket sayısı arttıkça kaymaz.
+    mine, mine_eval = [], []
+    my_path = root / "my_labels.jsonl"
+    if my_path.exists():
+        for line in open(my_path, encoding="utf-8"):
+            r = json.loads(line)
+            digest = hashlib.sha256(r["text"].encode("utf-8")).digest()
+            (mine_eval if digest[0] % 3 == 0 else mine).append({"text": r["text"], "labels": r["labels"]})
+    my_repeat = int(os.environ.get("MY_REPEAT", "6"))
+    rows += mine * my_repeat
+    print(f"kendi etiketlerin: {len(mine)} eğitim × {my_repeat}, {len(mine_eval)} test")
+
     R.shuffle(rows)
     out = root / "topics.jsonl"
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -783,6 +812,11 @@ def main():
         for r in held:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     print(f"{len(held)} satır → massive_eval.jsonl")
+    if mine_eval:
+        with open(root / "my_eval.jsonl", "w", encoding="utf-8", newline="\n") as f:
+            for r in mine_eval:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        print(f"{len(mine_eval)} satır → my_eval.jsonl")
 
 
 if __name__ == "__main__":

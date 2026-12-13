@@ -72,7 +72,7 @@ mod imp {
                     _ => w.set_effects(None),
                 };
                 if let Err(e) = result {
-                    eprintln!("tucklet: window effect on {label} failed: {e}");
+                    eprintln!("tuckler: window effect on {label} failed: {e}");
                 }
             }
         }

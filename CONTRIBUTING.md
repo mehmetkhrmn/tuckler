@@ -1,4 +1,4 @@
-# Contributing to Tucklet
+# Contributing to Tuckler
 
 Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
@@ -7,7 +7,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 Open an issue with the matching form. For a bug, include:
 
 - your Windows version
-- the Tucklet version
+- the Tuckler version
 - the steps that cause it
 
 Never paste real clipboard content, passwords or keys into an issue.

@@ -221,7 +221,7 @@ fn is_link(t: &str) -> bool {
     host == "localhost" || is_domain(host) || host.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
-/// En az iki etiketli, harf ile biten bir alan adı (ör. tucklet.app).
+/// En az iki etiketli, harf ile biten bir alan adı (ör. tuckler.app).
 fn is_domain(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
     if labels.len() < 2 {
@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn links() {
-        for t in ["https://example.com", "http://localhost:1420/menu", "  www.tucklet.app/a?b=1 ", "HTTPS://Ünlü.com.tr"] {
+        for t in ["https://example.com", "http://localhost:1420/menu", "  www.tuckler.app/a?b=1 ", "HTTPS://Ünlü.com.tr"] {
             assert_eq!(c(t), Some(Link), "{t}");
         }
         for t in ["https://", "https://nodot", "www.", "bkz https://x.com", "ftp://x.com"] {
@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn emails() {
-        assert_eq!(c("ali.veli+tucklet@ornek.com.tr"), Some(Email));
+        assert_eq!(c("ali.veli+tuckler@ornek.com.tr"), Some(Email));
         for t in ["a@b", "@x.com", "a@@x.com", "a b@x.com", "a..b@x.com"] {
             assert_ne!(c(t), Some(Email), "{t}");
         }
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn link_urls_open_only_web_addresses() {
-        assert_eq!(link_url(" www.tucklet.app/a ").as_deref(), Some("https://www.tucklet.app/a"));
+        assert_eq!(link_url(" www.tuckler.app/a ").as_deref(), Some("https://www.tuckler.app/a"));
         assert_eq!(link_url("http://localhost:1420").as_deref(), Some("http://localhost:1420"));
         assert_eq!(link_url("file:///C:/Windows/notepad.exe"), None);
         assert_eq!(link_url("javascript:alert(1)"), None);
