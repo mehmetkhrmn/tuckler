@@ -16,6 +16,7 @@ mod links;
 mod sensitive;
 mod snippets;
 mod settings;
+mod images;
 mod thumbnails;
 mod topics;
 mod vault;
@@ -35,7 +36,7 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 16;
+const SCHEMA_VERSION: i32 = 17;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -293,6 +294,9 @@ impl Store {
         if from < 16 {
             links::migrate_v16(&self.conn)?;
         }
+        if from < 17 {
+            images::migrate_v17(&self.conn)?;
+        }
         Ok(())
     }
 
@@ -322,9 +326,9 @@ impl Store {
             }
             .map(Category::id);
             tx.execute(
-                "INSERT INTO items (hash, kind, plain, html, rtf, files, image, size_bytes,
+                "INSERT INTO items (hash, kind, plain, html, rtf, files, size_bytes,
                                     source_app, created_at_ms, last_used_at_ms, category)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
                 params![
                     &item.hash[..],
                     kind,
@@ -332,7 +336,6 @@ impl Store {
                     html,
                     rtf,
                     files,
-                    image,
                     item.content.size_bytes() as i64,
                     item.source_app,
                     at,
@@ -340,6 +343,10 @@ impl Store {
                 ],
             )?;
             let id = tx.last_insert_rowid();
+            // Resim ayrı tabloda: satırın ortasındaki büyük blob her liste sorgusunu yavaşlatırdı.
+            if let Some(bmp) = image {
+                tx.execute("INSERT INTO item_images (item_id, image) VALUES (?1, ?2)", params![id, bmp])?;
+            }
             user_categories::classify_new(&tx, id)?;
             Recorded::Inserted(id)
         };
@@ -532,7 +539,8 @@ impl Store {
     pub fn content(&self, id: i64) -> Result<Option<ClipContent>> {
         self.conn
             .query_row(
-                "SELECT kind, plain, html, rtf, files, image FROM items WHERE id = ?1",
+                "SELECT kind, plain, html, rtf, files, (SELECT image FROM item_images WHERE item_id = items.id)
+                 FROM items WHERE id = ?1",
                 [id],
                 |r| {
                     let kind: String = r.get(0)?;
@@ -1058,7 +1066,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE item_keys; DROP TABLE item_vectors; DROP INDEX items_context_at; ALTER TABLE items DROP COLUMN context; ALTER TABLE items DROP COLUMN context_at_ms; DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE item_images; DROP TABLE item_keys; DROP TABLE item_vectors; DROP INDEX items_context_at; ALTER TABLE items DROP COLUMN context; ALTER TABLE items DROP COLUMN context_at_ms; DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE project_apps; DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)

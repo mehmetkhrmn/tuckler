@@ -31,7 +31,7 @@ impl Store {
         }
         let bmp: Option<Vec<u8>> = self
             .conn
-            .query_row("SELECT image FROM items WHERE id = ?1 AND kind = 'image'", [id], |r| r.get(0))
+            .query_row("SELECT image FROM item_images WHERE item_id = ?1", [id], |r| r.get(0))
             .optional()?
             .flatten();
         let Some(bmp) = bmp else { return Ok(None) };

@@ -91,6 +91,7 @@ impl Store {
              WHERE id = ?1",
             params![item_id, vault_id, &random_hash()?[..], label, label.len() as i64],
         )?;
+        self.conn.execute("DELETE FROM item_images WHERE item_id = ?1", [item_id])?;
         Ok(n == 1)
     }
 

@@ -35,8 +35,8 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT image FROM items WHERE id = ?1 AND kind = 'image'
-                   AND id NOT IN (SELECT item_id FROM image_text)",
+                "SELECT image FROM item_images WHERE item_id = ?1
+                   AND item_id NOT IN (SELECT item_id FROM image_text)",
                 [id],
                 |r| r.get::<_, Option<Vec<u8>>>(0),
             )
