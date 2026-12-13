@@ -5,7 +5,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 let chosenMotion = "auto";
 
-type LookInfo = { look?: string; motion?: string; accent?: string | null; transparency?: boolean };
+type LookInfo = {
+  look?: string;
+  motion?: string;
+  accent?: string | null;
+  transparency?: boolean;
+  ringDecor?: boolean;
+};
 
 /// Görünüm (Cam / Klasik) ve Windows vurgu rengi <html>'e yazılır; bileşenlerin
 /// stilleri `[data-look="glass"]` ve `--accent-os` ile bunlara bakar.
@@ -20,6 +26,8 @@ function apply(info: LookInfo) {
   root.dataset.motion = anim === "off" ? "off" : "on";
   if (info.transparency !== undefined) root.dataset.transparency = info.transparency ? "on" : "off";
   if (info.accent) root.style.setProperty("--accent-os", info.accent);
+  // Halka menü desenleri Ayarlar'dan kapatılabilir (looks.css).
+  if (info.ringDecor !== undefined) root.dataset.deco = info.ringDecor ? "on" : "off";
 }
 
 async function refresh() {
@@ -37,6 +45,7 @@ export async function initLook(): Promise<() => void> {
   document.documentElement.dataset.window = getCurrentWindow().label;
   document.documentElement.dataset.look ??= "glass";
   document.documentElement.dataset.motion ??= "on";
+  document.documentElement.dataset.deco ??= "on";
   await refresh();
   window.addEventListener("focus", refresh);
   const stop = await listen<LookInfo>("settings-changed", ({ payload }) => apply(payload));

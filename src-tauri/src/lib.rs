@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod paste;
 pub mod place;
 pub mod radial;
+pub mod frame;
 pub mod relate;
 pub mod rename;
 pub mod secret;
@@ -817,20 +818,30 @@ fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> R
 /// Görünüm ve Windows vurgu rengi; her pencere öne gelince okunur, o yüzden hafif tutulur
 /// (`get_settings` disk kullanımını da hesaplar).
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct LookInfo {
     look: settings::Look,
     motion: settings::Motion,
     accent: Option<String>,
     transparency: bool,
+    ring_decor: bool,
 }
 
 #[tauri::command]
 fn get_look(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<LookInfo, String> {
-    let (look, motion) = settings::load(&*lock(&state)?).map(|s| (s.look, s.motion)).unwrap_or_default();
+    let s = settings::load(&*lock(&state)?).unwrap_or_default();
     let transparency = accent::transparency_enabled();
     // Saydamlık Windows'ta değişmiş olabilir; değişmediyse pencerelere dokunulmaz.
-    glass::apply(&app, look, transparency);
-    Ok(LookInfo { look, motion, accent: accent::accent_color(), transparency })
+    glass::apply(&app, s.look, transparency);
+    // Pencere öne gelince de: Windows'un açık/koyu teması değişmiş olabilir.
+    frame::apply(&app, s.look);
+    Ok(LookInfo {
+        look: s.look,
+        motion: s.motion,
+        accent: accent::accent_color(),
+        transparency,
+        ring_decor: s.ring_decor,
+    })
 }
 
 /// Tek bir ayarı hemen uygular; Kaydet düğmesi yok (OQ-81).
@@ -874,6 +885,7 @@ fn change_setting(
     }
     if let Some(l) = look {
         glass::apply(&app, l, accent::transparency_enabled());
+        frame::apply(&app, l);
     }
     if quota && enforce_quota(&store) > 0 {
         let _ = app.emit(EVENT_ITEMS_CHANGED, ());
@@ -2256,8 +2268,9 @@ pub fn run() {
                 let hide = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).is_none_or(|p| p.hide_from_capture);
                 apply_capture_privacy(app.handle(), hide);
                 // Cam görünümü: pencerelerin arkasında Windows bulanıklığı.
-                let look = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).map(|s| s.look).unwrap_or_default();
-                glass::apply(app.handle(), look, accent::transparency_enabled());
+                let saved = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).unwrap_or_default();
+                glass::apply(app.handle(), saved.look, accent::transparency_enabled());
+                frame::apply(app.handle(), saved.look);
             }
             #[cfg(not(windows))]
             let _ = app;

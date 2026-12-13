@@ -745,6 +745,100 @@
   scrollbar-width: thin;
   scrollbar-color: #ff9cc8 transparent;
 }
+/* Arcade ve Blocks: ince renkli çubuk yerine köşeli, piksel çubuk. scrollbar-color
+   verilmediği için WebView2 ::-webkit-scrollbar biçimini kullanır. */
+:root:root[data-look="pixel"] ::-webkit-scrollbar,
+:root:root[data-look="blocks"] ::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+:root:root[data-look="pixel"] ::-webkit-scrollbar-track {
+  background: #1b1036;
+  border-left: 2px solid #3a2470;
+}
+:root:root[data-look="pixel"] ::-webkit-scrollbar-thumb {
+  background: #ff3df0;
+  border: 2px solid #1b1036;
+  box-shadow: inset -2px -2px 0 #b01fa6;
+}
+:root:root[data-look="pixel"] ::-webkit-scrollbar-thumb:hover {
+  background: #29d8ff;
+  box-shadow: inset -2px -2px 0 #1593b0;
+}
+:root:root[data-look="blocks"] ::-webkit-scrollbar-track {
+  background: var(--bk-dirt-dark);
+  border-left: 2px solid var(--bk-ink);
+}
+:root:root[data-look="blocks"] ::-webkit-scrollbar-thumb {
+  background: var(--bk-stone);
+  border: 2px solid var(--bk-ink);
+  box-shadow:
+    inset 2px 2px 0 var(--bk-stone-light),
+    inset -2px -2px 0 var(--bk-stone-dark);
+}
+:root:root[data-look="blocks"] ::-webkit-scrollbar-thumb:hover {
+  filter: brightness(1.12);
+  background: var(--bk-stone-light);
+}
+:root:root[data-look="pixel"] ::-webkit-scrollbar-corner,
+:root:root[data-look="blocks"] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- Halka desenleri: dilimlerin ve ortadaki dairenin içi (desenler menüde,
+   <defs>). Ayarlardan kapatılabilir; seçili dilim düz vurgu renginde kalır. ---------- */
+:root:root[data-deco="on"][data-look="black"] .slice:not(.selected) path,
+:root:root[data-deco="on"][data-look="black"] .center circle.hub {
+  fill: url(#deco-black);
+}
+:root:root[data-deco="on"][data-look="brutal"] .slice:not(.selected) path {
+  fill: url(#deco-brutal);
+}
+:root:root[data-deco="on"][data-look="brutal"] .center circle.hub {
+  fill: url(#hub-brutal);
+}
+:root:root[data-deco="on"][data-look="clay"] .slice:not(.selected) path {
+  fill: url(#deco-clay);
+}
+:root:root[data-deco="on"][data-look="clay"] .center circle.hub {
+  fill: url(#hub-clay);
+}
+:root:root[data-deco="on"][data-look="terminal"] .slice:not(.selected) path {
+  fill: url(#deco-terminal);
+}
+:root:root[data-deco="on"][data-look="terminal"] .center circle.hub {
+  fill: url(#deco-terminal);
+}
+:root:root[data-deco="on"][data-look="aurora"] .slice:not(.selected) path {
+  fill: url(#deco-aurora);
+}
+:root:root[data-deco="on"][data-look="aurora"] .center circle.hub {
+  fill: url(#hub-aurora);
+}
+:root:root[data-deco="on"][data-look="paper"] .slice:not(.selected) path {
+  fill: url(#deco-paper);
+}
+:root:root[data-deco="on"][data-look="paper"] .center circle.hub {
+  fill: url(#hub-paper);
+}
+:root:root[data-deco="on"][data-look="anime"] .slice:not(.selected) path {
+  fill: url(#deco-anime);
+}
+:root:root[data-deco="on"][data-look="anime"] .center circle.hub {
+  fill: url(#hub-anime);
+}
+:root:root[data-deco="on"][data-look="pixel"] .slice:not(.selected) path {
+  fill: url(#deco-pixel);
+}
+:root:root[data-deco="on"][data-look="pixel"] .center circle.hub {
+  fill: url(#hub-pixel);
+}
+:root:root[data-deco="on"][data-look="blocks"] .slice:not(.selected) path {
+  fill: url(#deco-blocks);
+}
+:root:root[data-deco="on"][data-look="blocks"] .center circle.hub {
+  fill: url(#hub-blocks);
+}
 
 /* ---------- Arcade: 80'ler atari oyunu; koyu mor zemin, neon renkler, köşeli piksel
    kenarlar, sert basamaklı gölgeler ve CRT tarama çizgileri ---------- */
@@ -867,9 +961,6 @@
   background: rgb(41 216 255 / 18%);
   color: var(--px-cyan);
 }
-:root:root[data-look="pixel"] :is(.switch .track) {
-  border: 2px solid var(--line);
-}
 :root:root[data-look="pixel"] ::selection {
   background: var(--px-yellow);
   color: #1b1036;
@@ -987,6 +1078,30 @@
     inset 2px 2px 0 var(--bk-stone-light),
     inset -2px -2px 0 var(--bk-stone-dark);
 }
+/* Seçme kutusu: taşın üstüne beyaz aşağı ok (taş arka planı oku silmesin). */
+:root:root[data-look="blocks"] select {
+  background-image:
+    linear-gradient(45deg, transparent 50%, #fff 50%),
+    linear-gradient(135deg, #fff 50%, transparent 50%), var(--bk-noise);
+  background-position:
+    calc(100% - 14px) 55%,
+    calc(100% - 9px) 55%,
+    0 0,
+    0 0;
+  background-size:
+    5px 5px,
+    5px 5px,
+    8px 8px,
+    8px 8px;
+  background-repeat: no-repeat, no-repeat, repeat, repeat;
+}
+:root:root[dir="rtl"][data-look="blocks"] select {
+  background-position:
+    9px 55%,
+    14px 55%,
+    0 0,
+    0 0;
+}
 :root:root[data-look="blocks"] button:hover {
   filter: brightness(1.12);
 }
@@ -1044,15 +1159,185 @@
   background: rgb(0 0 0 / 30%);
   color: #fff6c8;
 }
-:root:root[data-look="blocks"] .switch .track {
-  border: 2px solid var(--bk-ink);
-  background: var(--bk-stone-dark);
-}
-:root:root[data-look="blocks"] .switch input:checked + .track {
-  background: var(--bk-grass);
-}
 :root:root[data-look="blocks"] ::selection {
   background: var(--bk-grass-light);
   color: var(--bk-ink);
   text-shadow: none;
+}
+
+/* ---------- Açma/kapama düğmeleri: her görünümün kendi düğmesi ---------- */
+/* Cam: buzlu hap, açıkken mavi parıltı. */
+:root:root[data-look="glass"] .switch .track {
+  background: rgb(255 255 255 / 16%);
+  box-shadow: inset 0 0 0 1px rgb(150 180 255 / 35%);
+}
+:root:root[data-look="glass"] .switch input:checked + .track {
+  background: #2f6bff;
+  box-shadow:
+    inset 0 0 0 1px rgb(190 215 255 / 70%),
+    0 0 10px rgb(61 123 255 / 55%);
+}
+/* Siyah: beyaz çerçeve; açıkken beyaz dolu, düğme siyah. */
+:root:root[data-look="black"] .switch .track {
+  background: #000;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 55%);
+}
+:root:root[data-look="black"] .switch .track::after {
+  background: rgb(255 255 255 / 70%);
+}
+:root:root[data-look="black"] .switch input:checked + .track {
+  background: #fff;
+}
+:root:root[data-look="black"] .switch input:checked + .track::after {
+  background: #000;
+}
+/* Neo-brütalizm: kalın siyah kenar, sert gölge, kare düğme. */
+:root:root[data-look="brutal"] .switch .track {
+  border-radius: 4px;
+  background: #fff;
+  border: 2px solid #111;
+  box-shadow: 2px 2px 0 #111;
+}
+:root:root[data-look="brutal"] .switch .track::after {
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #111;
+}
+:root:root[data-look="brutal"] .switch input:checked + .track {
+  background: #ffd23f;
+}
+/* Kil: içe basık oluk, kabarık düğme. */
+:root:root[data-look="clay"] .switch .track {
+  background: #e4e2f6;
+  box-shadow:
+    inset 2px 2px 4px rgb(110 110 170 / 25%),
+    inset -2px -2px 4px #fff;
+}
+:root:root[data-look="clay"] .switch .track::after {
+  box-shadow:
+    1px 2px 4px rgb(110 110 170 / 35%),
+    inset -1px -1px 2px rgb(110 110 170 / 18%);
+}
+:root:root[data-look="clay"] .switch input:checked + .track {
+  background: #7c6cf2;
+  box-shadow: inset 2px 2px 4px rgb(40 20 120 / 35%);
+}
+/* Terminal: köşeli, yeşil çizgi; açıkken dolu blok imleç. */
+:root:root[data-look="terminal"] .switch .track {
+  border-radius: 0;
+  background: #050a05;
+  box-shadow: inset 0 0 0 1px #33ff66;
+}
+:root:root[data-look="terminal"] .switch .track::after {
+  border-radius: 0;
+  background: rgb(51 255 102 / 45%);
+}
+:root:root[data-look="terminal"] .switch input:checked + .track {
+  background: #0d2a12;
+}
+:root:root[data-look="terminal"] .switch input:checked + .track::after {
+  background: #33ff66;
+  box-shadow: 0 0 6px #33ff66;
+}
+/* Aurora: açıkken pembe-mor geçiş. */
+:root:root[data-look="aurora"] .switch .track {
+  background: rgb(255 255 255 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(80 60 160 / 18%);
+}
+:root:root[data-look="aurora"] .switch .track::after {
+  box-shadow: 0 1px 3px rgb(80 60 160 / 30%);
+}
+:root:root[data-look="aurora"] .switch input:checked + .track {
+  background: linear-gradient(135deg, #ff6fb5, #6b4dff);
+}
+/* Kâğıt: ince mürekkep çizgisi, açıkken kırmızı. */
+:root:root[data-look="paper"] .switch .track {
+  background: #fbf9f4;
+  box-shadow: inset 0 0 0 1px #8a8275;
+}
+:root:root[data-look="paper"] .switch .track::after {
+  background: #8a8275;
+}
+:root:root[data-look="paper"] .switch input:checked + .track {
+  background: #c8102e;
+  box-shadow: none;
+}
+:root:root[data-look="paper"] .switch input:checked + .track::after {
+  background: #fbf9f4;
+}
+/* Anime: pembe hap; açıkken düğme yıldız. */
+:root:root[data-look="anime"] .switch .track {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #f6c6dc;
+}
+:root:root[data-look="anime"] .switch .track::after {
+  background: #f6c6dc;
+}
+:root:root[data-look="anime"] .switch input:checked + .track {
+  background: linear-gradient(90deg, #ffb6d5, #ff6fae);
+  box-shadow: none;
+}
+:root:root[data-look="anime"] .switch input:checked + .track::after {
+  background: #fff;
+  border-radius: 0;
+  clip-path: polygon(
+    50% 0,
+    63% 35%,
+    100% 38%,
+    71% 61%,
+    80% 100%,
+    50% 78%,
+    20% 100%,
+    29% 61%,
+    0 38%,
+    37% 35%
+  );
+}
+/* Arcade: köşeli piksel kutu, düğme basamaklı kayar. */
+:root:root[data-look="pixel"] .switch .track {
+  border-radius: 0;
+  background: #0b0618;
+  border: 2px solid var(--line);
+  transition: none;
+}
+:root:root[data-look="pixel"] .switch .track::after {
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: #ff3df0;
+  transition: transform 120ms steps(3);
+}
+:root:root[data-look="pixel"] .switch input:checked + .track {
+  background: #12324a;
+  border-color: var(--px-cyan);
+}
+:root:root[data-look="pixel"] .switch input:checked + .track::after {
+  background: var(--px-yellow);
+  box-shadow: 0 0 6px var(--px-yellow);
+}
+/* Blocks: taş oluk, kabartmalı taş blok düğme; açıkken çimen. */
+:root:root[data-look="blocks"] .switch .track {
+  border-radius: 0;
+  border: 2px solid var(--bk-ink);
+  background: var(--bk-stone-dark);
+}
+:root:root[data-look="blocks"] .switch .track::after {
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--bk-stone);
+  box-shadow:
+    inset 2px 2px 0 var(--bk-stone-light),
+    inset -2px -2px 0 var(--bk-stone-dark);
+  transition: transform 120ms steps(3);
+}
+:root:root[data-look="blocks"] .switch input:checked + .track {
+  background: var(--bk-grass);
 }

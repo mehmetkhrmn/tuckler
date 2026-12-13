@@ -29,6 +29,7 @@ const FUZZY_SEARCH: &str = "fuzzy_search";
 const RELATED_OFF: &str = "related_off";
 const LOOK: &str = "look";
 const MOTION: &str = "motion";
+const RING_DECOR: &str = "ring_decor";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
 const VAULT_ENABLED: &str = "vault_enabled";
 const VAULT_FORM: &str = "vault_form";
@@ -316,6 +317,8 @@ pub struct Settings {
     pub related_off: Vec<String>,
     pub look: Look,
     pub motion: Motion,
+    /// Halka menünün dilimleri ve ortası görünümün deseniyle dolar.
+    pub ring_decor: bool,
     /// Total size limit for saved copies in MB; 0 = unlimited.
     pub disk_quota_mb: u32,
     pub vault_enabled: bool,
@@ -348,6 +351,7 @@ impl Default for Settings {
             related_off: Vec::new(),
             look: Look::default(),
             motion: Motion::default(),
+            ring_decor: true,
             disk_quota_mb: 0,
             vault_enabled: false,
             vault_form: crate::vault::VaultForm::default(),
@@ -378,6 +382,7 @@ pub enum Change {
     RelatedOff(Vec<String>),
     Look(Look),
     Motion(Motion),
+    RingDecor(bool),
     DiskQuotaMb(u32),
     VaultEnabled(bool),
     VaultForm(crate::vault::VaultForm),
@@ -435,6 +440,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         related_off: related_off(store)?.into_iter().map(|k| k.as_str().to_string()).collect(),
         look: store.setting(LOOK)?.as_deref().and_then(Look::parse).unwrap_or_default(),
         motion: store.setting(MOTION)?.as_deref().and_then(Motion::parse).unwrap_or_default(),
+        ring_decor: flag(store, RING_DECOR, true)?,
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
         vault_enabled: flag(store, VAULT_ENABLED, false)?,
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
@@ -504,6 +510,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         }
         Change::Look(l) => store.set_setting(LOOK, l.as_str()),
         Change::Motion(m) => store.set_setting(MOTION, m.as_str()),
+        Change::RingDecor(b) => store.set_setting(RING_DECOR, on(b)),
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
         Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &clamp_quota(mb).to_string()),
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
@@ -627,6 +634,7 @@ mod tests {
                 related_off: Vec::new(),
                 look: Look::Glass,
                 motion: Motion::Auto,
+                ring_decor: true,
                 disk_quota_mb: 0,
                 vault_enabled: false,
                 vault_form: crate::vault::VaultForm::Encrypted,
@@ -640,6 +648,9 @@ mod tests {
         apply(&s, Change::FuzzySearch(false)).unwrap();
         apply(&s, Change::Look(Look::Classic)).unwrap();
         assert_eq!(load(&s).unwrap().look, Look::Classic);
+        apply(&s, Change::RingDecor(false)).unwrap();
+        let decor = load(&s).unwrap();
+        assert!(!decor.ring_decor);
         assert!(!fuzzy_search(&s).unwrap());
         let now = load(&s).unwrap();
         assert!(!now.fuzzy_search);

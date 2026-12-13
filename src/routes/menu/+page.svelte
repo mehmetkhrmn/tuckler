@@ -945,6 +945,96 @@
           <stop offset="0.34" stop-color="rgb(70 120 230)" stop-opacity="0.42" />
           <stop offset="1" stop-color="rgb(20 45 120)" stop-opacity="0.5" />
         </radialGradient>
+        <!-- Görünüm desenleri: dilimlerin ve ortadaki dairenin içi (looks.css seçer).
+             userSpaceOnUse: desen halka boyunca kesintisiz akar. -->
+        <pattern id="deco-black" patternUnits="userSpaceOnUse" width="12" height="12">
+          <rect width="12" height="12" fill="#000" />
+          <circle cx="6" cy="6" r="1" fill="#fff" fill-opacity="0.24" />
+        </pattern>
+        <pattern id="deco-brutal" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#fff" />
+          <rect width="2" height="10" fill="#111" fill-opacity="0.13" />
+        </pattern>
+        <pattern id="hub-brutal" patternUnits="userSpaceOnUse" width="8" height="8">
+          <rect width="8" height="8" fill="#ff6b6b" />
+          <circle cx="4" cy="4" r="1.5" fill="#111" fill-opacity="0.28" />
+        </pattern>
+        <radialGradient id="deco-clay" gradientUnits="userSpaceOnUse" cx="210" cy="210" r="205">
+          <stop offset="0.3" stop-color="#fff" />
+          <stop offset="1" stop-color="#e6e3fa" />
+        </radialGradient>
+        <radialGradient id="hub-clay" cx="0.38" cy="0.32" r="0.75">
+          <stop offset="0" stop-color="#fff" />
+          <stop offset="1" stop-color="#e2ddff" />
+        </radialGradient>
+        <pattern id="deco-terminal" patternUnits="userSpaceOnUse" width="24" height="4">
+          <rect width="24" height="4" fill="#050a05" />
+          <rect y="3" width="24" height="1" fill="#33ff66" fill-opacity="0.1" />
+          <rect width="1" height="4" fill="#33ff66" fill-opacity="0.05" />
+        </pattern>
+        <linearGradient id="deco-aurora" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="420" y2="420">
+          <stop offset="0" stop-color="#ffe2f1" />
+          <stop offset="0.5" stop-color="#e6e8ff" />
+          <stop offset="1" stop-color="#dcf8f0" />
+        </linearGradient>
+        <radialGradient id="hub-aurora" cx="0.4" cy="0.35" r="0.8">
+          <stop offset="0" stop-color="#fff" />
+          <stop offset="0.6" stop-color="#ffe3f1" />
+          <stop offset="1" stop-color="#dcd6ff" />
+        </radialGradient>
+        <pattern id="deco-paper" patternUnits="userSpaceOnUse" width="16" height="16">
+          <rect width="16" height="16" fill="#fbf9f4" />
+          <rect y="15" width="16" height="1" fill="#8fa9d6" fill-opacity="0.35" />
+        </pattern>
+        <pattern id="hub-paper" patternUnits="userSpaceOnUse" width="8" height="8">
+          <rect width="8" height="8" fill="#f1ede4" />
+          <circle cx="4" cy="4" r="0.8" fill="#b5ab98" fill-opacity="0.6" />
+        </pattern>
+        <pattern id="deco-anime" patternUnits="userSpaceOnUse" width="46" height="46">
+          <rect width="46" height="46" fill="#fff" fill-opacity="0.94" />
+          <circle cx="9" cy="11" r="2.2" fill="#ffb6d5" fill-opacity="0.7" />
+          <circle cx="31" cy="33" r="1.6" fill="#ffb6d5" fill-opacity="0.6" />
+          <path d="M36 6 l1.2 3.3 3.3 1.2 -3.3 1.2 -1.2 3.3 -1.2 -3.3 -3.3 -1.2 3.3 -1.2z" fill="#ffd1e6" />
+          <path d="M14 34 l0.8 2.2 2.2 0.8 -2.2 0.8 -0.8 2.2 -0.8 -2.2 -2.2 -0.8 2.2 -0.8z" fill="#c9d8ff" />
+        </pattern>
+        <pattern id="hub-anime" patternUnits="userSpaceOnUse" width="14" height="14">
+          <rect width="14" height="14" fill="#fff0f7" />
+          <circle cx="7" cy="7" r="1.2" fill="#ff9cc8" fill-opacity="0.45" />
+        </pattern>
+        <pattern id="deco-pixel" patternUnits="userSpaceOnUse" width="8" height="8" shape-rendering="crispEdges">
+          <rect width="8" height="8" fill="#241548" />
+          <rect width="8" height="1" fill="#33206a" />
+          <rect width="1" height="8" fill="#33206a" />
+          <rect x="4" y="4" width="1" height="1" fill="#ff3df0" fill-opacity="0.35" />
+        </pattern>
+        <pattern id="hub-pixel" patternUnits="userSpaceOnUse" width="12" height="12" shape-rendering="crispEdges">
+          <rect width="12" height="12" fill="#0b0618" />
+          <rect width="6" height="6" fill="#170d30" />
+          <rect x="6" y="6" width="6" height="6" fill="#170d30" />
+        </pattern>
+        <!-- Blocks: tahta kalas (dilim) ve taş (orta); piksel piksel, keskin kenar. -->
+        <pattern id="deco-blocks" patternUnits="userSpaceOnUse" width="48" height="32" shape-rendering="crispEdges">
+          <rect width="48" height="32" fill="#9c6f3c" />
+          <rect y="0" width="48" height="2" fill="#6f4c27" />
+          <rect y="2" width="48" height="1" fill="#b98b52" />
+          <rect y="16" width="48" height="2" fill="#6f4c27" />
+          <rect y="18" width="48" height="1" fill="#b98b52" />
+          <rect x="0" y="2" width="2" height="14" fill="#6f4c27" />
+          <rect x="24" y="18" width="2" height="14" fill="#6f4c27" />
+          <rect x="8" y="8" width="6" height="2" fill="#8a6134" />
+          <rect x="32" y="10" width="4" height="2" fill="#8a6134" />
+          <rect x="12" y="24" width="4" height="2" fill="#8a6134" />
+          <rect x="36" y="26" width="6" height="2" fill="#8a6134" />
+        </pattern>
+        <pattern id="hub-blocks" patternUnits="userSpaceOnUse" width="16" height="16" shape-rendering="crispEdges">
+          <rect width="16" height="16" fill="#7d7d7d" />
+          <rect width="4" height="4" fill="#6a6a6a" />
+          <rect x="8" y="4" width="4" height="4" fill="#8f8f8f" />
+          <rect x="4" y="8" width="4" height="4" fill="#666" />
+          <rect x="12" y="12" width="4" height="4" fill="#8f8f8f" />
+          <rect x="12" y="0" width="4" height="4" fill="#747474" />
+          <rect x="0" y="12" width="4" height="4" fill="#8a8a8a" />
+        </pattern>
       </defs>
       {#each visible as slice, i (slice.id)}
         {@const pos = labelPos(i, visible.length)}

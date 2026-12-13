@@ -70,8 +70,8 @@
     apps: string[];
   };
 
-  /// Projeler bölümündeki bir satırın düzenlenen hâli; uygulamalar virgülle ayrılmış metin.
-  type ProjectForm = { id: number; name: string; color: string; icon: string; apps: string };
+  /// Projeler bölümündeki bir satırın düzenlenen hâli; uygulamalar `.exe` adları (küçük harf, uzantısız).
+  type ProjectForm = { id: number; name: string; color: string; icon: string; apps: string[] };
 
   /// Uygulama içi emoji seçicisi: projelere uygun hazır simgeler (Win+. gerekmez).
   const PROJECT_EMOJIS = [
@@ -120,6 +120,7 @@
     vaultForm: "encrypted" | "token";
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     hideFromCapture: boolean;
+    ringDecor: boolean;
     language: string;
     menuHotkey: HotkeyInfo;
     incognitoHotkey: HotkeyInfo;
@@ -328,7 +329,9 @@
 
   function setProjects(list: ProjectInfo[]) {
     projects = list;
-    projectForms = list.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, apps: p.apps.join(", ") }));
+    // Projelerin uygulama adları için listeyi yükle (yalnızca bir proje uygulama kullanıyorsa).
+    if (list.some((p) => p.apps.length)) loadApps();
+    projectForms = list.map((p) => ({ id: p.id, name: p.name, color: p.color, icon: p.icon, apps: [...p.apps] }));
   }
 
   async function projectCall(cmd: string, args: Record<string, unknown>) {
@@ -349,11 +352,20 @@
   }
 
   async function styleProject(f: ProjectForm) {
-    const apps = f.apps
-      .split(",")
-      .map((a) => a.trim())
-      .filter(Boolean);
-    await projectCall("style_project", { id: f.id, color: f.color, icon: f.icon, apps });
+    await projectCall("style_project", { id: f.id, color: f.color, icon: f.icon, apps: f.apps });
+  }
+
+  /// Projeye uygulama ekler; ad ya da `.exe` yolu verilebilir, sunucu `app_key` biçimine getirir.
+  async function addProjectApp(f: ProjectForm, app: string) {
+    if (!app.trim()) return;
+    f.apps = [...f.apps, app.trim()];
+    newApp = "";
+    await styleProject(f);
+  }
+
+  async function removeProjectApp(f: ProjectForm, key: string) {
+    f.apps = f.apps.filter((a) => a !== key);
+    await styleProject(f);
   }
 
   async function addProject() {
@@ -784,18 +796,19 @@
   let newApp = $state("");
   type AppEntry = { name: string; key: string; exe: string };
   let apps = $state<AppEntry[] | null>(null);
-  let appsOpen = $state(false);
+  /// Hangi uygulama seçicisinin listesi açık ("excluded" ya da "project-<id>"); aynı anda bir tane.
+  let appsOpen = $state<string | null>(null);
 
   // Liste, odak kutudan ve listeden çıkınca ya da kutu kaydırılıp görünmez olunca kapanır.
   function closeAppsOnFocusOut(e: FocusEvent) {
     const box = e.currentTarget as HTMLElement;
-    if (!box.contains(e.relatedTarget as Node | null)) appsOpen = false;
+    if (!box.contains(e.relatedTarget as Node | null)) appsOpen = null;
   }
 
   function closeAppsWhenHidden(node: HTMLElement) {
     const io = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting || !appsOpen) return;
-      appsOpen = false;
+      if (entry.isIntersecting || !appsOpen || !node.contains(document.activeElement)) return;
+      appsOpen = null;
       if (node.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     });
     io.observe(node.querySelector("input") ?? node);
@@ -811,14 +824,14 @@
     }
   }
 
-  // Aramaya uyan, henüz hariç tutulmamış uygulamalar.
-  const appMatches = $derived.by(() => {
+  // Aramaya uyan, o listede henüz olmayan uygulamalar.
+  function appMatches(taken: string[]) {
     const q = newApp.trim().toLowerCase();
-    const taken = new Set(info?.excludedApps ?? []);
+    const have = new Set(taken);
     return (apps ?? [])
-      .filter((a) => !taken.has(a.key))
+      .filter((a) => !have.has(a.key))
       .filter((a) => !q || a.name.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q));
-  });
+  }
 
   const appName = (key: string) => apps?.find((a) => a.key === key)?.name;
 
@@ -828,13 +841,14 @@
     newApp = "";
   }
 
-  async function chooseExcluded() {
+  /// Listede olmayan bir programı dosyadan seçtirir (.exe).
+  async function chooseExe(add: (exe: string) => void) {
     const picked = await open({
       multiple: false,
       title: t("Choose an app"),
       filters: [{ name: t("Programs"), extensions: ["exe"] }],
     });
-    if (typeof picked === "string") await addExcluded(picked);
+    if (typeof picked === "string") add(picked);
   }
 
   async function browse(directory: boolean) {
@@ -1207,6 +1221,51 @@
   {/each}
 {/snippet}
 
+<!-- Uygulama seçici: yüklü uygulamalarda arama, listede yoksa .exe dosyası seçme. -->
+{#snippet appPicker(id: string, taken: string[], add: (app: string) => void, label: string)}
+  <div class="app-picker" onfocusout={closeAppsOnFocusOut} use:closeAppsWhenHidden>
+    <div class="add">
+      <input
+        value={appsOpen === id ? newApp : ""}
+        oninput={(e) => (newApp = e.currentTarget.value)}
+        placeholder={t("Search your apps")}
+        spellcheck="false"
+        aria-label={label}
+        onfocus={() => {
+          if (appsOpen !== id) newApp = "";
+          appsOpen = id;
+          loadApps();
+        }}
+        onkeydown={(e) => {
+          if (e.key === "Enter") add(appMatches(taken)[0]?.exe ?? newApp);
+          if (e.key === "Escape") appsOpen = null;
+        }}
+      />
+      <button onclick={() => chooseExe(add)} title={t("Pick a program file that is not in the list")}>{t("Choose file…")}</button>
+    </div>
+    {#if appsOpen === id}
+      <ul class="apps" aria-label={t("Apps")}>
+        {#if apps === null}
+          <li class="muted">{t("Loading apps…")}</li>
+        {:else}
+          {#each appMatches(taken).slice(0, 50) as a (a.key)}
+            <li>
+              <button onclick={() => add(a.exe)}>
+                <span>{a.name}</span>
+                <span class="muted">{a.exe}</span>
+              </button>
+            </li>
+          {:else}
+            <li class="muted">
+              {#if newApp.trim()}{t('No app found. Press Enter to add "{name}" by name.', { name: newApp.trim() })}{:else}{t("No apps found.")}{/if}
+            </li>
+          {/each}
+        {/if}
+      </ul>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet toggle(checked: boolean, onchange: (v: boolean) => void, label: string)}
   <label class="switch">
     <input type="checkbox" {checked} onchange={(e) => onchange(e.currentTarget.checked)} aria-label={label} />
@@ -1343,6 +1402,10 @@
             {/each}
             <option value="off">{t("Off")}</option>
           </select>
+        </div>
+        <div class="setting">
+          <span class="label">{t("Patterns inside the ring menu")}</span>
+          {@render toggle(info.ringDecor, (v) => change("ringDecor", v), t("Patterns inside the ring menu"))}
         </div>
         <div class="setting">
           <span class="label">{t("Interface language")}</span>
@@ -1618,14 +1681,20 @@
                   onchange={() => styleProject(f)}
                 />
               </div>
-              <input
-                class="apps"
-                bind:value={f.apps}
-                spellcheck="false"
-                placeholder={t("Apps whose copies also go here, e.g. Code, WINWORD")}
-                aria-label={t("Apps for {name}", { name: f.name })}
-                onchange={() => styleProject(f)}
-              />
+              <p class="note">{t("Apps whose copies also go here")}</p>
+              {#if f.apps.length}
+                <ul class="shortcuts">
+                  {#each f.apps as app (app)}
+                    <li>
+                      <span class="what">{appName(app) ?? app}</span>
+                      <button class="icon" onclick={() => removeProjectApp(f, app)} aria-label={t("Remove {name}", { name: app })}
+                        >×</button
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {@render appPicker(`project-${f.id}`, f.apps, (app) => addProjectApp(f, app), t("Apps for {name}", { name: f.name }))}
             </li>
           {/each}
         </ul>
@@ -1712,45 +1781,7 @@
             {/each}
           </ul>
         {/if}
-        <div class="app-picker" onfocusout={closeAppsOnFocusOut} use:closeAppsWhenHidden>
-        <div class="add">
-          <input
-            bind:value={newApp}
-            placeholder={t("Search your apps")}
-            spellcheck="false"
-            aria-label={t("Search apps to exclude")}
-            onfocus={() => {
-              appsOpen = true;
-              loadApps();
-            }}
-            onkeydown={(e) => {
-              if (e.key === "Enter") addExcluded(appMatches[0]?.exe ?? newApp);
-              if (e.key === "Escape") appsOpen = false;
-            }}
-          />
-          <button onclick={chooseExcluded} title={t("Pick a program file that is not in the list")}>{t("Choose file…")}</button>
-        </div>
-        {#if appsOpen}
-          <ul class="apps" aria-label={t("Apps")}>
-            {#if apps === null}
-              <li class="muted">{t("Loading apps…")}</li>
-            {:else}
-              {#each appMatches.slice(0, 50) as a (a.key)}
-                <li>
-                  <button onclick={() => addExcluded(a.exe)}>
-                    <span>{a.name}</span>
-                    <span class="muted">{a.exe}</span>
-                  </button>
-                </li>
-              {:else}
-                <li class="muted">
-                  {#if newApp.trim()}{t('No app found. Press Enter to add "{name}" by name.', { name: newApp.trim() })}{:else}{t("No apps found.")}{/if}
-                </li>
-              {/each}
-            {/if}
-          </ul>
-        {/if}
-        </div>
+        {@render appPicker("excluded", info.excludedApps, addExcluded, t("Search apps to exclude"))}
         <div class="setting">
           <span class="label">{t(`Hide Tuckler from screenshots, recordings and screen sharing`)}</span>
           {@render toggle(info.hideFromCapture, (v) => change("hideFromCapture", v), t("Hide from screen capture"))}
