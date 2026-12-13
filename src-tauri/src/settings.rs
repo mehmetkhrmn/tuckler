@@ -30,6 +30,8 @@ const RELATED_OFF: &str = "related_off";
 const LOOK: &str = "look";
 const MOTION: &str = "motion";
 const RING_DECOR: &str = "ring_decor";
+const SCREENSHOT_TOOL: &str = "screenshot_tool";
+const LOOK_COLORS: &str = "look_colors";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
 const VAULT_ENABLED: &str = "vault_enabled";
 const VAULT_FORM: &str = "vault_form";
@@ -141,8 +143,42 @@ pub enum Look {
     Classic,
 }
 
-impl Look {
+/// Halkada Ctrl+S ile açılan ekran görüntüsü aracı.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenshotTool {
+    /// Tuckler'ın kendi aracı: bölge seçme, sansür, kalem (snip.rs).
+    #[default]
+    Tuckler,
+    /// Windows'un Ekran Alıntısı Aracı (`ms-screenclip:`).
+    Windows,
+}
+
+impl ScreenshotTool {
     fn as_str(self) -> &'static str {
+        match self {
+            Self::Tuckler => "tuckler",
+            Self::Windows => "windows",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "tuckler" => Some(Self::Tuckler),
+            "windows" => Some(Self::Windows),
+            _ => None,
+        }
+    }
+}
+
+impl Look {
+    /// Rengi seçilebilen görünümler. Cam ve Klasik Windows'un vurgu rengini izler,
+    /// Blocks'un çimen ve toprak renkleri görünümün kendisi.
+    pub fn tintable(self) -> bool {
+        !matches!(self, Self::Glass | Self::Classic | Self::Blocks)
+    }
+
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Glass => "glass",
             Self::Black => "black",
@@ -319,6 +355,9 @@ pub struct Settings {
     pub motion: Motion,
     /// Halka menünün dilimleri ve ortası görünümün deseniyle dolar.
     pub ring_decor: bool,
+    /// Görünüm başına seçilen vurgu rengi (`#rrggbb`); olmayan görünüm kendi rengini kullanır.
+    pub look_colors: std::collections::BTreeMap<String, String>,
+    pub screenshot_tool: ScreenshotTool,
     /// Total size limit for saved copies in MB; 0 = unlimited.
     pub disk_quota_mb: u32,
     pub vault_enabled: bool,
@@ -352,6 +391,8 @@ impl Default for Settings {
             look: Look::default(),
             motion: Motion::default(),
             ring_decor: true,
+            look_colors: Default::default(),
+            screenshot_tool: ScreenshotTool::Tuckler,
             disk_quota_mb: 0,
             vault_enabled: false,
             vault_form: crate::vault::VaultForm::default(),
@@ -383,6 +424,9 @@ pub enum Change {
     Look(Look),
     Motion(Motion),
     RingDecor(bool),
+    /// Bir görünümün rengi; `color` boşsa görünüm kendi rengine döner.
+    LookColor(LookColor),
+    ScreenshotTool(ScreenshotTool),
     DiskQuotaMb(u32),
     VaultEnabled(bool),
     VaultForm(crate::vault::VaultForm),
@@ -392,6 +436,37 @@ pub enum Change {
     /// Encoded `hotkey::Binding` ("mods:3", "double:1", "combo:3:90").
     MenuHotkey(String),
     IncognitoHotkey(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LookColor {
+    pub look: Look,
+    pub color: Option<String>,
+}
+
+/// `#rrggbb` biçimindeki rengi küçük harfe çevirir; başka biçim kabul edilmez.
+pub fn clean_color(color: &str) -> Option<String> {
+    let c = color.trim();
+    let hex = c.strip_prefix('#')?;
+    (hex.len() == 6 && hex.chars().all(|ch| ch.is_ascii_hexdigit())).then(|| format!("#{}", hex.to_ascii_lowercase()))
+}
+
+/// Görünümün seçilmiş rengi, `0xRRGGBB` olarak (çerçeve için).
+pub fn tint(settings: &Settings) -> Option<u32> {
+    let c = settings.look_colors.get(settings.look.as_str())?;
+    u32::from_str_radix(c.strip_prefix('#')?, 16).ok()
+}
+
+fn load_look_colors(store: &Store) -> StoreResult<std::collections::BTreeMap<String, String>> {
+    let map: std::collections::BTreeMap<String, String> =
+        store.setting(LOOK_COLORS)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    Ok(map
+        .into_iter()
+        .filter_map(|(look, color)| {
+            let look = Look::parse(&look).filter(|l| l.tintable())?;
+            Some((look.as_str().to_string(), clean_color(&color)?))
+        })
+        .collect())
 }
 
 fn flag(store: &Store, key: &str, default: bool) -> StoreResult<bool> {
@@ -441,6 +516,12 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         look: store.setting(LOOK)?.as_deref().and_then(Look::parse).unwrap_or_default(),
         motion: store.setting(MOTION)?.as_deref().and_then(Motion::parse).unwrap_or_default(),
         ring_decor: flag(store, RING_DECOR, true)?,
+        look_colors: load_look_colors(store)?,
+        screenshot_tool: store
+            .setting(SCREENSHOT_TOOL)?
+            .as_deref()
+            .and_then(ScreenshotTool::parse)
+            .unwrap_or_default(),
         disk_quota_mb: store.setting(DISK_QUOTA_MB)?.and_then(|v| v.parse().ok()).unwrap_or(0),
         vault_enabled: flag(store, VAULT_ENABLED, false)?,
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
@@ -511,6 +592,15 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::Look(l) => store.set_setting(LOOK, l.as_str()),
         Change::Motion(m) => store.set_setting(MOTION, m.as_str()),
         Change::RingDecor(b) => store.set_setting(RING_DECOR, on(b)),
+        Change::ScreenshotTool(t) => store.set_setting(SCREENSHOT_TOOL, t.as_str()),
+        Change::LookColor(LookColor { look, color }) => {
+            let mut map = load_look_colors(store)?;
+            match color.as_deref().and_then(clean_color).filter(|_| look.tintable()) {
+                Some(c) => map.insert(look.as_str().to_string(), c),
+                None => map.remove(look.as_str()),
+            };
+            store.set_setting(LOOK_COLORS, &serde_json::to_string(&map).unwrap_or_else(|_| "{}".into()))
+        }
         Change::PlainPaste(b) => store.set_setting(PLAIN_PASTE, on(b)),
         Change::DiskQuotaMb(mb) => store.set_setting(DISK_QUOTA_MB, &clamp_quota(mb).to_string()),
         Change::VaultEnabled(b) => store.set_setting(VAULT_ENABLED, on(b)),
@@ -635,6 +725,8 @@ mod tests {
                 look: Look::Glass,
                 motion: Motion::Auto,
                 ring_decor: true,
+                look_colors: Default::default(),
+                screenshot_tool: ScreenshotTool::Tuckler,
                 disk_quota_mb: 0,
                 vault_enabled: false,
                 vault_form: crate::vault::VaultForm::Encrypted,
@@ -651,6 +743,18 @@ mod tests {
         apply(&s, Change::RingDecor(false)).unwrap();
         let decor = load(&s).unwrap();
         assert!(!decor.ring_decor);
+        apply(&s, Change::LookColor(LookColor { look: Look::Terminal, color: Some("#FFB000".into()) })).unwrap();
+        apply(&s, Change::LookColor(LookColor { look: Look::Glass, color: Some("#ff0000".into()) })).unwrap();
+        apply(&s, Change::LookColor(LookColor { look: Look::Paper, color: Some("red".into()) })).unwrap();
+        let colors = load(&s).unwrap().look_colors;
+        assert_eq!(colors.into_iter().collect::<Vec<_>>(), [("terminal".to_string(), "#ffb000".to_string())]);
+        apply(&s, Change::Look(Look::Terminal)).unwrap();
+        assert_eq!(tint(&load(&s).unwrap()), Some(0xffb000));
+        apply(&s, Change::LookColor(LookColor { look: Look::Terminal, color: None })).unwrap();
+        assert!(load(&s).unwrap().look_colors.is_empty());
+        assert_eq!(load(&s).unwrap().screenshot_tool, ScreenshotTool::Tuckler);
+        apply(&s, Change::ScreenshotTool(ScreenshotTool::Windows)).unwrap();
+        assert_eq!(load(&s).unwrap().screenshot_tool, ScreenshotTool::Windows);
         assert!(!fuzzy_search(&s).unwrap());
         let now = load(&s).unwrap();
         assert!(!now.fuzzy_search);

@@ -87,7 +87,7 @@
   type UserCategory = { id: number; name: string; keywords: string[]; apps: string[]; pattern: string | null };
 
   /// Kategori formu: virgülle ayrılmış listeler metin olarak tutulur.
-  type CategoryForm = { id: number; name: string; keywords: string; apps: string; pattern: string };
+  type CategoryForm = { id: number; name: string; keywords: string; apps: string[]; pattern: string };
 
   type Shortcut = {
     name: string;
@@ -121,6 +121,8 @@
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     hideFromCapture: boolean;
     ringDecor: boolean;
+    lookColors: Record<string, string>;
+    screenshotTool: "tuckler" | "windows";
     language: string;
     menuHotkey: HotkeyInfo;
     incognitoHotkey: HotkeyInfo;
@@ -144,7 +146,25 @@
     ["classic", "Classic"],
   ];
 
-  let tab = $state<"settings" | "history" | "snippets">("history");
+  /// Rengi seçilebilen görünümlerin hazır renkleri; ilki görünümün kendi rengi.
+  /// Cam ve Klasik Windows'un vurgu rengini izler, Blocks'un renkleri dokusunun parçası.
+  const LOOK_TINTS: Record<string, string[]> = {
+    black: ["#4c9aff", "#ff5c5c", "#3ddc84", "#ffb020", "#b388ff"],
+    brutal: ["#ffd23f", "#ff6b6b", "#4dd4ff", "#7cff6b", "#ff9ff3"],
+    clay: ["#7c6cf2", "#ff8a7a", "#4fc3a1", "#f2a93b", "#5aa9e6"],
+    terminal: ["#33ff66", "#ffb000", "#33e0ff", "#e6e6e6", "#ff5f87"],
+    aurora: ["#6b4dff", "#ff4d9d", "#00b8a9", "#ff8a00", "#2f80ed"],
+    paper: ["#c8102e", "#1f4e9c", "#2e7d32", "#b8860b", "#6a1b9a"],
+    anime: ["#ff6fae", "#6fb7ff", "#b48cff", "#ff9f6f", "#5fd3a6"],
+    pixel: ["#ff3df0", "#29d8ff", "#3dff7a", "#ffe14d", "#ff6b3d"],
+  };
+
+  /// Seçilen rengi kaydeder; görünümün kendi rengi seçilince kayıt silinir.
+  function setLookColor(look: string, color: string | null) {
+    change("lookColor", { look, color: color === LOOK_TINTS[look]?.[0] ? null : color });
+  }
+
+  let tab = $state<"settings" | "history" | "snippets" | "projects">("history");
 
   // Cam: seçili sekmenin altındaki gösterge sekmeler arasında kayar. Dil değişince
   // düğme genişlikleri de değişir; nav'ın boyutu izlenir.
@@ -381,6 +401,16 @@
     }
     confirmProjectDelete = null;
     await projectCall("delete_project", { id });
+  }
+
+  async function showProjects() {
+    tab = "projects";
+    try {
+      setProjects(await invoke<ProjectInfo[]>("list_projects"));
+      projectError = null;
+    } catch (e) {
+      projectError = String(e);
+    }
   }
 
   async function loadSettings() {
@@ -835,6 +865,10 @@
 
   const appName = (key: string) => apps?.find((a) => a.key === key)?.name;
 
+  /// Sunucudaki `user_category::app_key` ile aynı: dosya adı, küçük harf, .exe'siz.
+  const appKey = (app: string) =>
+    (app.trim().split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "");
+
   async function addExcluded(name: string) {
     if (!info || !name.trim()) return;
     await change("excludedApps", [...info.excludedApps, name.trim()]);
@@ -1031,14 +1065,15 @@
       .filter(Boolean);
 
   function newCategory() {
-    form = { id: 0, name: "", keywords: "", apps: "", pattern: "" };
+    form = { id: 0, name: "", keywords: "", apps: [], pattern: "" };
     formError = null;
   }
 
   function editCategory() {
     const c = categories.find((c) => c.id === userId(slice));
     if (!c) return;
-    form = { id: c.id, name: c.name, keywords: c.keywords.join(", "), apps: c.apps.join(", "), pattern: c.pattern ?? "" };
+    if (c.apps.length) loadApps();
+    form = { id: c.id, name: c.name, keywords: c.keywords.join(", "), apps: c.apps.map(appKey), pattern: c.pattern ?? "" };
     formError = null;
   }
 
@@ -1050,7 +1085,7 @@
           id: form.id,
           name: form.name,
           keywords: splitList(form.keywords),
-          apps: splitList(form.apps),
+          apps: form.apps,
           pattern: form.pattern.trim() || null,
         },
       });
@@ -1237,11 +1272,14 @@
           loadApps();
         }}
         onkeydown={(e) => {
-          if (e.key === "Enter") add(appMatches(taken)[0]?.exe ?? newApp);
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add(appMatches(taken)[0]?.exe ?? newApp);
+          }
           if (e.key === "Escape") appsOpen = null;
         }}
       />
-      <button onclick={() => chooseExe(add)} title={t("Pick a program file that is not in the list")}>{t("Choose file…")}</button>
+      <button type="button" onclick={() => chooseExe(add)} title={t("Pick a program file that is not in the list")}>{t("Choose file…")}</button>
     </div>
     {#if appsOpen === id}
       <ul class="apps" aria-label={t("Apps")}>
@@ -1250,7 +1288,7 @@
         {:else}
           {#each appMatches(taken).slice(0, 50) as a (a.key)}
             <li>
-              <button onclick={() => add(a.exe)}>
+              <button type="button" onclick={() => add(a.exe)}>
                 <span>{a.name}</span>
                 <span class="muted">{a.exe}</span>
               </button>
@@ -1363,6 +1401,7 @@
         }}>{t("Copies")}</button
       >
       <button class:current={tab === "snippets"} onclick={showSnippets}>{t("Snippets")}</button>
+      <button class:current={tab === "projects"} onclick={showProjects}>{t("Projects")}</button>
       <button
         class:current={tab === "settings"}
         onclick={() => {
@@ -1389,6 +1428,34 @@
             {/each}
           </select>
         </div>
+        {#if LOOK_TINTS[info.look]}
+          {@const tints = LOOK_TINTS[info.look]}
+          {@const current = info.lookColors[info.look] ?? tints[0]}
+          <div class="setting">
+            <span class="label">{t("Look colour")}</span>
+            <div class="tints" role="radiogroup" aria-label={t("Look colour")}>
+              {#each tints as c, i (c)}
+                <button
+                  class="swatch"
+                  role="radio"
+                  aria-checked={current === c}
+                  aria-label={i === 0 ? t("Look's own colour") : c}
+                  title={i === 0 ? t("Look's own colour") : c}
+                  style:background={c}
+                  onclick={() => info && setLookColor(info.look, c)}
+                ></button>
+              {/each}
+              <input
+                type="color"
+                class="free"
+                value={current}
+                title={t("Any colour")}
+                aria-label={t("Any colour")}
+                onchange={(e) => info && setLookColor(info.look, e.currentTarget.value)}
+              />
+            </div>
+          </div>
+        {/if}
         <div class="setting">
           <span class="label">{t("Animation")}</span>
           <select
@@ -1401,6 +1468,17 @@
               <option {value}>{t(name)}</option>
             {/each}
             <option value="off">{t("Off")}</option>
+          </select>
+        </div>
+        <div class="setting">
+          <span class="label">{t("Screenshot tool")}</span>
+          <select
+            value={info.screenshotTool}
+            onchange={(e) => change("screenshotTool", e.currentTarget.value)}
+            aria-label={t("Screenshot tool")}
+          >
+            <option value="tuckler">Tuckler</option>
+            <option value="windows">{t("Windows Snipping Tool")}</option>
           </select>
         </div>
         <div class="setting">
@@ -1597,120 +1675,6 @@
           <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>{t("Add")}</button>
         </div>
         {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
-      </section>
-
-      <section>
-        <h2>{t("Projects")}</h2>
-        <p class="note">
-          {t("A copy always goes to the active project. Copies from the apps listed under a project go to that project as well.")}
-        </p>
-        <ul class="projects">
-          {#each projectForms as f (f.id)}
-            {@const p = projects.find((x) => x.id === f.id)}
-            <li>
-              <div class="head">
-                <button
-                  class="emoji"
-                  class:empty={!f.icon}
-                  aria-haspopup="true"
-                  aria-expanded={emojiFor === f.id}
-                  aria-label={t("Icon for {name}", { name: f.name })}
-                  onclick={() => (emojiFor = emojiFor === f.id ? null : f.id)}>{f.icon || "☺"}</button
-                >
-                <input
-                  class="name"
-                  bind:value={f.name}
-                  maxlength="40"
-                  aria-label={t("Name")}
-                  onchange={() => renameProject(f)}
-                />
-                <span class="count">{t("{count} copies", { count: p?.items ?? 0 })}</span>
-                {#if p?.isDefault}
-                  <span class="tag">{t("Default")}</span>
-                {:else}
-                  <button class:danger={confirmProjectDelete === f.id} onclick={() => removeProject(f.id)}
-                    >{confirmProjectDelete === f.id ? t("Delete for good?") : t("Delete")}</button
-                  >
-                {/if}
-              </div>
-              {#if emojiFor === f.id}
-                <div class="emoji-grid" role="listbox" aria-label={t("Icon for {name}", { name: f.name })}>
-                  {#each PROJECT_EMOJIS as e (e)}
-                    <button
-                      role="option"
-                      aria-selected={f.icon === e}
-                      onclick={() => {
-                        f.icon = e;
-                        emojiFor = null;
-                        styleProject(f);
-                      }}>{e}</button
-                    >
-                  {/each}
-                  <button
-                    class="none"
-                    role="option"
-                    aria-selected={!f.icon}
-                    onclick={() => {
-                      f.icon = "";
-                      emojiFor = null;
-                      styleProject(f);
-                    }}>{t("No icon")}</button
-                  >
-                </div>
-              {/if}
-              <div class="colors" role="radiogroup" aria-label={t("Colour for {name}", { name: f.name })}>
-                {#each PROJECT_COLORS as c (c)}
-                  <button
-                    class="swatch"
-                    role="radio"
-                    aria-checked={f.color === c}
-                    aria-label={c}
-                    style:background={c}
-                    onclick={() => {
-                      f.color = c;
-                      styleProject(f);
-                    }}
-                  ></button>
-                {/each}
-                <input
-                  type="color"
-                  class="free"
-                  bind:value={f.color}
-                  title={t("Any colour")}
-                  aria-label={t("Any colour")}
-                  onchange={() => styleProject(f)}
-                />
-              </div>
-              <p class="note">{t("Apps whose copies also go here")}</p>
-              {#if f.apps.length}
-                <ul class="shortcuts">
-                  {#each f.apps as app (app)}
-                    <li>
-                      <span class="what">{appName(app) ?? app}</span>
-                      <button class="icon" onclick={() => removeProjectApp(f, app)} aria-label={t("Remove {name}", { name: app })}
-                        >×</button
-                      >
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              {@render appPicker(`project-${f.id}`, f.apps, (app) => addProjectApp(f, app), t("Apps for {name}", { name: f.name }))}
-            </li>
-          {/each}
-        </ul>
-        <div class="add">
-          <input
-            bind:value={newProject}
-            maxlength="40"
-            placeholder={t("New project name")}
-            aria-label={t("New project name")}
-            onkeydown={(e) => {
-              if (e.key === "Enter") addProject();
-            }}
-          />
-          <button class="primary" onclick={addProject} disabled={!newProject.trim()}>{t("Add")}</button>
-        </div>
-        {#if projectError}<p class="error">{projectError}</p>{/if}
       </section>
 
       <section>
@@ -1932,6 +1896,120 @@
         </p>
       </section>
     {/if}
+  {:else if tab === "projects"}
+    <section>
+      <h2>{t("Projects")}</h2>
+      <p class="note">
+        {t("A copy always goes to the active project. Copies from the apps listed under a project go to that project as well.")}
+      </p>
+      <ul class="projects">
+        {#each projectForms as f (f.id)}
+          {@const p = projects.find((x) => x.id === f.id)}
+          <li>
+            <div class="head">
+              <button
+                class="emoji"
+                class:empty={!f.icon}
+                aria-haspopup="true"
+                aria-expanded={emojiFor === f.id}
+                aria-label={t("Icon for {name}", { name: f.name })}
+                onclick={() => (emojiFor = emojiFor === f.id ? null : f.id)}>{f.icon || "☺"}</button
+              >
+              <input
+                class="name"
+                bind:value={f.name}
+                maxlength="40"
+                aria-label={t("Name")}
+                onchange={() => renameProject(f)}
+              />
+              <span class="count">{t("{count} copies", { count: p?.items ?? 0 })}</span>
+              {#if p?.isDefault}
+                <span class="tag">{t("Default")}</span>
+              {:else}
+                <button class:danger={confirmProjectDelete === f.id} onclick={() => removeProject(f.id)}
+                  >{confirmProjectDelete === f.id ? t("Delete? Its copies stay in {name}", { name: projects.find((x) => x.isDefault)?.name ?? t("General") }) : t("Delete")}</button
+                >
+              {/if}
+            </div>
+            {#if emojiFor === f.id}
+              <div class="emoji-grid" role="listbox" aria-label={t("Icon for {name}", { name: f.name })}>
+                {#each PROJECT_EMOJIS as e (e)}
+                  <button
+                    role="option"
+                    aria-selected={f.icon === e}
+                    onclick={() => {
+                      f.icon = e;
+                      emojiFor = null;
+                      styleProject(f);
+                    }}>{e}</button
+                  >
+                {/each}
+                <button
+                  class="none"
+                  role="option"
+                  aria-selected={!f.icon}
+                  onclick={() => {
+                    f.icon = "";
+                    emojiFor = null;
+                    styleProject(f);
+                  }}>{t("No icon")}</button
+                >
+              </div>
+            {/if}
+            <div class="colors" role="radiogroup" aria-label={t("Colour for {name}", { name: f.name })}>
+              {#each PROJECT_COLORS as c (c)}
+                <button
+                  class="swatch"
+                  role="radio"
+                  aria-checked={f.color === c}
+                  aria-label={c}
+                  style:background={c}
+                  onclick={() => {
+                    f.color = c;
+                    styleProject(f);
+                  }}
+                ></button>
+              {/each}
+              <input
+                type="color"
+                class="free"
+                bind:value={f.color}
+                title={t("Any colour")}
+                aria-label={t("Any colour")}
+                onchange={() => styleProject(f)}
+              />
+            </div>
+            <p class="note">{t("Apps whose copies also go here")}</p>
+            {#if f.apps.length}
+              <ul class="shortcuts">
+                {#each f.apps as app (app)}
+                  <li>
+                    <span class="what">{appName(app) ?? app}</span>
+                    <button class="icon" onclick={() => removeProjectApp(f, app)} aria-label={t("Remove {name}", { name: app })}
+                      >×</button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {@render appPicker(`project-${f.id}`, f.apps, (app) => addProjectApp(f, app), t("Apps for {name}", { name: f.name }))}
+          </li>
+        {/each}
+      </ul>
+      <div class="add">
+        <input
+          bind:value={newProject}
+          maxlength="40"
+          placeholder={t("New project name")}
+          aria-label={t("New project name")}
+          onkeydown={(e) => {
+            if (e.key === "Enter") addProject();
+          }}
+        />
+        <button class="primary" onclick={addProject} disabled={!newProject.trim()}>{t("Add")}</button>
+      </div>
+      {#if projectError}<p class="error">{projectError}</p>{/if}
+    </section>
   {:else if tab === "snippets"}
     <section>
       <h2>{t("Snippets")}</h2>
@@ -2055,9 +2133,35 @@
             <label
               >{t("Keywords")} <input bind:value={form.keywords} placeholder={t("invoice, receipt")} spellcheck="false" /></label
             >
-            <label
-              >{t("From apps")} <input bind:value={form.apps} placeholder="slack.exe, outlook.exe" spellcheck="false" /></label
-            >
+            <div class="from-apps">
+              <span>{t("From apps")}</span>
+              {#if form.apps.length}
+                <ul class="shortcuts">
+                  {#each form.apps as app (app)}
+                    <li>
+                      <span class="what">{appName(app) ?? app}</span>
+                      <button
+                        type="button"
+                        class="icon"
+                        onclick={() => form && (form.apps = form.apps.filter((a) => a !== app))}
+                        aria-label={t("Remove {name}", { name: app })}>×</button
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {@render appPicker(
+                "category",
+                form.apps,
+                (app) => {
+                  if (!form || !app.trim()) return;
+                  const key = appKey(app);
+                  if (key && !form.apps.includes(key)) form.apps = [...form.apps, key];
+                  newApp = "";
+                },
+                t("From apps"),
+              )}
+            </div>
             <label
               >{t("Pattern (regex)")} <input
                 bind:value={form.pattern}
@@ -2445,6 +2549,17 @@
     gap: 2px;
     font-size: 12px;
     color: var(--muted);
+  }
+  .from-apps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .from-apps :is(ul, .app-picker) {
+    color: var(--fg, inherit);
+    font-size: 14px;
   }
   .catform input {
     font: inherit;
@@ -3139,12 +3254,13 @@
     background: #c62828;
     border-color: #c62828;
   }
-  .projects .colors {
+  .projects .colors,
+  .tints {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .projects .swatch {
+  :is(.projects, .tints) .swatch {
     width: 18px;
     height: 18px;
     padding: 0;
@@ -3152,11 +3268,11 @@
     border: 2px solid transparent;
     cursor: pointer;
   }
-  .projects .swatch[aria-checked="true"] {
+  :is(.projects, .tints) .swatch[aria-checked="true"] {
     border-color: var(--fg, currentColor);
     box-shadow: 0 0 0 2px var(--card);
   }
-  .projects .free {
+  :is(.projects, .tints) .free {
     width: 26px;
     height: 22px;
     padding: 0;

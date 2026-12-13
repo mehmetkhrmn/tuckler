@@ -712,6 +712,13 @@
       openMain("history");
       return;
     }
+    // Ctrl+S: ekran görüntüsü aracı (Tuckler'ın ya da ayara göre Windows'un).
+    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      reset();
+      invoke("start_snip").catch((err) => say(String(err)));
+      return;
+    }
     // Ctrl+W: listede seçili kopyayı kasaya gönderir; çemberde doğrudan ayarlar.
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "w") {
       e.preventDefault();
@@ -969,8 +976,8 @@
         </radialGradient>
         <pattern id="deco-terminal" patternUnits="userSpaceOnUse" width="24" height="4">
           <rect width="24" height="4" fill="#050a05" />
-          <rect y="3" width="24" height="1" fill="#33ff66" fill-opacity="0.1" />
-          <rect width="1" height="4" fill="#33ff66" fill-opacity="0.05" />
+          <rect y="3" width="24" height="1" style="fill: var(--look-accent)" fill-opacity="0.1" />
+          <rect width="1" height="4" style="fill: var(--look-accent)" fill-opacity="0.05" />
         </pattern>
         <linearGradient id="deco-aurora" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="420" y2="420">
           <stop offset="0" stop-color="#ffe2f1" />
@@ -992,20 +999,20 @@
         </pattern>
         <pattern id="deco-anime" patternUnits="userSpaceOnUse" width="46" height="46">
           <rect width="46" height="46" fill="#fff" fill-opacity="0.94" />
-          <circle cx="9" cy="11" r="2.2" fill="#ffb6d5" fill-opacity="0.7" />
-          <circle cx="31" cy="33" r="1.6" fill="#ffb6d5" fill-opacity="0.6" />
+          <circle cx="9" cy="11" r="2.2" style="fill: color-mix(in srgb, var(--look-accent) 50%, white)" fill-opacity="0.7" />
+          <circle cx="31" cy="33" r="1.6" style="fill: color-mix(in srgb, var(--look-accent) 50%, white)" fill-opacity="0.6" />
           <path d="M36 6 l1.2 3.3 3.3 1.2 -3.3 1.2 -1.2 3.3 -1.2 -3.3 -3.3 -1.2 3.3 -1.2z" fill="#ffd1e6" />
           <path d="M14 34 l0.8 2.2 2.2 0.8 -2.2 0.8 -0.8 2.2 -0.8 -2.2 -2.2 -0.8 2.2 -0.8z" fill="#c9d8ff" />
         </pattern>
         <pattern id="hub-anime" patternUnits="userSpaceOnUse" width="14" height="14">
           <rect width="14" height="14" fill="#fff0f7" />
-          <circle cx="7" cy="7" r="1.2" fill="#ff9cc8" fill-opacity="0.45" />
+          <circle cx="7" cy="7" r="1.2" style="fill: color-mix(in srgb, var(--look-accent) 65%, white)" fill-opacity="0.45" />
         </pattern>
         <pattern id="deco-pixel" patternUnits="userSpaceOnUse" width="8" height="8" shape-rendering="crispEdges">
           <rect width="8" height="8" fill="#241548" />
           <rect width="8" height="1" fill="#33206a" />
           <rect width="1" height="8" fill="#33206a" />
-          <rect x="4" y="4" width="1" height="1" fill="#ff3df0" fill-opacity="0.35" />
+          <rect x="4" y="4" width="1" height="1" style="fill: var(--look-accent)" fill-opacity="0.35" />
         </pattern>
         <pattern id="hub-pixel" patternUnits="userSpaceOnUse" width="12" height="12" shape-rendering="crispEdges">
           <rect width="12" height="12" fill="#0b0618" />

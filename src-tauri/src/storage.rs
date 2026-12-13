@@ -315,6 +315,8 @@ impl Store {
         } else {
             let (kind, plain, html, rtf, files, image) = columns(&item.content);
             let category = match &item.content {
+                // Kendi aracımızın görüntüsü, alındığı uygulamayla etiketlense de ekran görüntüsüdür.
+                ClipContent::Image { .. } if item.origin.screenshot => Some(Category::Screenshot),
                 ClipContent::Image { bmp } => category::classify_image_now(bmp, item.source_app.as_deref()),
                 _ => plain.and_then(category::classify_on_disk),
             }
@@ -1030,6 +1032,24 @@ mod tests {
         assert_eq!(s.by_slice(Slice::Image, 10).unwrap().len(), 2);
         // Kategorili resimler "Text" diliminde görünmez.
         assert!(s.by_slice(Slice::Text, 10).unwrap().is_empty());
+    }
+
+    /// Kendi aracımızın görüntüsü alındığı uygulamayla (chrome.exe) etiketlenir ama
+    /// boyutu ekrana uymasa da ekran görüntüsü kalır.
+    #[test]
+    fn own_screenshot_keeps_its_app_and_category() {
+        let mut bmp = vec![0u8; 54];
+        bmp[..2].copy_from_slice(b"BM");
+        bmp[18..22].copy_from_slice(&3i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&7i32.to_le_bytes());
+        let content = ClipContent::Image { bmp };
+        let origin = crate::watcher::Origin { screenshot: true, ..Default::default() };
+        let item = ClipItem { hash: content.content_hash(), content, source_app: Some("chrome.exe".into()), captured_at: at(1), origin };
+        let mut s = store();
+        let id = s.record(&item).unwrap().id();
+        let row = s.row(id).unwrap().unwrap();
+        assert_eq!(row.category, Some(Category::Screenshot));
+        assert_eq!(row.source_app.as_deref(), Some("chrome.exe"));
     }
 
     #[test]

@@ -50,6 +50,18 @@ pub fn frame(look: Look) -> Frame {
     }
 }
 
+/// Kullanıcının seçtiği renk (`settings::tint`) kenarlığa; Terminal'de yazıya da geçer.
+pub fn tinted(look: Look, tint: Option<u32>) -> Frame {
+    let mut f = frame(look);
+    if let Some(c) = tint.filter(|_| look.tintable()) {
+        f.border = Some(c);
+        if look == Look::Terminal {
+            f.text = Some(c);
+        }
+    }
+    f
+}
+
 /// `0xRRGGBB` → Windows'un COLORREF'i (`0x00BBGGRR`).
 pub fn colorref(rgb: u32) -> u32 {
     ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff)
@@ -57,17 +69,17 @@ pub fn colorref(rgb: u32) -> u32 {
 
 /// Ana pencerenin çerçevesini görünüme göre boyar. Hata olursa çerçeve olduğu gibi kalır.
 #[cfg(windows)]
-pub fn apply(app: &tauri::AppHandle, look: Look) {
+pub fn apply(app: &tauri::AppHandle, look: Look, tint: Option<u32>) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else { return };
     let Ok(hwnd) = window.hwnd() else { return };
-    if let Err(e) = paint(hwnd.0 as isize, frame(look)) {
+    if let Err(e) = paint(hwnd.0 as isize, tinted(look, tint)) {
         eprintln!("tuckler: could not paint the window frame: {e}");
     }
 }
 
 #[cfg(not(windows))]
-pub fn apply(_: &tauri::AppHandle, _: Look) {}
+pub fn apply(_: &tauri::AppHandle, _: Look, _: Option<u32>) {}
 
 #[cfg(windows)]
 fn paint(hwnd: isize, frame: Frame) -> windows::core::Result<()> {
@@ -130,6 +142,14 @@ mod tests {
     fn glass_and_classic_follow_windows() {
         assert_eq!(frame(Look::Glass), Frame::SYSTEM);
         assert_eq!(frame(Look::Classic), Frame::SYSTEM);
+    }
+
+    #[test]
+    fn chosen_colour_goes_to_the_border() {
+        assert_eq!(tinted(Look::Pixel, Some(0x29d8ff)).border, Some(0x29d8ff));
+        assert_eq!(tinted(Look::Terminal, Some(0xffb000)).text, Some(0xffb000));
+        assert_eq!(tinted(Look::Glass, Some(0xff0000)), Frame::SYSTEM);
+        assert_eq!(tinted(Look::Blocks, Some(0xff0000)), frame(Look::Blocks));
     }
 
     #[test]

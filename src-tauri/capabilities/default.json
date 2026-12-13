@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "menu",
-    "toast"
+    "toast",
+    "snip"
   ],
   "permissions": [
     "core:default",

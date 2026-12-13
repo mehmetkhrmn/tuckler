@@ -13,6 +13,7 @@ pub mod paste;
 pub mod place;
 pub mod radial;
 pub mod frame;
+pub mod snip;
 pub mod relate;
 pub mod rename;
 pub mod secret;
@@ -157,6 +158,40 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
     }
     relate::set_clipboard_item(Some(id));
     Ok(store.row(id).map_err(|e| e.to_string())?.map(ClipSummary::from))
+}
+
+/// Kaydedilen kopyanın ardından: resimse OCR kuyruğu, ayar açıksa bildirim ve arayüze
+/// haber. Pano izleyicisi ve ekran görüntüsü aracı aynı yolu kullanır.
+fn on_recorded(handle: &tauri::AppHandle, decision: Decision, saved_toast: bool) -> tauri::Result<()> {
+    use tauri::{Emitter, Manager};
+    let state = handle.state::<StoreState>();
+    match record_decision(&state.0, decision) {
+        Ok(Some(summary)) if summary.kind == "image" && !saved_toast => {
+            handle.state::<ocr::Queue>().push(summary.id);
+            handle.emit(EVENT_RECORDED, summary)
+        }
+        Ok(Some(summary)) if !saved_toast => handle.emit(EVENT_RECORDED, summary),
+        Ok(Some(summary)) => {
+            if summary.kind == "image" {
+                handle.state::<ocr::Queue>().push(summary.id);
+            }
+            let Ok(info) = state.0.lock().map(|s| saved_toast_info(&s, &summary)) else {
+                return Ok(());
+            };
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if let Err(e) = show_toast(&app, info) {
+                    eprintln!("tuckler: could not show toast: {e}");
+                }
+            });
+            handle.emit(EVENT_RECORDED, summary)
+        }
+        Ok(None) => Ok(()),
+        Err(e) => {
+            eprintln!("tuckler: could not save item: {e}");
+            Ok(())
+        }
+    }
 }
 
 /// Kopyanın konusunu modelle bulur ve yazar; konu alamayan kopyada bir şey yapmaz.
@@ -825,6 +860,7 @@ struct LookInfo {
     accent: Option<String>,
     transparency: bool,
     ring_decor: bool,
+    look_colors: std::collections::BTreeMap<String, String>,
 }
 
 #[tauri::command]
@@ -834,13 +870,14 @@ fn get_look(app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Resul
     // Saydamlık Windows'ta değişmiş olabilir; değişmediyse pencerelere dokunulmaz.
     glass::apply(&app, s.look, transparency);
     // Pencere öne gelince de: Windows'un açık/koyu teması değişmiş olabilir.
-    frame::apply(&app, s.look);
+    frame::apply(&app, s.look, settings::tint(&s));
     Ok(LookInfo {
         look: s.look,
         motion: s.motion,
         accent: accent::accent_color(),
         transparency,
         ring_decor: s.ring_decor,
+        look_colors: s.look_colors.clone(),
     })
 }
 
@@ -864,6 +901,7 @@ fn change_setting(
         _ => None,
     };
     let hotkeys = matches!(change, settings::Change::MenuHotkey(_) | settings::Change::IncognitoHotkey(_));
+    let reframe = matches!(change, settings::Change::Look(_) | settings::Change::LookColor(_));
     settings::check_change(&store, &change)?;
     settings::apply(&store, change).map_err(|e| e.to_string())?;
     #[cfg(windows)]
@@ -885,7 +923,9 @@ fn change_setting(
     }
     if let Some(l) = look {
         glass::apply(&app, l, accent::transparency_enabled());
-        frame::apply(&app, l);
+    }
+    if reframe && let Ok(s) = settings::load(&store) {
+        frame::apply(&app, s.look, settings::tint(&s));
     }
     if quota && enforce_quota(&store) > 0 {
         let _ = app.emit(EVENT_ITEMS_CHANGED, ());
@@ -990,6 +1030,131 @@ fn move_to_cursor_monitor(app: &tauri::AppHandle, window: &tauri::WebviewWindow)
 #[tauri::command]
 fn open_main(tab: MainTab, app: tauri::AppHandle) -> Result<(), String> {
     show_main(&app, tab)
+}
+
+/// Ekran görüntüsü aracının penceresi (`/snip`).
+pub const SNIP_WINDOW: &str = "snip";
+
+/// Menüden Ctrl+S: ayara göre Tuckler'ın aracı ya da Windows'un Ekran Alıntısı Aracı.
+/// Tuckler'da menü gizlenir, imlecin monitörü yakalanır ve araç o monitörü kaplar.
+#[tauri::command]
+async fn start_snip(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StoreState>,
+    snip: tauri::State<'_, snip::SnipState>,
+) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    let tool = settings::load(&*lock(&state)?).map(|s| s.screenshot_tool).unwrap_or_default();
+    if let Some(menu) = app.get_webview_window(MENU_WINDOW) {
+        menu.hide().map_err(|e| e.to_string())?;
+    }
+    // Menünün kaybolma kareleri görüntüye girmesin.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    if tool == settings::ScreenshotTool::Windows {
+        use tauri_plugin_opener::OpenerExt;
+        return app.opener().open_url("ms-screenclip:", None::<&str>).map_err(|e| e.to_string());
+    }
+    #[cfg(windows)]
+    {
+        let shot = snip::capture_cursor_monitor().map_err(|e| e.to_string())?;
+        let window = app.get_webview_window(SNIP_WINDOW).ok_or("snip window missing")?;
+        let size = serde_json::json!({ "width": shot.width, "height": shot.height });
+        window.set_position(tauri::PhysicalPosition::new(shot.x, shot.y)).map_err(|e| e.to_string())?;
+        window.set_size(tauri::PhysicalSize::new(shot.width, shot.height)).map_err(|e| e.to_string())?;
+        *snip.0.lock().map_err(|_| "snip lock poisoned")? = Some(shot);
+        window.show().map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())?;
+        app.emit_to(SNIP_WINDOW, "snip-ready", size).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Açık yakalamanın boyutu; yakalama yoksa boş. Araç sayfası görüntüyü almadan önce sorar.
+#[tauri::command]
+fn snip_size(snip: tauri::State<'_, snip::SnipState>) -> Option<serde_json::Value> {
+    let guard = snip.0.lock().ok()?;
+    let shot = guard.as_ref()?;
+    Some(serde_json::json!({ "width": shot.width, "height": shot.height }))
+}
+
+/// Yakalanan görüntünün RGBA pikselleri (yalnızca araç penceresine, bellekten).
+#[tauri::command]
+fn snip_image(snip: tauri::State<'_, snip::SnipState>) -> Result<tauri::ipc::Response, String> {
+    let guard = snip.0.lock().map_err(|_| "snip lock poisoned")?;
+    let shot = guard.as_ref().ok_or("no capture")?;
+    Ok(tauri::ipc::Response::new(shot.rgba.clone()))
+}
+
+/// Araçta Bitir: gövde seçimin RGBA pikselleri, `x-width`/`x-height` başlıkları boyutu,
+/// `x-censor` sansür kutuları (JSON, seçime göre).
+/// Görüntü panoya (Tuckler işaretiyle, izleyici atlar) ve etkin projeye kaydedilir;
+/// sansürsüz orijinal bellekten silinir.
+// Async ve ağır iş `spawn_blocking`'te: eşzamanlı komut ana iş parçacığında çalışır ve
+// sansür + BMP + pano + kayıt bitene kadar bütün uygulamayı dondururdu.
+#[tauri::command]
+async fn finish_snip(request: tauri::ipc::Request<'_>, app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let shot = app.state::<snip::SnipState>().take();
+    if let Some(w) = app.get_webview_window(SNIP_WINDOW) {
+        let _ = w.hide();
+    }
+    let tauri::ipc::InvokeBody::Raw(rgba) = request.body() else {
+        return Err("expected raw pixels".into());
+    };
+    let header = |name: &str| -> Result<u32, String> {
+        request.headers().get(name).and_then(|v| v.to_str().ok()?.parse().ok()).ok_or(format!("missing {name}"))
+    };
+    let (width, height) = (header("x-width")?, header("x-height")?);
+    let (left, top) = (header("x-left").unwrap_or(0), header("x-top").unwrap_or(0));
+    // Görüntünün alındığı pencere: seçimin ortasındaki en üstteki; etiket ve bağlar ona göre.
+    let window = shot.as_ref().and_then(|s| {
+        snip::window_at(&s.windows, (s.x, s.y), (left as i32, top as i32, width as i32, height as i32))
+    });
+    drop(shot);
+    // Sansür burada, son piksellere kesin olarak işlenir; arayüzdeki yalnızca önizleme.
+    let boxes: Vec<snip::Censor> = match request.headers().get("x-censor") {
+        Some(v) => serde_json::from_str(v.to_str().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?,
+        None => Vec::new(),
+    };
+    let mut rgba = rgba.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        snip::apply_censor(width, height, &mut rgba, &boxes);
+        let bmp = snip::bmp_from_rgba(width, height, &rgba).ok_or("pixel size mismatch")?;
+        drop(rgba);
+        let content = watcher::ClipContent::Image { bmp };
+        paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+        let saved_toast = settings::load(&*lock(&app.state::<StoreState>())?).map(|s| s.saved_toast).unwrap_or(true);
+        #[cfg(windows)]
+        let (source_app, origin) = match window {
+            Some(w) => {
+                let app_name = watcher::window_app(w);
+                (app_name.clone(), watcher::window_origin(w, app_name.as_deref()))
+            }
+            None => (None, watcher::Origin::default()),
+        };
+        #[cfg(not(windows))]
+        let (source_app, origin): (Option<String>, watcher::Origin) = (None, watcher::Origin::default());
+        let item = watcher::ClipItem {
+            hash: content.content_hash(),
+            content,
+            source_app: source_app.or(Some("tuckler.exe".into())),
+            captured_at: std::time::SystemTime::now(),
+            origin: watcher::Origin { screenshot: true, ..origin },
+        };
+        on_recorded(&app, Decision::Record(item), saved_toast).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Araçta Esc ya da odak kaybı: orijinal silinir, pano değişmez.
+#[tauri::command]
+fn cancel_snip(app: tauri::AppHandle) {
+    use tauri::Manager;
+    app.state::<snip::SnipState>().clear();
+    if let Some(w) = app.get_webview_window(SNIP_WINDOW) {
+        let _ = w.hide();
+    }
 }
 
 /// Öğeyi yalnızca panoya kopyalar (ana pencereden); yapıştırmaz.
@@ -2028,6 +2193,11 @@ pub fn run() {
             set_autostart,
             save_shortcuts,
             open_main,
+            start_snip,
+            snip_image,
+            snip_size,
+            finish_snip,
+            cancel_snip,
             user_categories,
             item_thumbnail,
             app_list,
@@ -2190,42 +2360,14 @@ pub fn run() {
                             }
                             handle.emit(EVENT_SKIPPED, skip_reason_code(reason))
                         }
-                        Decision::Record(_) => {
-                            let state = handle.state::<StoreState>();
-                            match record_decision(&state.0, decision) {
-                                Ok(Some(summary)) if summary.kind == "image" && !toasts.0 => {
-                                    handle.state::<ocr::Queue>().push(summary.id);
-                                    handle.emit(EVENT_RECORDED, summary)
-                                }
-                                Ok(Some(summary)) if !toasts.0 => handle.emit(EVENT_RECORDED, summary),
-                                Ok(Some(summary)) => {
-                                    if summary.kind == "image" {
-                                        handle.state::<ocr::Queue>().push(summary.id);
-                                    }
-                                    let Ok(info) = state.0.lock().map(|s| saved_toast_info(&s, &summary)) else {
-                                        return;
-                                    };
-                                    let app = handle.clone();
-                                    let _ = handle.run_on_main_thread(move || {
-                                        if let Err(e) = show_toast(&app, info) {
-                                            eprintln!("tuckler: could not show toast: {e}");
-                                        }
-                                    });
-                                    handle.emit(EVENT_RECORDED, summary)
-                                }
-                                Ok(None) => Ok(()),
-                                Err(e) => {
-                                    eprintln!("tuckler: could not save item: {e}");
-                                    Ok(())
-                                }
-                            }
-                        }
+                        Decision::Record(_) => on_recorded(&handle, decision, toasts.0),
                     };
                     if let Err(e) = result {
                         eprintln!("tuckler: could not emit event: {e}");
                     }
                 })?;
                 app.manage(WatcherState(Mutex::new(Some(watcher))));
+                app.manage(snip::SnipState::default());
 
                 build_tray(app)?;
                 if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
@@ -2239,6 +2381,17 @@ pub fn run() {
                     });
                 }
 
+                if let Some(snip_window) = app.get_webview_window(SNIP_WINDOW) {
+                    // Alt+F4 aracı yok etmez, vazgeçmek gibidir: orijinal silinir, pencere gizlenir.
+                    let (w, handle) = (snip_window.clone(), app.handle().clone());
+                    snip_window.on_window_event(move |event| {
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            handle.state::<snip::SnipState>().clear();
+                            let _ = w.hide();
+                        }
+                    });
+                }
                 app.manage(MenuState::default());
                 app.manage(ToastState::default());
                 if let Some(toast) = app.get_webview_window(TOAST_WINDOW) {
@@ -2270,7 +2423,7 @@ pub fn run() {
                 // Cam görünümü: pencerelerin arkasında Windows bulanıklığı.
                 let saved = app.state::<StoreState>().0.lock().ok().and_then(|s| settings::load(&s).ok()).unwrap_or_default();
                 glass::apply(app.handle(), saved.look, accent::transparency_enabled());
-                frame::apply(app.handle(), saved.look);
+                frame::apply(app.handle(), saved.look, settings::tint(&saved));
             }
             #[cfg(not(windows))]
             let _ = app;

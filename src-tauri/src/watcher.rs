@@ -147,6 +147,8 @@ pub struct Origin {
     pub context: Option<i64>,
     /// Ön plandaki pencerenin kimliği (yapıştır → kopyala); 0 bilinmiyor.
     pub window: isize,
+    /// Tuckler'ın ekran görüntüsü aracından: uygulama ne olursa olsun "Ekran görüntüsü".
+    pub screenshot: bool,
 }
 
 /// Geçmişe kaydedilecek öğe.
@@ -262,7 +264,7 @@ pub fn rtf_from_raw(raw: &[u8]) -> Option<String> {
 }
 
 #[cfg(windows)]
-pub use win::{read_snapshot, spawn, WatcherHandle};
+pub use win::{read_snapshot, spawn, window_app, window_origin, WatcherHandle};
 
 #[cfg(windows)]
 mod win {
@@ -478,6 +480,12 @@ mod win {
         let owner = raw::get_owner()
             .map(|p| HWND(p.as_ptr()))
             .unwrap_or_else(|| unsafe { GetForegroundWindow() });
+        window_app(owner.0 as isize)
+    }
+
+    /// Pencerenin uygulamasının dosya adı (ör. `chrome.exe`).
+    pub fn window_app(window: isize) -> Option<String> {
+        let owner = HWND(window as *mut _);
         if owner.0.is_null() {
             return None;
         }
@@ -505,7 +513,12 @@ mod win {
 
     /// Ön plandaki pencere ve başlığının özeti. Başlık bellekte kısa süre durur, saklanmaz.
     fn origin(app: Option<&str>) -> super::Origin {
-        let window = unsafe { GetForegroundWindow() };
+        window_origin(unsafe { GetForegroundWindow() }.0 as isize, app)
+    }
+
+    /// Bir pencere ve başlığının özeti (aynı sekme bağı için).
+    pub fn window_origin(window: isize, app: Option<&str>) -> super::Origin {
+        let window = HWND(window as *mut _);
         if window.0.is_null() {
             return super::Origin::default();
         }
@@ -515,6 +528,7 @@ mod win {
         super::Origin {
             context: app.and_then(|a| crate::relate::context_key(a, &title)),
             window: window.0 as isize,
+            screenshot: false,
         }
     }
 

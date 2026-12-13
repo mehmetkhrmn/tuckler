@@ -11,7 +11,10 @@ type LookInfo = {
   accent?: string | null;
   transparency?: boolean;
   ringDecor?: boolean;
+  lookColors?: Record<string, string>;
 };
+
+let lookColors: Record<string, string> = {};
 
 /// Görünüm (Cam / Klasik) ve Windows vurgu rengi <html>'e yazılır; bileşenlerin
 /// stilleri `[data-look="glass"]` ve `--accent-os` ile bunlara bakar.
@@ -28,6 +31,11 @@ function apply(info: LookInfo) {
   if (info.accent) root.style.setProperty("--accent-os", info.accent);
   // Halka menü desenleri Ayarlar'dan kapatılabilir (looks.css).
   if (info.ringDecor !== undefined) root.dataset.deco = info.ringDecor ? "on" : "off";
+  // Görünüm başına seçilen renk `--tint` olur; looks.css'teki `--look-accent` onu izler.
+  if (info.lookColors) lookColors = info.lookColors;
+  const tint = lookColors[root.dataset.look ?? ""];
+  if (tint) root.style.setProperty("--tint", tint);
+  else root.style.removeProperty("--tint");
 }
 
 async function refresh() {

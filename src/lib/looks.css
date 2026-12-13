@@ -16,7 +16,8 @@
   --card: #000;
   --line: rgb(255 255 255 / 28%);
   --muted: #b0b0b0;
-  --accent: var(--accent-os, #4c9aff);
+  --look-accent: var(--tint, var(--accent-os, #4c9aff));
+  --accent: var(--look-accent);
 }
 :root:root[data-look="black"] main {
   --bg: #000;
@@ -63,7 +64,8 @@
   --card: #fff;
   --line: #111;
   --muted: #444;
-  --accent: #ffd23f;
+  --look-accent: var(--tint, #ffd23f);
+  --accent: var(--look-accent);
 }
 :root:root[data-look="brutal"] main {
   --bg: #fff;
@@ -122,7 +124,7 @@
   stroke-width: 2;
 }
 :root:root[data-look="brutal"] .slice.selected path {
-  fill: #ffd23f;
+  fill: var(--look-accent);
 }
 :root:root[data-look="brutal"] .slice.selected text,
 :root:root[data-look="brutal"] li button.active {
@@ -143,7 +145,7 @@
   box-shadow: 6px 6px 0 #111;
 }
 :root:root[data-look="brutal"] .glide {
-  background: #ffd23f;
+  background: var(--look-accent);
   border: 2px solid #111;
 }
 :root:root[data-look="brutal"] li button.active:not(.pin-toggle):not(.remove) {
@@ -160,7 +162,7 @@
 :root:root[data-look="brutal"] .chip.current,
 :root:root[data-look="brutal"] .picker button:hover,
 :root:root[data-look="brutal"] ul.apps button:hover {
-  background: #ffd23f;
+  background: var(--look-accent);
   color: #111;
 }
 :root:root[data-look="brutal"] .chip.current {
@@ -182,7 +184,8 @@
   --card: #fff;
   --line: rgb(110 110 170 / 18%);
   --muted: #6d6d8f;
-  --accent: #7c6cf2;
+  --look-accent: var(--tint, #7c6cf2);
+  --accent: var(--look-accent);
   --clay: 8px 10px 22px rgb(110 110 170 / 28%), inset -4px -5px 10px rgb(110 110 170 / 14%),
     inset 4px 4px 10px rgb(255 255 255 / 90%);
 }
@@ -222,14 +225,14 @@
   stroke-width: 2;
 }
 :root:root[data-look="clay"] .slice.selected path {
-  fill: #7c6cf2;
+  fill: var(--look-accent);
 }
 :root:root[data-look="clay"] .center circle.hub {
   fill: #f0eeff;
   stroke: #e3e3f7;
 }
 :root:root[data-look="clay"] .center text.project-name {
-  fill: #7c6cf2;
+  fill: var(--look-accent);
 }
 :root:root[data-look="clay"] .panel {
   border: 0;
@@ -237,7 +240,7 @@
   box-shadow: inset -4px -5px 12px rgb(110 110 170 / 14%), inset 4px 4px 10px #fff;
 }
 :root:root[data-look="clay"] .glide {
-  background: #7c6cf2;
+  background: var(--look-accent);
   border-radius: 14px;
   box-shadow: 0 4px 10px rgb(124 108 242 / 35%);
 }
@@ -254,32 +257,33 @@
   color-scheme: dark;
 }
 :root:root[data-window="main"][data-look="terminal"] {
-  color: #33ff66;
+  color: var(--look-accent);
   background: #050a05;
 }
 :root:root[data-look="terminal"] {
   --card: #050a05;
-  --line: rgb(51 255 102 / 35%);
-  --muted: #1fa64a;
-  --accent: #33ff66;
+  --line: color-mix(in srgb, var(--look-accent) 35%, transparent);
+  --muted: color-mix(in srgb, var(--look-accent) 60%, black);
+  --look-accent: var(--tint, #33ff66);
+  --accent: var(--look-accent);
 }
 :root:root[data-look="terminal"] * {
   font-family: "Cascadia Mono", Consolas, "Courier New", monospace !important;
 }
 :root:root[data-look="terminal"] body {
-  text-shadow: 0 0 6px rgb(51 255 102 / 45%);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--look-accent) 45%, transparent);
 }
 :root:root[data-look="terminal"] main {
   --bg: #050a05;
-  --fg: #33ff66;
-  --muted: #1fa64a;
+  --fg: var(--look-accent);
+  --muted: color-mix(in srgb, var(--look-accent) 60%, black);
   --slice: #050a05;
-  --line: rgb(51 255 102 / 45%);
+  --line: color-mix(in srgb, var(--look-accent) 45%, transparent);
 }
 :root:root[data-look="terminal"] .toast {
   --bg: #050a05;
-  --fg: #33ff66;
-  --line: rgb(51 255 102 / 60%);
+  --fg: var(--look-accent);
+  --line: color-mix(in srgb, var(--look-accent) 60%, transparent);
   border-radius: 0;
 }
 :root:root[data-window="main"][data-look="terminal"] section,
@@ -294,7 +298,7 @@
   border: 1px solid var(--line);
 }
 :root:root[data-look="terminal"] .ask {
-  border: 1px solid #33ff66;
+  border: 1px solid var(--look-accent);
 }
 :root:root[data-look="terminal"] nav {
   border-radius: 0;
@@ -313,10 +317,10 @@
 }
 :root:root[data-look="terminal"] .slice path {
   fill: #050a05;
-  stroke: rgb(51 255 102 / 55%);
+  stroke: color-mix(in srgb, var(--look-accent) 55%, transparent);
 }
 :root:root[data-look="terminal"] .slice.selected path {
-  fill: #33ff66;
+  fill: var(--look-accent);
 }
 :root:root[data-look="terminal"] .slice.selected text,
 :root:root[data-look="terminal"] li button.active {
@@ -326,14 +330,14 @@
 }
 :root:root[data-look="terminal"] .center circle.hub {
   fill: #050a05;
-  stroke: #33ff66;
+  stroke: var(--look-accent);
 }
 :root:root[data-look="terminal"] .panel {
   border-radius: 0;
-  border-color: #33ff66;
+  border-color: var(--look-accent);
 }
 :root:root[data-look="terminal"] .glide {
-  background: #33ff66;
+  background: var(--look-accent);
   border-radius: 0;
 }
 :root:root[data-look="terminal"] li button.active:not(.pin-toggle):not(.remove) {
@@ -342,22 +346,22 @@
 
 /* Seçili çip ve kategori: parlak yeşil zemin, siyah yazı; yumuşak zeminler yeşil yazıyla. */
 :root:root[data-look="terminal"] .chip.current {
-  background: #33ff66;
+  background: var(--look-accent);
   color: #000;
   text-shadow: none;
 }
 :root:root[data-look="terminal"] .cat.current {
-  color: #33ff66;
-  background: rgb(51 255 102 / 12%);
+  color: var(--look-accent);
+  background: color-mix(in srgb, var(--look-accent) 12%, transparent);
 }
 :root:root[data-look="terminal"] .badge,
 :root:root[data-look="terminal"] .picker button:hover,
 :root:root[data-look="terminal"] ul.apps button:hover {
-  background: rgb(51 255 102 / 16%);
-  color: #33ff66;
+  background: color-mix(in srgb, var(--look-accent) 16%, transparent);
+  color: var(--look-accent);
 }
 :root:root[data-look="terminal"] ::selection {
-  background: #33ff66;
+  background: var(--look-accent);
   color: #000;
   text-shadow: none;
 }
@@ -368,7 +372,8 @@
   --card: rgb(255 255 255 / 82%);
   --line: rgb(80 60 160 / 16%);
   --muted: #5d5a7a;
-  --accent: #6b4dff;
+  --look-accent: var(--tint, #6b4dff);
+  --accent: var(--look-accent);
   --aurora: linear-gradient(135deg, #ffd6ec 0%, #c9d3ff 45%, #b6f0e6 100%);
 }
 :root:root[data-window="main"][data-look="aurora"] {
@@ -399,7 +404,7 @@
 }
 :root:root[data-look="aurora"] .tab-ind,
 :root:root[data-look="aurora"] .glide {
-  background: linear-gradient(135deg, #ff6fb5, #6b4dff);
+  background: linear-gradient(135deg, #ff6fb5, var(--look-accent));
 }
 :root:root[data-look="aurora"] .slice path {
   fill: rgb(255 255 255 / 88%);
@@ -407,14 +412,14 @@
   stroke-width: 2;
 }
 :root:root[data-look="aurora"] .slice.selected path {
-  fill: #6b4dff;
+  fill: var(--look-accent);
 }
 :root:root[data-look="aurora"] .center circle.hub {
   fill: #ffe3f1;
   stroke: rgb(255 255 255 / 95%);
 }
 :root:root[data-look="aurora"] .center text.project-name {
-  fill: #6b4dff;
+  fill: var(--look-accent);
 }
 :root:root[data-look="aurora"] .panel {
   background: var(--aurora);
@@ -438,7 +443,8 @@
   --card: #fbf9f4;
   --line: #d9d3c7;
   --muted: #6b655b;
-  --accent: #c8102e;
+  --look-accent: var(--tint, #c8102e);
+  --accent: var(--look-accent);
 }
 :root:root[data-window="main"][data-look="paper"] {
   color: #1a1a1a;
@@ -500,14 +506,14 @@
   stroke: #cfc7b8;
 }
 :root:root[data-look="paper"] .slice.selected path {
-  fill: #c8102e;
+  fill: var(--look-accent);
 }
 :root:root[data-look="paper"] .center circle.hub {
   fill: #f1ede4;
   stroke: #cfc7b8;
 }
 :root:root[data-look="paper"] .center text.project-name {
-  fill: #c8102e;
+  fill: var(--look-accent);
 }
 :root:root[data-look="paper"] .panel {
   border-radius: 4px;
@@ -515,7 +521,7 @@
   box-shadow: 0 2px 0 #e4ded2;
 }
 :root:root[data-look="paper"] .glide {
-  background: #c8102e;
+  background: var(--look-accent);
   border-radius: 3px;
 }
 :root:root[data-look="paper"] li button,
@@ -624,9 +630,10 @@
 :root:root[data-look="anime"] {
   color-scheme: light;
   --card: rgb(255 255 255 / 88%);
-  --line: #f6c6dc;
+  --line: color-mix(in srgb, var(--look-accent) 35%, white);
   --muted: #8a6a8f;
-  --accent: #ff6fae;
+  --look-accent: var(--tint, #ff6fae);
+  --accent: var(--look-accent);
 }
 :root:root[data-window="main"][data-look="anime"] {
   color: #4a2a4f;
@@ -641,24 +648,24 @@
   --fg: #4a2a4f;
   --muted: #8a6a8f;
   --slice: rgb(255 255 255 / 94%);
-  --line: #f6c6dc;
+  --line: color-mix(in srgb, var(--look-accent) 35%, white);
 }
 :root:root[data-look="anime"] .toast {
   --bg: #fff8fc;
   --fg: #4a2a4f;
-  --line: #f6c6dc;
+  --line: color-mix(in srgb, var(--look-accent) 35%, white);
   border-radius: 999px;
   border-width: 2px;
 }
 :root:root[data-window="main"][data-look="anime"] section,
 :root:root[data-look="anime"] .ask {
-  border: 2px solid #f6c6dc;
+  border: 2px solid color-mix(in srgb, var(--look-accent) 35%, white);
   border-radius: 20px;
-  box-shadow: 0 6px 18px rgb(255 111 174 / 14%);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--look-accent) 14%, transparent);
 }
 :root:root[data-look="anime"] nav {
   background: #fff;
-  border: 2px solid #f6c6dc;
+  border: 2px solid color-mix(in srgb, var(--look-accent) 35%, white);
 }
 :root:root[data-look="anime"] .tab-ind,
 :root:root[data-look="anime"] .glide {
@@ -669,24 +676,25 @@
 }
 :root:root[data-look="anime"] .slice path {
   fill: rgb(255 255 255 / 94%);
-  stroke: #f6c6dc;
+  stroke: color-mix(in srgb, var(--look-accent) 35%, white);
   stroke-width: 2;
 }
 :root:root[data-look="anime"] .slice.selected path {
-  fill: #ff6fae;
+  fill: var(--look-accent);
 }
 :root:root[data-look="anime"] .center circle.hub {
   fill: #fff0f7;
-  stroke: #f6c6dc;
+  stroke: color-mix(in srgb, var(--look-accent) 35%, white);
   stroke-width: 2;
 }
 :root:root[data-look="anime"] .center text.project-name {
-  fill: #ff6fae;
+  fill: var(--look-accent);
 }
 :root:root[data-look="anime"] .panel {
-  border: 2px solid #f6c6dc;
+  border: 2px solid color-mix(in srgb, var(--look-accent) 35%, white);
   border-radius: 24px;
-  box-shadow: 0 10px 28px rgb(255 111 174 / 20%);
+  box-shadow: 0 10px 28px
+    color-mix(in srgb, var(--look-accent) 20%, transparent);
 }
 :root:root[data-look="anime"] .glide {
   border-radius: 14px;
@@ -696,10 +704,10 @@
 }
 :root:root[data-look="anime"] .chip {
   border-radius: 999px;
-  border-color: #f6c6dc;
+  border-color: color-mix(in srgb, var(--look-accent) 35%, white);
 }
 :root:root[data-look="anime"] .chip.current {
-  background: #ff6fae;
+  background: var(--look-accent);
   color: #fff;
 }
 
@@ -718,7 +726,7 @@
 :root:root[data-look="brutal"] * {
   /* Neo-brütalizmde kalın, siyah çubuk sarı zeminde. */
   scrollbar-width: auto;
-  scrollbar-color: #111 #ffd23f;
+  scrollbar-color: #111 var(--look-accent);
 }
 :root:root[data-look="clay"],
 :root:root[data-look="clay"] * {
@@ -728,12 +736,13 @@
 :root:root[data-look="terminal"],
 :root:root[data-look="terminal"] * {
   scrollbar-width: thin;
-  scrollbar-color: #1fa64a #050a05;
+  scrollbar-color: color-mix(in srgb, var(--look-accent) 60%, black) #050a05;
 }
 :root:root[data-look="aurora"],
 :root:root[data-look="aurora"] * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(107 77 255 / 45%) transparent;
+  scrollbar-color: color-mix(in srgb, var(--look-accent) 45%, transparent)
+    transparent;
 }
 :root:root[data-look="paper"],
 :root:root[data-look="paper"] * {
@@ -743,7 +752,7 @@
 :root:root[data-look="anime"],
 :root:root[data-look="anime"] * {
   scrollbar-width: thin;
-  scrollbar-color: #ff9cc8 transparent;
+  scrollbar-color: color-mix(in srgb, var(--look-accent) 65%, white) transparent;
 }
 /* Arcade ve Blocks: ince renkli çubuk yerine köşeli, piksel çubuk. scrollbar-color
    verilmediği için WebView2 ::-webkit-scrollbar biçimini kullanır. */
@@ -757,9 +766,10 @@
   border-left: 2px solid #3a2470;
 }
 :root:root[data-look="pixel"] ::-webkit-scrollbar-thumb {
-  background: #ff3df0;
+  background: var(--look-accent);
   border: 2px solid #1b1036;
-  box-shadow: inset -2px -2px 0 #b01fa6;
+  box-shadow: inset -2px -2px 0
+    color-mix(in srgb, var(--look-accent) 65%, black);
 }
 :root:root[data-look="pixel"] ::-webkit-scrollbar-thumb:hover {
   background: #29d8ff;
@@ -859,7 +869,8 @@
   --card: #241548;
   --line: #5b3fa8;
   --muted: #a99bd6;
-  --accent: #ff3df0;
+  --look-accent: var(--tint, #ff3df0);
+  --accent: var(--look-accent);
   --px-cyan: #29d8ff;
   --px-yellow: #ffe14d;
   --px-green: #3dff7a;
@@ -1207,7 +1218,7 @@
   background: #111;
 }
 :root:root[data-look="brutal"] .switch input:checked + .track {
-  background: #ffd23f;
+  background: var(--look-accent);
 }
 /* Kil: içe basık oluk, kabarık düğme. */
 :root:root[data-look="clay"] .switch .track {
@@ -1222,25 +1233,25 @@
     inset -1px -1px 2px rgb(110 110 170 / 18%);
 }
 :root:root[data-look="clay"] .switch input:checked + .track {
-  background: #7c6cf2;
+  background: var(--look-accent);
   box-shadow: inset 2px 2px 4px rgb(40 20 120 / 35%);
 }
 /* Terminal: köşeli, yeşil çizgi; açıkken dolu blok imleç. */
 :root:root[data-look="terminal"] .switch .track {
   border-radius: 0;
   background: #050a05;
-  box-shadow: inset 0 0 0 1px #33ff66;
+  box-shadow: inset 0 0 0 1px var(--look-accent);
 }
 :root:root[data-look="terminal"] .switch .track::after {
   border-radius: 0;
-  background: rgb(51 255 102 / 45%);
+  background: color-mix(in srgb, var(--look-accent) 45%, transparent);
 }
 :root:root[data-look="terminal"] .switch input:checked + .track {
-  background: #0d2a12;
+  background: color-mix(in srgb, var(--look-accent) 15%, #050a05);
 }
 :root:root[data-look="terminal"] .switch input:checked + .track::after {
-  background: #33ff66;
-  box-shadow: 0 0 6px #33ff66;
+  background: var(--look-accent);
+  box-shadow: 0 0 6px var(--look-accent);
 }
 /* Aurora: açıkken pembe-mor geçiş. */
 :root:root[data-look="aurora"] .switch .track {
@@ -1251,7 +1262,7 @@
   box-shadow: 0 1px 3px rgb(80 60 160 / 30%);
 }
 :root:root[data-look="aurora"] .switch input:checked + .track {
-  background: linear-gradient(135deg, #ff6fb5, #6b4dff);
+  background: linear-gradient(135deg, #ff6fb5, var(--look-accent));
 }
 /* Kâğıt: ince mürekkep çizgisi, açıkken kırmızı. */
 :root:root[data-look="paper"] .switch .track {
@@ -1262,7 +1273,7 @@
   background: #8a8275;
 }
 :root:root[data-look="paper"] .switch input:checked + .track {
-  background: #c8102e;
+  background: var(--look-accent);
   box-shadow: none;
 }
 :root:root[data-look="paper"] .switch input:checked + .track::after {
@@ -1271,13 +1282,17 @@
 /* Anime: pembe hap; açıkken düğme yıldız. */
 :root:root[data-look="anime"] .switch .track {
   background: #fff;
-  box-shadow: inset 0 0 0 2px #f6c6dc;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--look-accent) 35%, white);
 }
 :root:root[data-look="anime"] .switch .track::after {
-  background: #f6c6dc;
+  background: color-mix(in srgb, var(--look-accent) 35%, white);
 }
 :root:root[data-look="anime"] .switch input:checked + .track {
-  background: linear-gradient(90deg, #ffb6d5, #ff6fae);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--look-accent) 50%, white),
+    var(--look-accent)
+  );
   box-shadow: none;
 }
 :root:root[data-look="anime"] .switch input:checked + .track::after {
@@ -1309,7 +1324,7 @@
   width: 12px;
   height: 12px;
   border-radius: 0;
-  background: #ff3df0;
+  background: var(--look-accent);
   transition: transform 120ms steps(3);
 }
 :root:root[data-look="pixel"] .switch input:checked + .track {

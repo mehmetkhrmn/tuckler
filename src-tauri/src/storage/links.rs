@@ -366,7 +366,7 @@ mod tests {
 
     fn in_tab(s: &str, tab: i64, ms: u64) -> ClipItem {
         let mut item = from_app(s, "chrome.exe", ms);
-        item.origin = Origin { context: Some(tab), window: 1 };
+        item.origin = Origin { context: Some(tab), window: 1, ..Origin::default() };
         item
     }
 

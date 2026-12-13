@@ -108,6 +108,8 @@ pub fn classify_on_disk(text: &str) -> Option<Category> {
 /// Ekran görüntüsü alan uygulamalar (exe adı, küçük harf, uzantısız).
 const SCREENSHOT_APPS: &[&str] = &[
     "snippingtool",
+    // Tuckler'ın kendi ekran görüntüsü aracı (snip.rs).
+    "tuckler",
     "screenclippinghost",
     "screensketch",
     "sharex",
@@ -463,6 +465,8 @@ mod image_tests {
         );
         assert_eq!(classify_image(&bmp(412, 233), Some("SnippingTool.exe"), &screens), Some(Category::Screenshot));
         assert_eq!(classify_image(&bmp(4032, 3024), Some("chrome.exe"), &screens), Some(Category::Photo));
+        // Tuckler'ın kendi ekran görüntüsü aracı.
+        assert_eq!(classify_image(&bmp(10, 10), Some(r"C:\x\tuckler.exe"), &screens), Some(Category::Screenshot));
         assert_eq!(classify_image(&[0; 4], None, &screens), None);
     }
 }
