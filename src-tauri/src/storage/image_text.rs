@@ -44,6 +44,15 @@ impl Store {
             .flatten())
     }
 
+    /// Resimde okunan yazı; henüz okunmadıysa ya da yazı yoksa `None`.
+    pub fn image_text(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT text FROM image_text WHERE item_id = ?1", [id], |r| r.get::<_, String>(0))
+            .optional()?
+            .filter(|t| !t.is_empty()))
+    }
+
     pub fn set_image_text(&self, id: i64, text: &str) -> Result<()> {
         // Öğe bu arada silindiyse yabancı anahtar ekler; sessizce geçilir.
         self.conn.execute(
@@ -74,6 +83,8 @@ mod tests {
         assert!(s.image_needing_text(a).unwrap().is_some());
         s.set_image_text(a, "  Fatura No 2026-118  ").unwrap();
         s.set_image_text(b, "").unwrap();
+        assert_eq!(s.image_text(a).unwrap().as_deref(), Some("Fatura No 2026-118"));
+        assert_eq!(s.image_text(b).unwrap(), None);
         assert_eq!(s.images_without_text(10).unwrap(), Vec::<i64>::new());
         assert!(s.image_needing_text(a).unwrap().is_none());
         let found: Vec<i64> = s.search("fatura", None, 10).unwrap().into_iter().map(|r| r.id).collect();

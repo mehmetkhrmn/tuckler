@@ -24,6 +24,7 @@ pub mod user_category;
 pub mod storage;
 pub mod thumbnail;
 pub mod topic;
+pub mod transform;
 pub mod vault;
 #[cfg(windows)]
 mod vault_cmd;
@@ -164,6 +165,12 @@ fn record_decision(store: &Mutex<Store>, decision: Decision) -> Result<Option<Cl
 /// haber. Pano izleyicisi ve ekran görüntüsü aracı aynı yolu kullanır.
 fn on_recorded(handle: &tauri::AppHandle, decision: Decision, saved_toast: bool) -> tauri::Result<()> {
     use tauri::{Emitter, Manager};
+    // Gizli modda Tuckler'ın kendi ürettiği kopyalar (ekran görüntüsü, birleştirme)
+    // da kaydedilmez; izleyici kendi kopyalarını zaten daha önce eler.
+    if handle.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst) {
+        relate::set_clipboard_item(None);
+        return Ok(());
+    }
     let state = handle.state::<StoreState>();
     match record_decision(&state.0, decision) {
         Ok(Some(summary)) if summary.kind == "image" && !saved_toast => {
@@ -1204,6 +1211,68 @@ fn item_text(id: i64, state: tauri::State<'_, StoreState>) -> Result<Option<Stri
     })
 }
 
+/// Kasada olmayan bir metin ya da dosya kopyasının metni; değilse hata.
+fn plain_of(store: &Store, id: i64) -> Result<String, String> {
+    if store.item_vault(id).map_err(|e| e.to_string())?.is_some() {
+        return Err("vault items cannot be changed".into());
+    }
+    match store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")? {
+        watcher::ClipContent::Text { plain, .. } => Ok(plain),
+        watcher::ClipContent::Files(paths) => {
+            Ok(paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))
+        }
+        watcher::ClipContent::Image { .. } => Err("not text".into()),
+    }
+}
+
+/// Sağ tık › Copy as: metni dönüştürüp yalnızca panoya koyar (Tuckler işaretiyle,
+/// geçmişe yeni kopya eklenmez; asıl kopya değişmez).
+#[tauri::command]
+async fn copy_transformed(
+    id: i64,
+    transform: transform::Transform,
+    state: tauri::State<'_, StoreState>,
+) -> Result<(), String> {
+    let (text, lang) = {
+        let store = lock(&state)?;
+        let lang = settings::load(&store).map(|p| i18n::current(&p.language)).unwrap_or("en");
+        (plain_of(&store, id)?, lang)
+    };
+    let plain = transform::apply(transform, &text, matches!(lang, "tr" | "az")).map_err(|e| e.to_string())?;
+    paste::write_clipboard(&watcher::ClipContent::Text { plain, html: None, rtf: None }).map_err(|e| e.to_string())
+}
+
+/// Sağ tık › Copy text in image: OCR'ın okuduğu yazı panoya gider.
+#[tauri::command]
+async fn copy_image_text(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let plain = lock(&state)?.image_text(id).map_err(|e| e.to_string())?.ok_or("no text found in this image")?;
+    paste::write_clipboard(&watcher::ClipContent::Text { plain, html: None, rtf: None }).map_err(|e| e.to_string())
+}
+
+/// Sağ tık › Combine with another copy: ikisi alt alta yeni bir kopya olur, panoya
+/// da gider. İlişkiler yeni kopyaya her kopyadaki gibi kurulur.
+#[tauri::command]
+async fn combine_items(first: i64, second: i64, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    if first == second {
+        return Err("pick another copy".into());
+    }
+    let (plain, saved_toast) = {
+        let store = lock(&state)?;
+        let plain = transform::join(&plain_of(&store, first)?, &plain_of(&store, second)?);
+        (plain, settings::load(&store).map(|s| s.saved_toast).unwrap_or(true))
+    };
+    let content = watcher::ClipContent::Text { plain, html: None, rtf: None };
+    paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+    let item = watcher::ClipItem {
+        hash: content.content_hash(),
+        content,
+        source_app: Some("tuckler.exe".into()),
+        captured_at: std::time::SystemTime::now(),
+        origin: watcher::Origin::default(),
+    };
+    on_recorded(&app, Decision::Record(item), saved_toast).map_err(|e| e.to_string())
+}
+
 /// Gizli mod: açıkken hiçbir kopya kaydedilmez.
 #[derive(Default)]
 struct IncognitoState(std::sync::atomic::AtomicBool);
@@ -1984,9 +2053,18 @@ fn copy_recovery_key(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
+fn is_text_file(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+}
+
 /// Kurtarma anahtarını kullanıcının seçtiği metin dosyasına yazar.
 #[tauri::command]
 fn save_recovery_key(path: String, app: tauri::AppHandle) -> Result<(), String> {
+    // Yalnızca kaydetme penceresinin önerdiği türde bir dosyaya yazılır; arayüz
+    // ele geçirilse bile anahtar başka bir dosyanın üzerine yazılamaz.
+    if !is_text_file(&path) {
+        return Err("the recovery key can only be saved as a .txt file".into());
+    }
     let text = recovery_key(app)?;
     let body = format!(
         "Tuckler recovery key\r\n\r\n{text}\r\n\r\nKeep this somewhere safe, away from this computer. \
@@ -2248,6 +2326,9 @@ pub fn run() {
             get_look,
             #[cfg(windows)]
             paste_item,
+            copy_transformed,
+            copy_image_text,
+            combine_items,
             #[cfg(windows)]
             copy_item,
             #[cfg(windows)]
@@ -2435,6 +2516,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recovery_key_goes_only_to_text_files() {
+        use super::is_text_file;
+        assert!(is_text_file(r"C:\Users\a\Desktop\Tuckler recovery key.txt"));
+        assert!(is_text_file("D:/key.TXT"));
+        assert!(!is_text_file(r"C:\Windows\System32\drivers\etc\hosts"));
+        assert!(!is_text_file("key.txt.exe"));
+        assert!(!is_text_file("txt"));
+    }
+
     #[test]
     fn a_fading_menu_opens_again() {
         assert!(menu_already_open(true, false));

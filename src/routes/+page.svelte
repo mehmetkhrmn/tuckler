@@ -322,6 +322,23 @@
   let topics = $state<Record<number, string[]>>({});
   // Elle bağlama: ilk seçilen öğe; sonra tıklanan öğe onunla bağlanır.
   let linkFrom = $state<ClipSummary | null>(null);
+  // Birleştirme: ilk seçilen kopya; sonra tıklanan kopya altına eklenir, yeni kopya olur.
+  let combineFrom = $state<ClipSummary | null>(null);
+  // Sağ tık eylemlerinin kısa sonucu ("Copied", hata); birkaç saniye görünür.
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  // Sağ tık › Copy as: dönüşümler (transform.rs ile aynı adlar).
+  const TRANSFORMS = [
+    ["upper", "UPPERCASE"],
+    ["lower", "lowercase"],
+    ["title", "Title Case"],
+    ["trim", "Clean up spaces"],
+    ["oneLine", "One line"],
+    ["sortLines", "Sort lines"],
+    ["uniqueLines", "Remove duplicate lines"],
+    ["jsonPretty", "Formatted JSON"],
+    ["jsonCompact", "Compact JSON"],
+  ] as const;
   // Şifre kasası (OQ-90 – OQ-93).
   let vault = $state<VaultStatus | null>(null);
   let vaultError = $state<string | null>(null);
@@ -1112,6 +1129,66 @@
       picker = { item, x: e.clientX, y: e.clientY, inside };
     } catch (err) {
       error = String(err);
+    }
+  }
+
+  function say(text: string) {
+    notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), 3000);
+  }
+
+  /// Arka uçtan gelen bilinen hataların okunur karşılığı.
+  function reason(e: unknown): string {
+    const m = String(e);
+    if (m.includes("not valid JSON")) return t("This copy is not valid JSON.");
+    if (m.includes("no text found")) return t("No text was found in this image yet.");
+    return m;
+  }
+
+  async function copyAs(item: number, transform: string) {
+    picker = null;
+    try {
+      await invoke("copy_transformed", { id: item, transform });
+      flashCopied(item);
+      say(t("Copied"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function copyImageText(item: number) {
+    picker = null;
+    try {
+      await invoke("copy_image_text", { id: item });
+      flashCopied(item);
+      say(t("Text in the image copied"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  function startCombine(item: number) {
+    picker = null;
+    linkFrom = null;
+    combineFrom = items.find((x) => x.id === item) ?? null;
+  }
+
+  /// Birleştirme kipinde bir satıra tıklanınca ikisi alt alta yeni kopya olur.
+  async function finishCombine(item: ClipSummary) {
+    const from = combineFrom;
+    combineFrom = null;
+    if (!from || from.id === item.id) return;
+    if (item.kind === "image" || item.vault) {
+      say(t("Only text copies can be combined."));
+      return;
+    }
+    try {
+      await invoke("combine_items", { first: from.id, second: item.id });
+      say(t("Combined and copied"));
+      await loadHistory();
+    } catch (e) {
+      say(reason(e));
     }
   }
 
@@ -2258,15 +2335,23 @@
               <button onclick={() => (linkFrom = null)}>{t("Cancel")}</button>
             </p>
           {/if}
-          <ul class="history" class:linking-mode={linkFrom}>
+          {#if combineFrom}
+            <p class="linking">
+              {t("Click a copy to add it under “{name}”.", { name: combineFrom.preview.slice(0, 40) })}
+              <button onclick={() => (combineFrom = null)}>{t("Cancel")}</button>
+            </p>
+          {/if}
+          {#if notice}<p class="linking" role="status">{notice}</p>{/if}
+          <ul class="history" class:linking-mode={linkFrom || combineFrom}>
             {#each items as item (item.id)}
               <li
                 oncontextmenu={(e) => openPicker(e, item.id)}
                 onclickcapture={(e) => {
-                  if (!linkFrom) return;
+                  if (!linkFrom && !combineFrom) return;
                   e.stopPropagation();
                   e.preventDefault();
-                  finishLink(item);
+                  if (combineFrom) finishCombine(item);
+                  else finishLink(item);
                 }}
               >
                 <span class="kind {item.kind}"
@@ -2328,7 +2413,7 @@
       </div>
     </div>
     {#if picker}
-      <div class="picker" style="left: {picker.x}px; top: {picker.y}px" role="menu">
+      <div class="picker" style="left: {picker.x}px; top: {picker.y}px; max-height: calc(100vh - {picker.y}px - 8px)" role="menu">
         <button
           role="menuitem"
           onclick={(e) => {
@@ -2352,6 +2437,32 @@
               e.stopPropagation();
               if (picker) saveAsSnippet(picker.item);
             }}>{t("Save as snippet…")}</button
+          >
+          <button
+            role="menuitem"
+            onclick={(e) => {
+              e.stopPropagation();
+              if (picker) startCombine(picker.item);
+            }}>{t("Combine with another copy…")}</button
+          >
+          <span class="group">{t("Copy as")}</span>
+          {#each TRANSFORMS as [value, label] (value)}
+            <button
+              role="menuitem"
+              onclick={(e) => {
+                e.stopPropagation();
+                if (picker) copyAs(picker.item, value);
+              }}>{t(label)}</button
+            >
+          {/each}
+        {/if}
+        {#if items.find((x) => x.id === picker?.item)?.kind === "image"}
+          <button
+            role="menuitem"
+            onclick={(e) => {
+              e.stopPropagation();
+              if (picker) copyImageText(picker.item);
+            }}>{t("Copy text in image")}</button
           >
         {/if}
         {#if items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.category && !items.find((x) => x.id === picker?.item)?.vault}
@@ -2703,6 +2814,8 @@
     border-radius: 8px;
     padding: 4px;
     box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+    /* Menü uzun: ekranın altına taşarsa kaydırılır. */
+    overflow-y: auto;
   }
   .picker button {
     border: none;
