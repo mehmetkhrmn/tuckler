@@ -952,6 +952,18 @@
           <stop offset="0.34" stop-color="rgb(70 120 230)" stop-opacity="0.42" />
           <stop offset="1" stop-color="rgb(20 45 120)" stop-opacity="0.5" />
         </radialGradient>
+        <!-- Cam seçili dilimin arka ışığı: dilimin kenarlarından içe doğru parlar. Dışa
+             saçılan bir gölge, pencerenin daireye kırpılmasında (glass.rs) kesilirdi. -->
+        <filter id="glass-backlight" x="-5%" y="-5%" width="110%" height="110%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="7" result="soft" />
+          <feComposite in="SourceAlpha" in2="soft" operator="out" result="edge" />
+          <feFlood flood-color="rgb(170 205 255)" flood-opacity="0.85" />
+          <feComposite in2="edge" operator="in" result="glow" />
+          <feMerge>
+            <feMergeNode in="SourceGraphic" />
+            <feMergeNode in="glow" />
+          </feMerge>
+        </filter>
         <!-- Görünüm desenleri: dilimlerin ve ortadaki dairenin içi (looks.css seçer).
              userSpaceOnUse: desen halka boyunca kesintisiz akar. -->
         <pattern id="deco-black" patternUnits="userSpaceOnUse" width="12" height="12">
@@ -1469,7 +1481,13 @@
   :global([data-look="glass"]) .slice.selected path {
     fill: #2f6bff;
     stroke: rgb(190 215 255 / 80%);
-    filter: drop-shadow(0 0 10px rgb(61 123 255 / 55%));
+    filter: url(#glass-backlight);
+  }
+  /* Camda pencere halkanın dış çemberine kırpılır (glass.rs): dışarı kayan dilimin
+     ucu kesilirdi, o yüzden seçili dilim yerinde kalır; seçimi arka ışık gösterir. */
+  :global([data-motion="on"][data-look="glass"]) .slice.selected path,
+  :global([data-motion="on"][data-look="glass"]) .slice.selected text {
+    transform: none;
   }
   :global([data-look="glass"]) .center circle.hub {
     fill: var(--glass-tint);
