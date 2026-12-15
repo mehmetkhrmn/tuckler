@@ -58,6 +58,18 @@ pub fn encode(bmp: &[u8], format: Format, percent: u32) -> Result<Vec<u8>, Strin
     Ok(out.into_inner())
 }
 
+/// Panoya bitmap'in yanına konan "PNG" biçimi. Bazı programların 32 bit bitmap'lerinde
+/// saydamlık baytı hep 0'dır; o zaman PNG görünmez olmasın diye görsel opak sayılır.
+pub fn clipboard_png(bmp: &[u8]) -> Result<Vec<u8>, String> {
+    let mut img = decode(bmp)?.to_rgba8();
+    if img.pixels().all(|p| p[3] == 0) {
+        img.pixels_mut().for_each(|p| p[3] = 255);
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
 /// Küçültülmüş görsel, panoya yazılacak BMP olarak.
 pub fn resized_bmp(bmp: &[u8], percent: u32) -> Result<Vec<u8>, String> {
     let img = scaled(decode(bmp)?, percent);
@@ -68,6 +80,30 @@ pub fn resized_bmp(bmp: &[u8], percent: u32) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clipboard_png_never_comes_out_invisible() {
+        // 32 bit BMP, saydamlık baytı 0 (bazı programların koyduğu gibi).
+        let (w, h) = (2u32, 2u32);
+        let mut bmp = Vec::new();
+        let size = 54 + w * h * 4;
+        bmp.extend_from_slice(b"BM");
+        bmp.extend_from_slice(&size.to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&54u32.to_le_bytes());
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        bmp.extend_from_slice(&(w as i32).to_le_bytes());
+        bmp.extend_from_slice(&(h as i32).to_le_bytes());
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&32u16.to_le_bytes());
+        bmp.extend_from_slice(&[0; 24]);
+        for _ in 0..w * h {
+            bmp.extend_from_slice(&[10, 20, 200, 0]);
+        }
+        let png = clipboard_png(&bmp).unwrap();
+        let back = image::load_from_memory_with_format(&png, ImageFormat::Png).unwrap().to_rgba8();
+        assert!(back.pixels().all(|p| p[3] == 255 && p[2] == 10 && p[0] == 200));
+    }
+
     use super::*;
     use crate::thumbnail::tests::bmp;
 

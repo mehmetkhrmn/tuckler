@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Uygulama simgesinin kaynağı: koyu kare üstünde beyaz-zümrüt amblem.
+       Koyu zemin, simge açık ya da koyu görev çubuğunda görünsün diye.
+       Yeniden üretmek için: npx tauri icon src-tauri/icons/source.svg -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#111417" />
+  <g transform="translate(512 512) scale(4.3) translate(-120.4 -133.2)">
+    <g transform="translate(108, 148) scale(0.95)">
+      <g transform="rotate(45)">
+        <path d="M -50 -18 L -50 22 L -22 50 L 22 50 L 50 22 L 50 -18 L 22 -18 L 22 10 L 10 22 L -10 22 L -22 10 L -22 -18 Z" fill="#FFFFFF" />
+        <rect x="-50" y="-44" width="28" height="26" fill="#10B981" />
+        <rect x="22" y="-44" width="28" height="26" fill="#10B981" />
+        <rect x="-38.5" y="-58" width="5" height="8" fill="#10B981" />
+        <rect x="-38.5" y="-72" width="5" height="8" fill="#10B981" />
+        <rect x="33.5" y="-58" width="5" height="8" fill="#10B981" />
+        <rect x="33.5" y="-72" width="5" height="8" fill="#10B981" />
+      </g>
+      <g transform="translate(62, -62) rotate(-15)">
+        <path d="M -27 -34 L 7 -34 L 27 -14 L 27 34 L -27 34 Z" fill="#FFFFFF" />
+        <path d="M 7 -34 L 27 -14 L 7 -14 Z" fill="#10B981" />
+      </g>
+    </g>
+  </g>
+</svg>

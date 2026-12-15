@@ -1,6 +1,8 @@
 <script lang="ts">
   import { LOOK_MOTIONS } from "$lib/motion";
   import Thumb from "$lib/Thumb.svelte";
+  import Emblem from "$lib/brand/Emblem.svelte";
+  import Wordmark from "$lib/brand/Wordmark.svelte";
   import { LANGUAGES, locale, t } from "$lib/i18n.svelte";
   import { TOPICS, TOPIC_NAMES } from "$lib/topics";
   import { invoke } from "@tauri-apps/api/core";
@@ -1791,10 +1793,14 @@
         skipped += 1;
       }),
       await listen<RecordedHotkey>("hotkey-recorded", ({ payload }) => onRecorded(payload)),
-      await listen<"history" | "settings">("show-tab", ({ payload }) => {
-        tab = payload;
-        if (payload === "settings") loadSettings();
-        else loadHistory();
+      await listen<"history" | "settings" | "projects" | "snippets">("show-tab", ({ payload }) => {
+        if (payload === "projects") showProjects();
+        else if (payload === "snippets") showSnippets();
+        else {
+          tab = payload;
+          if (payload === "settings") loadSettings();
+          else loadHistory();
+        }
       }),
     );
     // Pencere odağı kaybedince kayıt bırakılır; yoksa kısayollar kapalı kalırdı.
@@ -1955,7 +1961,7 @@
 
 {#if locked}
   <main class="locked">
-    <h1>Tuckler</h1>
+    <h1 class="brand" aria-label="Tuckler"><Emblem size={28} /><Wordmark height={19} /></h1>
     <h2>{t("Your history is locked")}</h2>
     <p>
       {t("Tuckler cannot find the key that opens your history. This happens after Windows is reinstalled or the Windows account changes. Enter the recovery key you saved when you started using Tuckler.")}
@@ -2018,7 +2024,7 @@
 </svg>
 <main class:wide={tab === "history"}>
   <header>
-    <h1>Tuckler</h1>
+    <h1 class="brand" aria-label="Tuckler"><Emblem size={28} /><Wordmark height={19} /></h1>
     <nav bind:this={navEl}>
       {#if tabInd}
         <span
@@ -3875,6 +3881,16 @@
     margin: 0;
     font-size: 20px;
     font-weight: 600;
+  }
+  /* Amblem + yazı; gövde yazı rengini izler (koyu görünümde beyaz, açıkta siyah). */
+  h1.brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 0;
+  }
+  main.locked h1.brand {
+    margin-bottom: 12px;
   }
 
   nav {

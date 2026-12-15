@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import { t } from "$lib/i18n.svelte";
+  import Emblem from "$lib/brand/Emblem.svelte";
   import { TOPIC_NAMES } from "$lib/topics";
 
   type ToastInfo = {
@@ -189,13 +190,8 @@
       onmouseleave={() => hover(false)}
     >
     <div class="toast" class:open class:asking={info.topic_ask.length > 0} role="status">
-      <!-- Tuckler logosu: kıvrık köşeli pano kâğıdı -->
-      <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="6" fill="var(--accent)" />
-        <path d="M7 6.5h7.5L17 9v8.5H7z" fill="#fff" />
-        <path d="M14.5 6.5V9H17" fill="none" stroke="var(--accent)" stroke-width="1.2" />
-        <path d="M9.2 12h5.6M9.2 14.6h4" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" />
-      </svg>
+      <!-- Tuckler amblemi, kategorinin renkli karesinde (vurgu parçaları yarı saydam beyaz). -->
+      <span class="logo brand-tile"><Emblem size={17} body="#fff" accent="#fff" accentOpacity={0.55} /></span>
       <span class="text">{t("Saved")} · <strong>{t(info.label)}</strong></span>
       {#if chosenTopic}
         <span class="topic-done">✓ {t(TOPIC_NAMES[chosenTopic] ?? chosenTopic)}</span>
@@ -404,6 +400,14 @@
   .logo {
     flex: none;
     animation: blink 600ms ease-in-out 2;
+  }
+  .brand-tile {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--accent);
   }
 
   .text strong {

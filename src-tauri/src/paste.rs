@@ -77,6 +77,15 @@ mod win {
             }
             ClipContent::Image { bmp } => {
                 raw::set_bitmap_with(bmp, NoClear).map_err(to_io)?;
+                // Tarayıcılar (ör. Google Görseller, Lens) ve birçok web sitesi panodaki görseli
+                // "PNG" biçiminden okur; yalnızca bitmap olunca yapıştırma çalışmıyordu.
+                // Windows'un Ekran Alıntısı Aracı da ikisini birlikte koyar.
+                if let (Some(fmt), Ok(png)) = (
+                    raw::register_format("PNG"),
+                    crate::image_export::clipboard_png(bmp),
+                ) {
+                    raw::set_without_clear(fmt.get(), &png).map_err(to_io)?;
+                }
             }
         }
 

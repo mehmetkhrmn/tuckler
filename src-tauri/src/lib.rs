@@ -814,7 +814,7 @@ fn toast_switch_project(
 
 /// Ana pencerenin etiketi: kopyalar kategori kategori ve ayarlar (OQ-76).
 pub const MAIN_WINDOW: &str = "main";
-/// Ana pencereye "şu sekmeyi göster" olayı; yük "history" ya da "settings".
+/// Ana pencereye "şu sekmeyi göster" olayı; yük "history", "settings", "projects" ya da "snippets".
 pub const EVENT_SHOW_TAB: &str = "show-tab";
 /// Ayarlar değişti; menü liste/çember görünümünü gizliyken hazırlasın diye.
 pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
@@ -825,6 +825,8 @@ pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
 pub enum MainTab {
     History,
     Settings,
+    Projects,
+    Snippets,
 }
 
 /// Ayarlar ekranının bütün durumu.
@@ -1335,6 +1337,8 @@ struct TrayIncognito(tauri::menu::CheckMenuItem<tauri::Wry>);
 struct TrayItems {
     open: tauri::menu::MenuItem<tauri::Wry>,
     settings: tauri::menu::MenuItem<tauri::Wry>,
+    projects: tauri::menu::MenuItem<tauri::Wry>,
+    snippets: tauri::menu::MenuItem<tauri::Wry>,
     quit: tauri::menu::MenuItem<tauri::Wry>,
 }
 
@@ -1345,6 +1349,8 @@ fn retitle_tray(app: &tauri::AppHandle, lang: &str) {
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.open.set_text(i18n::text(lang, Text::Open));
         let _ = items.settings.set_text(i18n::text(lang, Text::Settings));
+        let _ = items.projects.set_text(i18n::text(lang, Text::Projects));
+        let _ = items.snippets.set_text(i18n::text(lang, Text::Snippets));
         let _ = items.quit.set_text(i18n::text(lang, Text::Quit));
     }
     if let Some(item) = app.try_state::<TrayIncognito>() {
@@ -1400,7 +1406,7 @@ fn toast_width_factor(app: &tauri::AppHandle) -> f64 {
     }
 }
 
-/// Sistem tepsisi simgesi ve menüsü: Settings, Incognito mode, Quit (OQ-76).
+/// Sistem tepsisi simgesi ve menüsü: Open, Snippets, Projects, Settings, Incognito mode, Quit (OQ-76).
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -1417,21 +1423,46 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     };
     let open_item = MenuItem::with_id(app, "open", i18n::text(lang, Text::Open), true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", i18n::text(lang, Text::Settings), true, None::<&str>)?;
+    let projects_item = MenuItem::with_id(app, "projects", i18n::text(lang, Text::Projects), true, None::<&str>)?;
+    let snippets_item = MenuItem::with_id(app, "snippets", i18n::text(lang, Text::Snippets), true, None::<&str>)?;
     let incognito =
         CheckMenuItem::with_id(app, "incognito", i18n::text(lang, Text::Incognito), true, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", i18n::text(lang, Text::Quit), true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &settings_item, &incognito, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            // Ana penceredeki sekmelerle aynı sıra: Kopyalar, Snippetler, Projeler, Ayarlar.
+            &open_item,
+            &snippets_item,
+            &projects_item,
+            &settings_item,
+            &incognito,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
     let incognito_item = incognito.clone();
     app.manage(TrayIncognito(incognito.clone()));
-    app.manage(TrayItems { open: open_item.clone(), settings: settings_item.clone(), quit: quit.clone() });
+    app.manage(TrayItems {
+        open: open_item.clone(),
+        settings: settings_item.clone(),
+        projects: projects_item.clone(),
+        snippets: snippets_item.clone(),
+        quit: quit.clone(),
+    });
 
     let mut tray = TrayIconBuilder::with_id("tuckler")
         .tooltip("Tuckler")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" | "settings" => {
-                let tab = if event.id().as_ref() == "open" { MainTab::History } else { MainTab::Settings };
+            id @ ("open" | "settings" | "projects" | "snippets") => {
+                let tab = match id {
+                    "settings" => MainTab::Settings,
+                    "projects" => MainTab::Projects,
+                    "snippets" => MainTab::Snippets,
+                    _ => MainTab::History,
+                };
                 if let Err(e) = show_main(app, tab) {
                     eprintln!("tuckler: could not open the window: {e}");
                 }
