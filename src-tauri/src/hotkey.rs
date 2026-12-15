@@ -169,11 +169,13 @@ fn is_modifier(vk: u32) -> bool {
 pub struct Bindings {
     pub menu: Binding,
     pub incognito: Binding,
+    /// Ctrl+Alt+1…9: son 1.–9. kopyayı yapıştırır.
+    pub paste_nth: bool,
 }
 
 impl Default for Bindings {
     fn default() -> Self {
-        Bindings { menu: Binding::MENU_DEFAULT, incognito: Binding::INCOGNITO_DEFAULT }
+        Bindings { menu: Binding::MENU_DEFAULT, incognito: Binding::INCOGNITO_DEFAULT, paste_nth: true }
     }
 }
 
@@ -184,6 +186,8 @@ pub enum Trigger {
     Menu,
     /// Gizli modu aç/kapat.
     Incognito,
+    /// Ctrl+Alt+rakam: son n. kopyayı (1 = en son) yapıştır.
+    PasteNth(u8),
     /// Kayıt sırasında basılan birleşim (henüz denetlenmedi).
     Recorded(Binding),
     /// Kayıt Esc ile iptal edildi.
@@ -453,6 +457,18 @@ impl Engine {
                 return Outcome { trigger: Some(trigger), swallow: true, mask };
             }
         }
+        // Sol Ctrl+Alt + üst sıra ya da tuş takımı rakamı (AltGr sağ Alt'tır, engellidir).
+        if b.paste_nth && held == CTRL | ALT {
+            let n = match vk {
+                0x31..=0x39 => Some(vk - 0x30),
+                0x61..=0x69 => Some(vk - 0x60),
+                _ => None,
+            };
+            if let Some(n) = n {
+                self.swallowed = Some(vk);
+                return Outcome { trigger: Some(Trigger::PasteNth(n as u8)), swallow: true, mask };
+            }
+        }
         Outcome::default()
     }
 }
@@ -569,6 +585,7 @@ mod win {
         if paste {
             let window = unsafe { GetForegroundWindow() };
             crate::relate::note_paste(window.0 as isize, None);
+            crate::paste_queue::on_paste_key();
         }
     }
 
@@ -718,6 +735,18 @@ mod tests {
     use Trigger::{Incognito, Menu};
 
     #[test]
+    fn ctrl_alt_digit_pastes_the_nth_copy() {
+        const D3: u32 = 0x33;
+        assert_eq!(run(&[(LC, true), (LA, true), (D3, true), (D3, false), (LA, false), (LC, false)]), vec![Trigger::PasteNth(3)]);
+        // AltGr (sağ Alt) ile yazılan karakterler etkilenmez.
+        assert_eq!(run(&[(LC, true), (RA, true), (D3, true), (D3, false), (RA, false), (LC, false)]), vec![]);
+        // Ctrl+rakam ya da kapalı ayar: hiçbir şey.
+        assert_eq!(run(&[(LC, true), (D3, true), (D3, false), (LC, false)]), vec![]);
+        let off = Bindings { paste_nth: false, ..Default::default() };
+        assert_eq!(run_with(&off, &[(LC, true), (LA, true), (D3, true), (D3, false), (LA, false), (LC, false)]), vec![]);
+    }
+
+    #[test]
     fn ctrl_then_alt_released_alone_opens_menu_once() {
         assert_eq!(run(&[(LC, true), (LA, true), (LA, false), (LC, false)]), [Menu]);
     }
@@ -797,7 +826,7 @@ mod tests {
 
     #[test]
     fn custom_menu_combo_and_shift_chord() {
-        let b = Bindings { menu: Binding::Combo { mods: CTRL | SHIFT, vk: V }, incognito: Binding::Mods(ALT | SHIFT) };
+        let b = Bindings { menu: Binding::Combo { mods: CTRL | SHIFT, vk: V }, incognito: Binding::Mods(ALT | SHIFT), paste_nth: true };
         assert_eq!(run_with(&b, &[(LC, true), (LS, true), (V, true), (V, false), (LS, false), (LC, false)]), [Menu]);
         assert_eq!(run_with(&b, &[(LA, true), (LS, true), (LS, false), (LA, false)]), [Incognito]);
         // Ctrl+Alt artık hiçbir şey yapmaz.

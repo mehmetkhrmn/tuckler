@@ -525,7 +525,7 @@
         if ((openSlice || listMode) && !query.trim()) {
           items = await invoke<ClipSummary[]>("slice_items", { slice: openSlice ?? "recent" });
         } else {
-          items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice });
+          items = await invoke<ClipSummary[]>("search_items", { query, slice: openSlice, dayStartMs: new Date().setHours(0, 0, 0, 0) });
         }
         // Dilim içi aramada kısayol çıkmaz.
         if (openSlice) {

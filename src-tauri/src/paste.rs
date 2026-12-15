@@ -4,7 +4,7 @@
 //! görünce kopyayı yeniden kaydetmez (watcher::OWN_MARKER_FORMAT).
 
 #[cfg(windows)]
-pub use win::{foreground_window, paste_to, press_left, write_clipboard, write_secret, clear_clipboard, WindowId};
+pub use win::{foreground_window, paste_to, press_left, wait_for_modifiers_up, write_clipboard, write_secret, clear_clipboard, WindowId};
 
 use crate::watcher::ClipContent;
 
@@ -121,6 +121,22 @@ mod win {
                     ..Default::default()
                 },
             },
+        }
+    }
+
+    /// Ctrl, Alt, Shift ve Win bırakılana kadar bekler (en çok `ms`). Kısayolla
+    /// yapıştırırken basılı Alt, gönderilen Ctrl+V'yi Ctrl+Alt+V yapmasın diye.
+    pub fn wait_for_modifiers_up(ms: u64) -> bool {
+        let held = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
+        let start = std::time::Instant::now();
+        loop {
+            if ![VK_CONTROL.0, VK_SHIFT.0, 0x12, 0x5B, 0x5C].iter().any(|&k| held(k)) {
+                return true;
+            }
+            if start.elapsed() > Duration::from_millis(ms) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
     }
 

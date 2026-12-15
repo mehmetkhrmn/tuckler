@@ -26,6 +26,9 @@ const SENSITIVE_LIFETIME: &str = "sensitive_lifetime";
 const AUTO_PASTE: &str = "auto_paste";
 const PLAIN_PASTE: &str = "plain_paste";
 const FUZZY_SEARCH: &str = "fuzzy_search";
+const CLEAN_LINKS: &str = "clean_links";
+const PLAIN_APPS: &str = "plain_apps";
+const PASTE_NTH: &str = "paste_nth";
 const RELATED_OFF: &str = "related_off";
 const LOOK: &str = "look";
 const MOTION: &str = "motion";
@@ -102,6 +105,11 @@ fn clean_apps(apps: Vec<String>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Bu uygulamaya yapıştırılan kopya düz metin olur mu (`app`: hedef pencerenin uygulaması).
+pub fn plain_for(settings: &Settings, app: Option<&str>) -> bool {
+    app.is_some_and(|a| settings.plain_apps.contains(&crate::user_category::app_key(a)))
 }
 
 /// Copies from these apps are never saved.
@@ -349,6 +357,10 @@ pub struct Settings {
     pub plain_paste: bool,
     /// Search also finds copies with typos and missing letters.
     pub fuzzy_search: bool,
+    /// Copying or pasting a link drops tracking parameters (utm_…, fbclid…).
+    pub clean_links: bool,
+    /// Bu uygulamalara her zaman düz metin yapıştırılır (varsayılan biçim ne olursa olsun).
+    pub plain_apps: Vec<String>,
     /// Kendiliğinden kurulmayan "related" türleri (`relate::LinkKind::as_str`); boş = hepsi açık.
     pub related_off: Vec<String>,
     pub look: Look,
@@ -387,6 +399,8 @@ impl Default for Settings {
             auto_paste: true,
             plain_paste: false,
             fuzzy_search: true,
+            clean_links: true,
+            plain_apps: Vec::new(),
             related_off: Vec::new(),
             look: Look::default(),
             motion: Motion::default(),
@@ -419,6 +433,9 @@ pub enum Change {
     AutoPaste(bool),
     PlainPaste(bool),
     FuzzySearch(bool),
+    CleanLinks(bool),
+    PlainApps(Vec<String>),
+    PasteNth(bool),
     /// Kapalı "related" türlerinin tam listesi.
     RelatedOff(Vec<String>),
     Look(Look),
@@ -487,6 +504,11 @@ pub fn fuzzy_search(store: &Store) -> StoreResult<bool> {
     flag(store, FUZZY_SEARCH, true)
 }
 
+/// Only the link cleaning switch; read on every copy and paste of a link.
+pub fn clean_links(store: &Store) -> StoreResult<bool> {
+    flag(store, CLEAN_LINKS, true)
+}
+
 pub fn load(store: &Store) -> StoreResult<Settings> {
     Ok(Settings {
         saved_toast: flag(store, SAVED_TOAST, true)?,
@@ -512,6 +534,12 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         auto_paste: flag(store, AUTO_PASTE, true)?,
         plain_paste: flag(store, PLAIN_PASTE, false)?,
         fuzzy_search: fuzzy_search(store)?,
+        clean_links: clean_links(store)?,
+        plain_apps: store
+            .setting(PLAIN_APPS)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .map(clean_apps)
+            .unwrap_or_default(),
         related_off: related_off(store)?.into_iter().map(|k| k.as_str().to_string()).collect(),
         look: store.setting(LOOK)?.as_deref().and_then(Look::parse).unwrap_or_default(),
         motion: store.setting(MOTION)?.as_deref().and_then(Motion::parse).unwrap_or_default(),
@@ -548,7 +576,7 @@ fn load_hotkeys(store: &Store) -> StoreResult<crate::hotkey::Bindings> {
         // Bozuk bir kayıt iki kısayolu aynı yaptıysa menü kazanır.
         incognito = if menu == default.incognito { default.menu } else { default.incognito };
     }
-    Ok(crate::hotkey::Bindings { menu, incognito })
+    Ok(crate::hotkey::Bindings { menu, incognito, paste_nth: flag(store, PASTE_NTH, true)? })
 }
 
 /// Checks a shortcut change before it is applied. The error is English text
@@ -585,6 +613,12 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::SensitiveLifetime(l) => store.set_setting(SENSITIVE_LIFETIME, l.as_str()),
         Change::AutoPaste(b) => store.set_setting(AUTO_PASTE, on(b)),
         Change::FuzzySearch(b) => store.set_setting(FUZZY_SEARCH, on(b)),
+        Change::CleanLinks(b) => store.set_setting(CLEAN_LINKS, on(b)),
+        Change::PlainApps(apps) => {
+            let json = serde_json::to_string(&clean_apps(apps)).unwrap_or_else(|_| "[]".into());
+            store.set_setting(PLAIN_APPS, &json)
+        }
+        Change::PasteNth(b) => store.set_setting(PASTE_NTH, on(b)),
         Change::RelatedOff(names) => {
             let names: Vec<&str> = clean_related_off(names).into_iter().map(|k| k.as_str()).collect();
             store.set_setting(RELATED_OFF, &serde_json::to_string(&names).unwrap_or_else(|_| "[]".into()))
@@ -721,6 +755,8 @@ mod tests {
                 auto_paste: true,
                 plain_paste: false,
                 fuzzy_search: true,
+                clean_links: true,
+                plain_apps: Vec::new(),
                 related_off: Vec::new(),
                 look: Look::Glass,
                 motion: Motion::Auto,
@@ -756,6 +792,15 @@ mod tests {
         apply(&s, Change::ScreenshotTool(ScreenshotTool::Windows)).unwrap();
         assert_eq!(load(&s).unwrap().screenshot_tool, ScreenshotTool::Windows);
         assert!(!fuzzy_search(&s).unwrap());
+        apply(&s, Change::CleanLinks(false)).unwrap();
+        assert!(!clean_links(&s).unwrap());
+        apply(&s, Change::PlainApps(vec![r"C:\Office\WINWORD.EXE".into(), "winword".into()])).unwrap();
+        let loaded = load(&s).unwrap();
+        assert_eq!(loaded.plain_apps, ["winword"]);
+        assert!(plain_for(&loaded, Some("WINWORD.EXE")) && !plain_for(&loaded, Some("chrome.exe")) && !plain_for(&loaded, None));
+        assert!(loaded.hotkeys.paste_nth);
+        apply(&s, Change::PasteNth(false)).unwrap();
+        assert!(!load(&s).unwrap().hotkeys.paste_nth);
         let now = load(&s).unwrap();
         assert!(!now.fuzzy_search);
         assert!(!now.saved_toast);

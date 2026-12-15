@@ -10,6 +10,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod projects;
+mod edit;
+mod backup;
+mod notes;
+pub use notes::MAX_NOTE;
+pub use edit::Edited;
 mod quota;
 mod image_text;
 mod links;
@@ -36,7 +41,7 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 17;
+const SCHEMA_VERSION: i32 = 18;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -135,6 +140,8 @@ pub struct Row {
     pub sensitive: bool,
     /// Kasa token'ı: metin yalnızca maskeli etiket; gerçek değer kasada.
     pub vault: bool,
+    /// Kullanıcının kopyaya yazdığı not.
+    pub note: Option<String>,
 }
 
 pub struct Store {
@@ -296,6 +303,9 @@ impl Store {
         }
         if from < 17 {
             images::migrate_v17(&self.conn)?;
+        }
+        if from < 18 {
+            notes::migrate_v18(&self.conn)?;
         }
         Ok(())
     }
@@ -465,9 +475,10 @@ impl Store {
         let pattern = format!("%{escaped}%");
         let scope = within.unwrap_or(Slice::Recent).sql_filter();
         let ocr = image_text::SEARCH_SQL;
+        let notes = notes::SEARCH_SQL;
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ROW_COLUMNS} FROM items
-             WHERE (plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\' OR {ocr}) AND ({scope})
+             WHERE (plain LIKE ?1 ESCAPE '\\' OR files LIKE ?1 ESCAPE '\\' OR {ocr} OR {notes}) AND ({scope})
              ORDER BY last_used_at_ms DESC, id DESC LIMIT ?2"
         ))?;
         let rows = stmt.query_map(params![pattern, limit as i64], read_row)?;
@@ -690,7 +701,8 @@ fn project_scope() -> String {
 }
 
 const ROW_COLUMNS: &str = "id, kind, plain, files, size_bytes, source_app, \
-                           created_at_ms, last_used_at_ms, pinned, category, sensitive, vault_id";
+                           created_at_ms, last_used_at_ms, pinned, category, sensitive, vault_id, \
+                           (SELECT note FROM item_notes WHERE item_id = items.id)";
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let kind: String = r.get(1)?;
@@ -709,6 +721,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         category: r.get::<_, Option<String>>(9)?.as_deref().and_then(Category::from_id),
         sensitive: r.get::<_, i64>(10)? != 0,
         vault: r.get::<_, Option<i64>>(11)?.is_some(),
+        note: r.get(12)?,
     })
 }
 
@@ -1066,7 +1079,7 @@ mod tests {
         // v2 durumunu taklit et: sütunu kaldır, sürümü geri al.
         s.conn
             .execute_batch(
-                "DROP TABLE item_images; DROP TABLE item_keys; DROP TABLE item_vectors; DROP INDEX items_context_at; ALTER TABLE items DROP COLUMN context; ALTER TABLE items DROP COLUMN context_at_ms; DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
+                "DROP TABLE item_notes; DROP TABLE item_images; DROP TABLE item_keys; DROP TABLE item_vectors; DROP INDEX items_context_at; ALTER TABLE items DROP COLUMN context; ALTER TABLE items DROP COLUMN context_at_ms; DROP TABLE snippets; ALTER TABLE items DROP COLUMN vault_id; DROP TABLE vault; DROP TABLE item_links; ALTER TABLE items DROP COLUMN sensitive; DROP TABLE image_text; DROP TABLE thumbnails; DROP TABLE item_user_categories; DROP TABLE user_categories;
                  DROP TABLE project_apps; DROP TABLE item_projects; DROP TABLE projects; DROP TABLE settings;
                  ALTER TABLE items DROP COLUMN category;
                  INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms)

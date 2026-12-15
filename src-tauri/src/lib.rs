@@ -1,10 +1,14 @@
 pub mod apps;
 pub mod category;
+pub mod convert;
+pub mod devtext;
+pub mod drag;
 pub mod embed;
 pub mod accent;
 pub mod glass;
 pub mod fuzzy;
 pub mod hotkey;
+pub mod image_export;
 pub mod i18n;
 pub mod keystore;
 #[cfg(windows)]
@@ -17,6 +21,8 @@ pub mod snip;
 pub mod relate;
 pub mod rename;
 pub mod secret;
+pub mod search_filter;
+pub mod paste_queue;
 pub mod settings;
 pub mod shortcuts;
 pub mod snippet;
@@ -90,6 +96,8 @@ pub struct ClipSummary {
     pub sensitive: bool,
     /// Kasa token'ı; kopyalamak/yapıştırmak doğrulama ister.
     pub vault: bool,
+    /// Kullanıcının notu.
+    pub note: Option<String>,
 }
 
 impl From<Row> for ClipSummary {
@@ -105,6 +113,7 @@ impl From<Row> for ClipSummary {
             category: r.category.map(category::Category::id),
             sensitive: r.sensitive,
             vault: r.vault,
+            note: r.note,
         }
     }
 }
@@ -450,6 +459,7 @@ fn vault_rows(store: &Store, query: Option<&str>) -> Result<Vec<ClipSummary>, St
                 category: None,
                 sensitive: false,
                 vault: true,
+                note: None,
             }
         })
         .filter(|s| q.is_empty() || s.preview.to_lowercase().contains(&q))
@@ -481,6 +491,7 @@ fn snippet_rows(store: &Store, query: Option<&str>) -> Result<Vec<ClipSummary>, 
                 category: None,
                 sensitive: false,
                 vault: false,
+                note: None,
             }
         })
         .collect())
@@ -689,6 +700,8 @@ fn slice_items(slice: String, state: tauri::State<'_, StoreState>) -> Result<Vec
 fn search_items(
     query: String,
     slice: Option<String>,
+    // Bugünün yerel gece yarısı (ms); "today", "dün" filtreleri için arayüzden gelir.
+    day_start_ms: Option<i64>,
     state: tauri::State<'_, StoreState>,
 ) -> Result<Vec<ClipSummary>, String> {
     if slice.as_deref() == Some(VAULT_SLICE) {
@@ -704,8 +717,31 @@ fn search_items(
     }
     let store = lock(&state)?;
     let fuzzy = settings::fuzzy_search(&store).unwrap_or(true);
-    let rows = store.search_with(&query, within, SLICE_ITEMS, fuzzy).map_err(|e| e.to_string())?;
+    let now = now_ms();
+    let (rest, filter) = search_filter::parse(&query, day_start_ms.unwrap_or(now - now % 86_400_000), now);
+    let rows = store.search_filtered(&rest, &filter, within, SLICE_ITEMS, fuzzy).map_err(|e| e.to_string())?;
     Ok(rows.into_iter().map(ClipSummary::from).collect())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Ayar açıksa tek bir linkten ibaret metnin izleme parametreleri atılır. Geçmişteki
+/// kopya değişmez; yalnızca panoya giden hali temizdir.
+fn tidy_link(store: &Store, content: watcher::ClipContent) -> watcher::ClipContent {
+    match &content {
+        watcher::ClipContent::Text { plain, .. }
+            if category::classify_on_disk(plain) == Some(category::Category::Link)
+                && settings::clean_links(store).unwrap_or(true) =>
+        {
+            match convert::clean_link(plain) {
+                Some(plain) => watcher::ClipContent::Text { plain, html: None, rtf: None },
+                None => content,
+            }
+        }
+        _ => content,
+    }
 }
 
 /// Arama yazısına uyan açık kısayollar; dilim içi aramada çağrılmaz.
@@ -805,6 +841,8 @@ pub struct SettingsInfo {
     pub ui_language: &'static str,
     pub menu_hotkey: HotkeyInfo,
     pub incognito_hotkey: HotkeyInfo,
+    /// Ctrl+Alt+1…9 açık mı (kısayollarla birlikte saklanır).
+    pub paste_nth: bool,
     /// Windows vurgu rengi (`#rrggbb`); okunamazsa yok, arayüz kendi rengini kullanır.
     pub accent: Option<String>,
 }
@@ -845,6 +883,7 @@ fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, 
         accent: accent::accent_color(),
         menu_hotkey: hotkey_info(settings.hotkeys.menu),
         incognito_hotkey: hotkey_info(settings.hotkeys.incognito),
+        paste_nth: settings.hotkeys.paste_nth,
         settings,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
@@ -907,7 +946,10 @@ fn change_setting(
         settings::Change::Look(l) => Some(l),
         _ => None,
     };
-    let hotkeys = matches!(change, settings::Change::MenuHotkey(_) | settings::Change::IncognitoHotkey(_));
+    let hotkeys = matches!(
+        change,
+        settings::Change::MenuHotkey(_) | settings::Change::IncognitoHotkey(_) | settings::Change::PasteNth(_)
+    );
     let reframe = matches!(change, settings::Change::Look(_) | settings::Change::LookColor(_));
     settings::check_change(&store, &change)?;
     settings::apply(&store, change).map_err(|e| e.to_string())?;
@@ -1176,7 +1218,8 @@ async fn copy_item(
 ) -> Result<(), String> {
     let (content, vault_id) = {
         let store = lock(&state)?;
-        (store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?, store.item_vault(id).map_err(|e| e.to_string())?)
+        let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
+        (tidy_link(&store, content), store.item_vault(id).map_err(|e| e.to_string())?)
     };
     match vault_id {
         // Kasa token'ı: doğrulamadan sonra gerçek değer kopyalanır.
@@ -1233,12 +1276,16 @@ async fn copy_transformed(
     transform: transform::Transform,
     state: tauri::State<'_, StoreState>,
 ) -> Result<(), String> {
-    let (text, lang) = {
+    let (text, html, lang) = {
         let store = lock(&state)?;
         let lang = settings::load(&store).map(|p| i18n::current(&p.language)).unwrap_or("en");
-        (plain_of(&store, id)?, lang)
+        let html = match store.content(id).map_err(|e| e.to_string())? {
+            Some(watcher::ClipContent::Text { html, .. }) => html,
+            _ => None,
+        };
+        (plain_of(&store, id)?, html, lang)
     };
-    let plain = transform::apply(transform, &text, matches!(lang, "tr" | "az")).map_err(|e| e.to_string())?;
+    let plain = transform::apply_html(transform, &text, html.as_deref(), matches!(lang, "tr" | "az")).map_err(|e| e.to_string())?;
     paste::write_clipboard(&watcher::ClipContent::Text { plain, html: None, rtf: None }).map_err(|e| e.to_string())
 }
 
@@ -1815,6 +1862,286 @@ fn delete_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), Strin
     }
 }
 
+/// Seçilen kopyaları birlikte siler; silinen sayısını döndürür.
+/// Sağ tık › Not ekle: kopyaya kısa bir not; boş not silinir. Aramada notlar da bulunur.
+#[tauri::command]
+fn set_note(id: i64, note: String, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    lock(&state)?.set_note(id, &note).map_err(|e| e.to_string())?;
+    use tauri::Emitter;
+    let _ = app.emit(EVENT_ITEMS_CHANGED, ());
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_items(ids: Vec<i64>, state: tauri::State<'_, StoreState>) -> Result<usize, String> {
+    lock(&state)?.delete_many(&ids).map_err(|e| e.to_string())
+}
+
+/// Sabitlenmemiş bütün kopyaları siler (kasa kayıtları kalır).
+#[tauri::command]
+fn clear_unpinned(state: tauri::State<'_, StoreState>) -> Result<usize, String> {
+    lock(&state)?.clear_unpinned().map_err(|e| e.to_string())
+}
+
+/// Metin kopyasının içeriğini değiştirir; konusu yeniden belirlenir.
+#[tauri::command]
+async fn edit_item(id: i64, text: String, app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    if text.trim().is_empty() {
+        return Err("The text is empty".into());
+    }
+    let state = app.state::<StoreState>();
+    let mut store = lock(&state)?;
+    match store.edit_text(id, &text).map_err(|e| e.to_string())? {
+        storage::Edited::Done => {}
+        storage::Edited::NotText => return Err("Only text copies can be edited".into()),
+        storage::Edited::Duplicate(_) => return Err("The same text is already in your history".into()),
+    }
+    label_topics(&store, id);
+    drop(store);
+    let _ = app.emit(EVENT_ITEMS_CHANGED, ());
+    Ok(())
+}
+
+/// Sırayla yapıştırma: kopyalar verilen sırayla, her Ctrl+V'de bir sonraki.
+/// Kasa kayıtları sıraya alınmaz.
+#[tauri::command]
+fn start_paste_queue(ids: Vec<i64>, state: tauri::State<'_, StoreState>) -> Result<usize, String> {
+    let items = {
+        let store = lock(&state)?;
+        let mut items = Vec::new();
+        for id in ids {
+            if store.item_vault(id).map_err(|e| e.to_string())?.is_some() {
+                continue;
+            }
+            if let Some(content) = store.content(id).map_err(|e| e.to_string())? {
+                items.push(tidy_link(&store, content));
+            }
+        }
+        items
+    };
+    let n = items.len();
+    paste_queue::start(items).map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
+#[tauri::command]
+fn stop_paste_queue() {
+    paste_queue::stop();
+}
+
+/// Dosya kopyasını ya da kopyalanmış dosya yolunu Gezgin'de seçili gösterir.
+#[tauri::command]
+fn reveal_item(id: i64, app: tauri::AppHandle, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = {
+        let store = lock(&state)?;
+        if store.item_vault(id).map_err(|e| e.to_string())?.is_some() {
+            return Err("item not found".into());
+        }
+        match store.content(id).map_err(|e| e.to_string())? {
+            Some(watcher::ClipContent::Files(paths)) => paths.into_iter().next(),
+            Some(watcher::ClipContent::Text { plain, .. }) => {
+                Some(std::path::PathBuf::from(plain.trim().trim_matches('"')))
+            }
+            _ => None,
+        }
+    };
+    let path = path.filter(|p| p.is_absolute() && p.exists()).ok_or("That file or folder no longer exists")?;
+    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
+/// Görsel kopyayı her zaman üstte duran küçük bir pencerede ekrana sabitler.
+#[tauri::command]
+async fn pin_to_screen(id: i64, app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let (w, h) = {
+        let state = app.state::<StoreState>();
+        let store = lock(&state)?;
+        match store.content(id).map_err(|e| e.to_string())? {
+            Some(watcher::ClipContent::Image { bmp }) => category::bmp_size(&bmp).ok_or("not an image")?,
+            _ => return Err("Only images can be pinned".into()),
+        }
+    };
+    // Büyük görüntüler oranı korunarak küçültülür; pencere sonra elle boyutlanabilir.
+    let scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+    let (mut lw, mut lh) = (f64::from(w) / scale, f64::from(h) / scale);
+    let fit = (900.0 / lw).min(700.0 / lh).min(1.0);
+    lw = (lw * fit).max(80.0);
+    lh = (lh * fit).max(60.0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        format!("pin-{n}"),
+        tauri::WebviewUrl::App(format!("pin?id={id}").into()),
+    )
+    .title("Tuckler pin")
+    .inner_size(lw, lh)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(true)
+    .shadow(true)
+    .build()
+    .map_err(|e| e.to_string())?;
+    if settings::load(&*lock(&app.state::<StoreState>())?).is_ok_and(|s| s.hide_from_capture) {
+        let _ = window.set_content_protected(true);
+    }
+    Ok(())
+}
+
+/// Sabitlenen pencerenin görüntüsü (BMP dosyası).
+#[tauri::command]
+fn pin_image(id: i64, state: tauri::State<'_, StoreState>) -> Result<tauri::ipc::Response, String> {
+    match lock(&state)?.content(id).map_err(|e| e.to_string())? {
+        Some(watcher::ClipContent::Image { bmp }) => Ok(tauri::ipc::Response::new(bmp)),
+        _ => Err("not an image".into()),
+    }
+}
+
+fn image_bmp(store: &Store, id: i64) -> Result<Vec<u8>, String> {
+    match store.content(id).map_err(|e| e.to_string())? {
+        Some(watcher::ClipContent::Image { bmp }) => Ok(bmp),
+        _ => Err("not an image".into()),
+    }
+}
+
+/// Önizleme › Kaydet: görsel PNG ya da JPG dosyası olur (biçim uzantıdan), isteğe bağlı küçültülür.
+#[tauri::command]
+async fn save_image(id: i64, path: String, percent: u32, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let format = image_export::Format::from_path(&path).ok_or("Choose a .png or .jpg file name")?;
+    let bmp = image_bmp(&*lock(&state)?, id)?;
+    let bytes = image_export::encode(&bmp, format, percent)?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())
+}
+
+/// Önizleme › Küçültüp kopyala: yalnızca panoya gider, geçmişteki görsel değişmez.
+#[tauri::command]
+async fn copy_image_resized(id: i64, percent: u32, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let bmp = image_bmp(&*lock(&state)?, id)?;
+    let bmp = image_export::resized_bmp(&bmp, percent)?;
+    paste::write_clipboard(&watcher::ClipContent::Image { bmp }).map_err(|e| e.to_string())
+}
+
+/// Satırı sürükleyip başka bir uygulamaya bırakmak. Ana iş parçacığında çalışır
+/// (OLE sürükle-bırak); bırakılana kadar döner. Kasa kayıtları sürüklenmez.
+#[tauri::command]
+fn drag_item(id: i64, state: tauri::State<'_, StoreState>) -> Result<bool, String> {
+    let content = {
+        let store = lock(&state)?;
+        if store.item_vault(id).map_err(|e| e.to_string())?.is_some() {
+            return Err("vault items cannot be dragged".into());
+        }
+        tidy_link(&store, store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?)
+    };
+    drag::clear_temp();
+    #[cfg(windows)]
+    {
+        let png = match &content {
+            watcher::ClipContent::Image { bmp } => Some(image_export::encode(bmp, image_export::Format::Png, 100)?),
+            _ => None,
+        };
+        let path = drag::temp_dir().join(format!("tuckler-{id}.png"));
+        let dropped = drag::drag_out(&content, png.as_deref().map(|b| (path.as_path(), b)))?;
+        if png.is_some() {
+            // Bırakılan uygulama dosyayı okuyabilsin diye bir dakika beklenir.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                drag::clear_temp();
+            });
+        }
+        Ok(dropped)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = content;
+        Err("not supported".into())
+    }
+}
+
+/// Geri yükleme dosyası: bir sonraki açılışta geçmişin yerine geçer.
+const RESTORE_FILE: &str = "history-restore.db";
+/// Geri yüklenen yedeğin anahtarı, açılışta asıl anahtarın yerine yazılana kadar.
+const RESTORE_KEY_TARGET: &str = "Tuckler/restore-key";
+
+/// Geçmişin şifreli yedeği. Başka bir bilgisayarda açmak için kurtarma anahtarı gerekir.
+#[tauri::command]
+async fn backup_history(path: String, app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let path = std::path::PathBuf::from(path);
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tuckler")) {
+        return Err("Backups are saved as .tuckler files".into());
+    }
+    #[cfg(windows)]
+    {
+        let key = keystore::read(keystore::DEFAULT_TARGET).map_err(|e| e.to_string())?.ok_or("Key not found")?;
+        let state = app.state::<StoreState>();
+        let store = lock(&state)?;
+        store.backup_to(&path, &key).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, app);
+        Err("Not supported".into())
+    }
+}
+
+/// Yedeği doğrular ve bir sonraki açılış için hazırlar, sonra yeniden başlar. Anahtar
+/// boşsa bu bilgisayardaki anahtar denenir. Şimdiki geçmiş silinmez, yanına konur.
+#[tauri::command]
+async fn restore_history(path: String, key: Option<String>, app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        let key = match key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            Some(k) => keystore::decode_recovery(k).ok_or("That is not a valid recovery key")?,
+            None => keystore::read(keystore::DEFAULT_TARGET).map_err(|e| e.to_string())?.ok_or("Key not found")?,
+        };
+        let path = std::path::PathBuf::from(path);
+        match Store::open(&path, &key) {
+            Ok(store) => drop(store),
+            Err(storage::StoreError::WrongKeyOrNotADatabase) => {
+                return Err("This recovery key does not open that backup".into())
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+        let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        std::fs::copy(&path, dir.join(RESTORE_FILE)).map_err(|e| e.to_string())?;
+        keystore::write(RESTORE_KEY_TARGET, &key).map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, key, app);
+        Err("Not supported".into())
+    }
+}
+
+/// Açılışta, hazırlanmış bir geri yükleme varsa onu geçmiş yapar. Eski geçmiş
+/// `history-before-restore-<zaman>.db` adıyla kalır.
+#[cfg(windows)]
+fn apply_pending_restore(dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let pending = dir.join(RESTORE_FILE);
+    let Some(key) = keystore::read(RESTORE_KEY_TARGET)? else {
+        if pending.exists() {
+            std::fs::remove_file(&pending)?;
+        }
+        return Ok(());
+    };
+    if pending.is_file() {
+        let current = dir.join(DB_FILE);
+        if current.exists() {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            std::fs::rename(&current, dir.join(format!("history-before-restore-{stamp}.db")))?;
+        }
+        std::fs::rename(&pending, &current)?;
+        keystore::write(keystore::DEFAULT_TARGET, &key)?;
+    }
+    keystore::delete(RESTORE_KEY_TARGET)?;
+    Ok(())
+}
+
 /// Öğeyi sabitler ya da sabitlemeyi kaldırır. Sabitlenmiş öğeler 3 aylık silmeden muaftır.
 #[tauri::command]
 fn set_pinned(id: i64, pinned: bool, state: tauri::State<'_, StoreState>) -> Result<(), String> {
@@ -1883,7 +2210,7 @@ async fn paste_item(
             let plain = expanded.text;
             (Some(watcher::ClipContent::Text { plain, html: None, rtf: None }), prefs, None)
         } else {
-            let content = store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?;
+            let content = tidy_link(&store, store.content(id).map_err(|e| e.to_string())?.ok_or("item not found")?);
             store.note_slice_use(parse_slice(&slice)?).map_err(|e| e.to_string())?;
             (Some(content), prefs, store.item_vault(id).map_err(|e| e.to_string())?)
         }
@@ -1905,7 +2232,15 @@ async fn paste_item(
         restore = Some(watcher::read_snapshot().ok().and_then(|s| s.content));
         paste::write_secret(&text).map_err(|e| e.to_string())?;
     } else if let Some(content) = content {
-        let plain = paste_plain(prefs.plain_paste, alternate.unwrap_or(false));
+        // Uygulamaya göre düz metin: hedef pencerenin uygulaması listedeyse.
+        let target_app = menu
+            .0
+            .lock()
+            .ok()
+            .and_then(|t| *t)
+            .and_then(|t| watcher::window_app(t.raw()));
+        let per_app = settings::plain_for(&prefs, target_app.as_deref());
+        let plain = paste_plain(prefs.plain_paste || per_app, alternate.unwrap_or(false));
         let content = if plain { paste::plain_only(content) } else { content };
         paste::write_clipboard(&content).map_err(|e| e.to_string())?;
         // Kopya öğesiyse panoda o var; snippet geçmişte değil.
@@ -1965,6 +2300,7 @@ fn open_store(app: &tauri::App) -> Result<Option<Store>, Box<dyn std::error::Err
         keystore::write(keystore::DEFAULT_TARGET, old)?;
     }
     std::fs::create_dir_all(&dir)?;
+    apply_pending_restore(&dir)?;
     let path = dir.join(DB_FILE);
     let has_history = std::fs::metadata(&path).is_ok_and(|m| m.len() > 0);
     let store = match keystore::read(keystore::DEFAULT_TARGET)? {
@@ -2214,9 +2550,55 @@ fn fire_trigger(app: &tauri::AppHandle, trigger: hotkey::Trigger) {
             }
         }
         hotkey::Trigger::Incognito => toggle_incognito(app),
+        hotkey::Trigger::PasteNth(n) => {
+            // Kancanın iş parçacığı bekletilmez.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = paste_recent(&app, n as usize) {
+                    eprintln!("tuckler: could not paste copy {n}: {e}");
+                }
+            });
+        }
         hotkey::Trigger::Recorded(b) => report_recorded(app, Some(b)),
         hotkey::Trigger::RecordCancelled => report_recorded(app, None),
     }
+}
+
+/// Ctrl+Alt+n: etkin projedeki son n. kopya (kasa kayıtları sayılmaz) öndeki pencereye
+/// yapıştırılır. Düz metin ayarı ve uygulamaya göre düz metin listesi geçerlidir.
+#[cfg(windows)]
+fn paste_recent(app: &tauri::AppHandle, n: usize) -> Result<(), String> {
+    use tauri::Manager;
+    let target = paste::foreground_window().ok_or("no window in front")?;
+    let state = app.state::<StoreState>();
+    let (id, content, plain, auto) = {
+        let store = lock(&state)?;
+        let prefs = settings::load(&store).unwrap_or_default();
+        let row = store
+            .by_slice(Slice::Recent, n + 20)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|r| !r.vault)
+            .nth(n.saturating_sub(1))
+            .ok_or("there is no such copy")?;
+        let content = tidy_link(&store, store.content(row.id).map_err(|e| e.to_string())?.ok_or("item not found")?);
+        let plain = paste_plain(prefs.plain_paste, false) || settings::plain_for(&prefs, watcher::window_app(target.raw()).as_deref());
+        (row.id, content, plain, prefs.auto_paste)
+    };
+    let content = if plain { paste::plain_only(content) } else { content };
+    paste::write_clipboard(&content).map_err(|e| e.to_string())?;
+    relate::set_clipboard_item(Some(id));
+    // Kısayolun tuşları hâlâ basılıyken Ctrl+V gönderilmez; bırakılmazsa yalnızca panoda kalır.
+    if auto && paste::wait_for_modifiers_up(1500) {
+        paste::paste_to(target).map_err(|e| e.to_string())?;
+        relate::note_paste(target.raw(), Some(id));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn paste_recent(_app: &tauri::AppHandle, _n: usize) -> Result<(), String> {
+    Err("not supported".into())
 }
 
 /// "Özel…" kaydını başlatır (`true`) ya da bırakır. Kayıt sürerken kısayollar
@@ -2301,6 +2683,20 @@ pub fn run() {
             search_items,
             open_link,
             delete_item,
+            delete_items,
+            set_note,
+            save_image,
+            copy_image_resized,
+            drag_item,
+            clear_unpinned,
+            edit_item,
+            start_paste_queue,
+            stop_paste_queue,
+            reveal_item,
+            pin_to_screen,
+            pin_image,
+            backup_history,
+            restore_history,
             find_shortcuts,
             run_shortcut,
             vault_cmd::vault_status,
@@ -2381,11 +2777,21 @@ pub fn run() {
                     m.load_delta(&delta);
                 }
                 spawn_topic_backfill(app.handle().clone());
+                // Sırayla yapıştırma: arayüz kaçıncı kopyada olunduğunu gösterir.
+                let queue_handle = app.handle().clone();
+                paste_queue::set_notifier(move |at| {
+                    use tauri::Emitter;
+                    let _ = queue_handle.emit("paste-queue", at);
+                });
                 let ocr_handle = app.handle().clone();
                 app.manage(ocr::spawn(move |f| ocr::locked(&ocr_handle.state::<StoreState>().0, f)));
 
                 let handle = app.handle().clone();
                 let watcher = watcher::spawn(move |decision| {
+                    // Yeni bir dış kopya sırayla yapıştırmayı bitirir (kendi yazdıklarımız değil).
+                    if !matches!(decision, Decision::Skip(watcher::SkipReason::OwnWrite)) {
+                        paste_queue::stop();
+                    }
                     // Gizli modda hiçbir kopya kaydedilmez ve bildirim çıkmaz.
                     if handle.state::<IncognitoState>().0.load(std::sync::atomic::Ordering::SeqCst) {
                         relate::set_clipboard_item(None);

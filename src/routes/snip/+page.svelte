@@ -14,7 +14,15 @@
     | { kind: "censor"; rect: Rect; style: Style }
     | { kind: "pen"; color: string; width: number; points: { x: number; y: number }[] }
     // Sansür kalemi: seçimin pikselleştirme ızgarasındaki kareler ("sütun,satır").
-    | { kind: "brush"; cells: string[] };
+    | { kind: "brush"; cells: string[] }
+    | { kind: "arrow"; color: string; width: number; from: Point; to: Point }
+    | { kind: "rect"; color: string; width: number; from: Point; to: Point }
+    // Yazı: `at` ilk satırın sol üstü; `size` görüntü pikseli.
+    | { kind: "text"; color: string; size: number; at: Point; text: string };
+  type Point = { x: number; y: number };
+  type Tool = "select" | "censor" | "brush" | "pen" | "arrow" | "rect" | "text" | "eraser";
+  // Kalem rengini ve kalınlığını paylaşan çizim araçları.
+  const DRAWING: Tool[] = ["pen", "arrow", "rect", "text"];
 
   const PEN_COLORS = ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff"];
   const PEN_WIDTHS = [2, 4, 8];
@@ -29,7 +37,11 @@
   let drag: { x: number; y: number } | null = null;
   let saving = false;
   // Seçimden sonra sürüklemenin ne yapacağı; "select" seçimi yeniden çizer.
-  let tool = $state<"select" | "censor" | "pen" | "brush">("select");
+  let tool = $state<Tool>("select");
+  // Yazı aracında tıklanan yerde açılan giriş kutusu (ekran ve görüntü konumu).
+  let typing = $state<{ at: Point; left: number; top: number; value: string } | null>(null);
+  /// Yazının boyu (CSS pikseli); kalem kalınlığıyla büyür.
+  const textCss = () => 14 + penWidth * 2;
   let brushSize = $state(BRUSH_SIZES[1]);
   // İmlecin görüntüdeki yeri: kalem ve sansür kaleminde boyanacak alanın önizlemesi için.
   let hover: { x: number; y: number } | null = null;
@@ -124,13 +136,16 @@
     ctx.restore();
   }
 
+  // Sayı tuşlarıyla araçlar; aynı tuş yeniden basılınca Select'e döner.
+  const KEY_TOOLS: Record<string, Tool> = { "1": "censor", "2": "brush", "3": "pen", "4": "arrow", "5": "rect", "6": "text", x: "eraser" };
+
   /// Tekerlek: sansür kaleminin ya da kalemin boyunu değiştirir (yukarı büyütür);
   /// sansürde biçimi değiştirir.
   function wheel(e: WheelEvent) {
     if (!sel || e.deltaY === 0) return;
     const up = e.deltaY < 0 ? 1 : -1;
     if (tool === "brush") brushSize = Math.min(MAX_BRUSH, Math.max(0, brushSize + up));
-    else if (tool === "pen") penWidth = Math.min(MAX_PEN, Math.max(1, penWidth + up * (penWidth >= 8 ? 2 : 1)));
+    else if (DRAWING.includes(tool)) penWidth = Math.min(MAX_PEN, Math.max(1, penWidth + up * (penWidth >= 8 ? 2 : 1)));
     else if (tool === "censor") {
       // Sansürde tekerlek biçimler arasında döner.
       const styles: Style[] = ["pixelate", "black", "blur"];
@@ -166,6 +181,75 @@
   let penWidth = $state(PEN_WIDTHS[1]);
   // Sansür kutuları ve kalem çizgileri, sırayla (Ctrl+Z sondan geri alır). Görüntü pikseli.
   let ops = $state<Op[]>([]);
+  // Geri al / yinele: her değişiklikten önceki ve geri alınan işlem listeleri. Listeler
+  // hiç yerinde değiştirilmez, yalnızca yenisiyle değiştirilir.
+  let past = $state<Op[][]>([]);
+  let future = $state<Op[][]>([]);
+  // Silgi sürüklemesi başladığında işlemler (bırakınca tek adım olarak geri alınır).
+  let erasing: Op[] | null = null;
+
+  /// Yeni bir işlem listesi; öncekine geri alınabilir, yinelenecekler atılır.
+  function setOps(next: Op[]) {
+    past = [...past, ops];
+    future = [];
+    ops = next;
+  }
+
+  /// Yeni seçim ya da yeni görüntü: işlemler ve geçmişleri sıfırlanır.
+  function resetOps() {
+    ops = [];
+    past = [];
+    future = [];
+    erasing = null;
+  }
+
+  function distToSegment(p: Point, a: Point, b: Point) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = dx * dx + dy * dy;
+    const k = len === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len));
+    return Math.hypot(p.x - (a.x + k * dx), p.y - (a.y + k * dy));
+  }
+
+  /// Silginin noktası bu çizime değiyor mu (birkaç ekran pikseli pay ile).
+  function hits(op: Op, p: Point) {
+    const tol = 6 * ratio();
+    if (op.kind === "censor") return inside(op.rect, p);
+    if (op.kind === "brush") {
+      if (!sel) return false;
+      const b = blockOf(sel);
+      return op.cells.includes(`${Math.floor((p.x - sel.x) / b)},${Math.floor((p.y - sel.y) / b)}`);
+    }
+    if (op.kind === "text") {
+      const ctx = canvas?.getContext("2d");
+      if (!ctx) return false;
+      ctx.save();
+      ctx.font = `600 ${op.size}px "Segoe UI", sans-serif`;
+      const lines = op.text.split("\n");
+      const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+      ctx.restore();
+      return inside({ x: op.at.x - tol, y: op.at.y - tol, w: w + 2 * tol, h: lines.length * op.size * 1.2 + 2 * tol }, p);
+    }
+    const reach = op.width / 2 + tol;
+    if (op.kind === "pen") {
+      if (op.points.length === 1) return Math.hypot(p.x - op.points[0].x, p.y - op.points[0].y) <= reach;
+      return op.points.some((q, i) => i > 0 && distToSegment(p, op.points[i - 1], q) <= reach);
+    }
+    if (op.kind === "arrow") return distToSegment(p, op.from, op.to) <= reach;
+    const a = op.from;
+    const c = op.to;
+    const corners = [a, { x: c.x, y: a.y }, c, { x: a.x, y: c.y }];
+    return corners.some((q, i) => distToSegment(p, q, corners[(i + 1) % 4]) <= reach);
+  }
+
+  /// Silgi: noktaya değen bütün çizimler (sansür dahil) kaldırılır.
+  function eraseAt(p: Point) {
+    const left = ops.filter((op) => !hits(op, p));
+    if (left.length !== ops.length) {
+      ops = left;
+      draw();
+    }
+  }
   // Sürüklenmekte olan sansür kutusu ya da kalem çizgisi.
   let pending = $state<Op | null>(null);
   const inside = (r: Rect, p: { x: number; y: number }) =>
@@ -176,6 +260,62 @@
 
   function normal(a: { x: number; y: number }, b: { x: number; y: number }): Rect {
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  }
+
+  /// Kalem, ok, dikdörtgen ve yazı; `dx, dy` kaydederken seçimin köşesine göre kaydırır.
+  function drawShape(ctx: CanvasRenderingContext2D, op: Op, dx = 0, dy = 0) {
+    if (op.kind === "pen") return strokePen(ctx, op, dx, dy);
+    ctx.save();
+    if (op.kind === "text") {
+      ctx.fillStyle = op.color;
+      ctx.font = `600 ${op.size}px "Segoe UI", sans-serif`;
+      ctx.textBaseline = "top";
+      // Açık zeminde de okunsun diye ince koyu kontur.
+      ctx.lineWidth = Math.max(1, op.size / 12);
+      ctx.strokeStyle = op.color === "#ffffff" || op.color === "#ffcc00" ? "rgb(0 0 0 / 70%)" : "rgb(255 255 255 / 70%)";
+      ctx.lineJoin = "round";
+      op.text.split("\n").forEach((line, i) => {
+        const y = op.at.y - dy + i * op.size * 1.2;
+        ctx.strokeText(line, op.at.x - dx, y);
+        ctx.fillText(line, op.at.x - dx, y);
+      });
+    } else if (op.kind === "rect" || op.kind === "arrow") {
+      ctx.strokeStyle = op.color;
+      ctx.fillStyle = op.color;
+      ctx.lineWidth = op.width;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const a = { x: op.from.x - dx, y: op.from.y - dy };
+      const b = { x: op.to.x - dx, y: op.to.y - dy };
+      if (op.kind === "rect") {
+        ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+      } else {
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        const head = Math.max(12, op.width * 4);
+        // Çizgi ok başının içinde biter; uç sivri kalır.
+        const end = { x: b.x - Math.cos(angle) * head * 0.6, y: b.y - Math.sin(angle) * head * 0.6 };
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - head * Math.cos(angle - 0.45), b.y - head * Math.sin(angle - 0.45));
+        ctx.lineTo(b.x - head * Math.cos(angle + 0.45), b.y - head * Math.sin(angle + 0.45));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /// Giriş kutusundaki yazı işlemlere eklenir; boşsa atılır.
+  function commitText() {
+    const entry = typing;
+    typing = null;
+    if (!entry || !entry.value.trim()) return draw();
+    setOps([...ops, { kind: "text", color: penColor, size: Math.round(textCss() * ratio()), at: entry.at, text: entry.value }]);
+    draw();
   }
 
   function strokePen(ctx: CanvasRenderingContext2D, op: Extract<Op, { kind: "pen" }>, dx = 0, dy = 0) {
@@ -223,7 +363,7 @@
       ctx.rect(sel.x, sel.y, sel.w, sel.h);
       ctx.clip();
     }
-    for (const op of all) if (op.kind === "pen") strokePen(ctx, op);
+    for (const op of all) drawShape(ctx, op);
     for (const op of ops) if (op.kind === "brush") drawCells(ctx, op.cells);
     if (pending?.kind === "brush") drawCells(ctx, brushCells);
     for (const op of all) {
@@ -241,7 +381,20 @@
   }
 
   function undo() {
-    ops = ops.slice(0, -1);
+    commitText();
+    if (past.length === 0) return;
+    future = [ops, ...future];
+    ops = past[past.length - 1];
+    past = past.slice(0, -1);
+    draw();
+  }
+
+  function redo() {
+    commitText();
+    if (future.length === 0) return;
+    past = [...past, ops];
+    ops = future[0];
+    future = future.slice(1);
     draw();
   }
 
@@ -297,7 +450,7 @@
     size = { width: w, height: h };
     sel = null;
     saving = false;
-    ops = [];
+    resetOps();
     tool = "select";
     // Tuval `{#if size}` içinde; çizmeden önce sayfaya eklenmesi beklenir.
     await tick();
@@ -310,8 +463,9 @@
     size = null;
     sel = null;
     drag = null;
-    ops = [];
+    resetOps();
     pending = null;
+    typing = null;
     mosaic = null;
     brushCells = new Set();
   }
@@ -324,16 +478,17 @@
   /// Seçim (yoksa bütün ekran) kaydedilir. Yalnızca kullanıcının işaretleyip
   /// sansürlediği kutular ve elle çizilen sansürler uygulanır.
   async function finish() {
+    commitText();
     if (!size || !base || saving) return;
     saving = true;
     const r = sel && sel.w > 1 && sel.h > 1 ? sel : { x: 0, y: 0, w: size.width, h: size.height };
-    // Seçim + kalem çizgileri; sansür kutuları ayrıca gider ve Rust'ta işlenir.
+    // Seçim + kalem, ok, dikdörtgen ve yazılar; sansür kutuları ayrıca gider ve Rust'ta işlenir.
     const out = document.createElement("canvas");
     out.width = r.w;
     out.height = r.h;
     const octx = out.getContext("2d")!;
     octx.drawImage(base, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-    for (const op of ops) if (op.kind === "pen") strokePen(octx, op, r.x, r.y);
+    for (const op of ops) drawShape(octx, op, r.x, r.y);
     const boxes: { rect: Rect; style: Style }[] = [
       ...ops.flatMap((op) => (op.kind === "censor" ? [{ rect: op.rect, style: op.style }] : [])),
     ];
@@ -377,9 +532,29 @@
       drag = p;
       return;
     }
+    if (sel && (tool === "arrow" || tool === "rect")) {
+      pending = { kind: tool, color: penColor, width: Math.round(penWidth * ratio()), from: p, to: p };
+      drag = p;
+      return;
+    }
+    if (sel && tool === "text") {
+      // Açık yazı varsa önce o eklenir; tıklanan yerde yenisi açılır.
+      e.preventDefault();
+      commitText();
+      if (!inside(sel, p)) return;
+      typing = { at: p, left: e.clientX, top: e.clientY, value: "" };
+      tick().then(() => document.querySelector<HTMLTextAreaElement>(".text-entry")?.focus());
+      return;
+    }
+    if (sel && tool === "eraser") {
+      erasing = ops;
+      drag = p;
+      eraseAt(p);
+      return;
+    }
     drag = p;
     sel = { ...drag, w: 0, h: 0 };
-    ops = [];
+    resetOps();
   }
 
   function move(e: MouseEvent) {
@@ -390,6 +565,11 @@
       if (tool === "brush" || tool === "pen") draw();
       return;
     }
+    if (typing) return;
+    if (erasing) {
+      eraseAt(p);
+      return;
+    }
     if (pending?.kind === "censor") {
       pending = { ...pending, rect: normal(drag, p) };
       draw();
@@ -397,6 +577,11 @@
     }
     if (pending?.kind === "pen") {
       pending.points.push(p);
+      draw();
+      return;
+    }
+    if (pending?.kind === "arrow" || pending?.kind === "rect") {
+      pending = { ...pending, to: p };
       draw();
       return;
     }
@@ -418,10 +603,25 @@
   }
 
   function up() {
+    if (erasing) {
+      // Sürükleme boyunca silinenler tek adımda geri alınır.
+      if (erasing !== ops) {
+        past = [...past, erasing];
+        future = [];
+      }
+      erasing = null;
+      drag = null;
+      return;
+    }
     if (pending) {
       if (pending.kind === "brush") pending = { kind: "brush", cells: [...brushCells] };
-      const keep = pending.kind !== "censor" || (pending.rect.w > 2 && pending.rect.h > 2);
-      if (keep) ops = [...ops, pending];
+      const keep =
+        pending.kind === "censor"
+          ? pending.rect.w > 2 && pending.rect.h > 2
+          : pending.kind === "arrow" || pending.kind === "rect"
+            ? Math.hypot(pending.to.x - pending.from.x, pending.to.y - pending.from.y) > 4
+            : true;
+      if (keep) setOps([...ops, pending]);
       brushCells = new Set();
       pending = null;
       drag = null;
@@ -434,6 +634,18 @@
   }
 
   function key(e: KeyboardEvent) {
+    // Yazı girilirken tuşlar kutuya gider: Esc yazıyı bırakır, Enter ekler (Shift+Enter yeni satır).
+    if (typing) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        typing = null;
+        draw();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        commitText();
+      }
+      return;
+    }
     // Esc görüntü yüklenmemiş olsa da aracı kapatır.
     if (e.key === "Escape") {
       e.preventDefault();
@@ -441,14 +653,23 @@
       return;
     }
     if (!size) return;
-    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z") {
+    const k = e.key.toLowerCase();
+    // Z geri alır, C yineler (Ctrl+Z, Ctrl+Y ve Ctrl+Shift+Z de çalışır).
+    if (!e.altKey && ((!e.ctrlKey && k === "c") || (e.ctrlKey && (k === "y" || (e.shiftKey && k === "z"))))) {
       e.preventDefault();
-      undo();
-    } else if (!e.ctrlKey && !e.altKey && ["1", "2", "3"].includes(e.key)) {
+      if (!drag) redo();
+    } else if (!e.altKey && k === "z") {
       e.preventDefault();
-      if (e.key === "1") tool = tool === "censor" ? "select" : "censor";
-      else if (e.key === "2") tool = tool === "pen" ? "select" : "pen";
-      else tool = tool === "brush" ? "select" : "brush";
+      if (!drag) undo();
+    } else if (!e.ctrlKey && !e.altKey && k in KEY_TOOLS) {
+      e.preventDefault();
+      const next = KEY_TOOLS[k];
+      tool = tool === next ? "select" : next;
+      draw();
+    } else if (!e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") {
+      // S: Select aracı (Ctrl+S ise kaydeder).
+      e.preventDefault();
+      tool = "select";
       draw();
     } else if (e.key === "Enter" || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s")) {
       e.preventDefault();
@@ -470,13 +691,27 @@
 
 <svelte:window onkeydown={key} onmouseup={up} onmousemove={move} />
 
-<main class:censor={tool === "censor" || tool === "brush"} class:pen={tool === "pen"}>
+<main class:censor={tool === "censor" || tool === "brush"} class:pen={tool === "pen"} class:text={tool === "text"} class:eraser={tool === "eraser"}>
   {#if size}
     <canvas bind:this={canvas} width={size.width} height={size.height} onmousedown={down} onwheel={wheel}
       onmouseleave={() => {
         hover = null;
         draw();
       }}></canvas>
+    {#if typing}
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea
+        class="text-entry"
+        rows="1"
+        bind:value={typing.value}
+        style:left="{typing.left}px"
+        style:top="{typing.top}px"
+        style:color={penColor}
+        style:font-size="{textCss()}px"
+        aria-label={t("Text")}
+        onmousedown={(e) => e.stopPropagation()}
+      ></textarea>
+    {/if}
     <!-- Üstte: bütün araçlar sırayla (seçili olan beyaz), sağda Geri al / İptal / Bitti;
          altında seçili aracın seçenekleri (renk, boy, biçim). -->
     <div class="top">
@@ -490,7 +725,7 @@
           onclick={() => {
             tool = "select";
             draw();
-          }}>{t("Select")}</button
+          }}><kbd>S</kbd>{t("Select")}</button
         >
         <button
           class:on={tool === "censor"}
@@ -504,17 +739,6 @@
           }}><kbd>1</kbd>{t("Censor")}</button
         >
         <button
-          class:on={tool === "pen"}
-          aria-pressed={tool === "pen"}
-          style:outline={tool === "pen" ? MARK : null}
-          style:outline-offset="2px"
-          title={t("Pen: drag to draw")}
-          onclick={() => {
-            tool = "pen";
-            draw();
-          }}><kbd>2</kbd><span class="dot" style:background={penColor}></span>{t("Pen")}</button
-        >
-        <button
           class:on={tool === "brush"}
           aria-pressed={tool === "brush"}
           style:outline={tool === "brush" ? MARK : null}
@@ -523,10 +747,48 @@
           onclick={() => {
             tool = "brush";
             draw();
-          }}><kbd>3</kbd>{t("Censor brush")}</button
+          }}><kbd>2</kbd>{t("Censor brush")}</button
+        >
+        <button
+          class:on={tool === "pen"}
+          aria-pressed={tool === "pen"}
+          style:outline={tool === "pen" ? MARK : null}
+          style:outline-offset="2px"
+          title={t("Pen: drag to draw")}
+          onclick={() => {
+            tool = "pen";
+            draw();
+          }}><kbd>3</kbd><span class="dot" style:background={penColor}></span>{t("Pen")}</button
+        >
+        {#each [["arrow", "4", t("Arrow"), t("Arrow: drag from the tail to the tip")], ["rect", "5", t("Rectangle"), t("Rectangle: drag to draw a frame")], ["text", "6", t("Text"), t("Text: click where the text goes, Enter adds it")]] as [value, k, label, hint] (value)}
+          <button
+            class:on={tool === value}
+            aria-pressed={tool === value}
+            style:outline={tool === value ? MARK : null}
+            style:outline-offset="2px"
+            title={hint}
+            onclick={() => {
+              commitText();
+              tool = value as Tool;
+              draw();
+            }}><kbd>{k}</kbd>{label}</button
+          >
+        {/each}
+        <button
+          class:on={tool === "eraser"}
+          aria-pressed={tool === "eraser"}
+          style:outline={tool === "eraser" ? MARK : null}
+          style:outline-offset="2px"
+          title={t("Eraser: click or drag over a drawing to remove it")}
+          onclick={() => {
+            commitText();
+            tool = "eraser";
+            draw();
+          }}><kbd>X</kbd>{t("Eraser")}</button
         >
         <span class="sep"></span>
-        <button onclick={undo} disabled={ops.length === 0} title="Ctrl+Z">{t("Undo")}</button>
+        <button onclick={undo} disabled={past.length === 0} title="Z, Ctrl+Z"><kbd>Z</kbd>{t("Undo")}</button>
+        <button onclick={redo} disabled={future.length === 0} title="C, Ctrl+Y"><kbd>C</kbd>{t("Redo")}</button>
         <button onclick={cancel} title="Esc">{t("Cancel")}</button>
         <button class="primary" onclick={finish} title="Enter, Ctrl+S">{t("Done")}</button>
       </div>
@@ -539,7 +801,7 @@
             <button style:outline={style === value ? MARK : null} style:outline-offset="2px" class:on={style === value} onclick={() => (style = value as Style)}>{label}</button>
           {/each}
         </div>
-      {:else if tool === "pen"}
+      {:else if DRAWING.includes(tool)}
         <div class="options">
           {#each PEN_COLORS as c (c)}
             <button style:outline={penColor === c ? MARK : null} style:outline-offset="2px" class="swatch" class:on={penColor === c} style:background={c} aria-label={c} onclick={() => (penColor = c)}
@@ -695,5 +957,26 @@
   }
   main.censor {
     cursor: cell;
+  }
+  main.text {
+    cursor: text;
+  }
+  main.eraser canvas {
+    cursor: not-allowed;
+  }
+  .text-entry {
+    position: fixed;
+    min-width: 120px;
+    field-sizing: content;
+    margin: 0;
+    padding: 0 2px;
+    border: 1px dashed #fff;
+    outline: none;
+    background: rgb(0 0 0 / 35%);
+    font-family: "Segoe UI", sans-serif;
+    font-weight: 600;
+    line-height: 1.2;
+    resize: none;
+    overflow: hidden;
   }
 </style>

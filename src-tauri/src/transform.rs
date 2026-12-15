@@ -2,6 +2,8 @@
 //!
 //! Hepsi saf işlev; sonuç yalnızca panoya gider, geçmişteki kopya değişmez.
 
+use crate::{convert, devtext};
+
 /// Uygulanabilecek dönüşümler. Arayüz adları camelCase gönderir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,21 +25,67 @@ pub enum Transform {
     JsonPretty,
     /// Geçerli JSON boşluksuz yazılır; anahtarların sırası değişmez.
     JsonCompact,
+    /// Renk: #rrggbb, rgb(…), hsl(…) (convert.rs).
+    ColorHex,
+    ColorRgb,
+    ColorHsl,
+    /// Tarih: 2026-12-14 ya da 14.12.2026.
+    DateIso,
+    DateDots,
+    /// Sayı: 1234.5, 1.234,5 ya da 1,234.5.
+    NumberPlain,
+    NumberDots,
+    NumberCommas,
+    /// Link izleme parametreleri (utm_…, fbclid…) olmadan.
+    CleanLink,
+    // Geliştirici dönüşümleri (devtext.rs).
+    Base64Encode,
+    Base64Decode,
+    UrlEncode,
+    UrlDecode,
+    CamelCase,
+    SnakeCase,
+    KebabCase,
+    Sha256,
+    /// "12*3+4" → "40".
+    Calculate,
+    /// Biçimli kopyanın HTML'i Markdown olur (bkz. `apply_html`).
+    Markdown,
 }
 
-/// Dönüşüm yapılamadı: metin geçerli JSON değil.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotJson;
+/// Dönüşüm yapılamadı: metin bu dönüşümün beklediği türde değil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    Json,
+    Color,
+    Date,
+    Number,
+    Link,
+    Base64,
+    Url,
+    Math,
+    Html,
+}
 
-impl std::fmt::Display for NotJson {
+impl std::fmt::Display for Unfit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("not valid JSON")
+        f.write_str(match self {
+            Unfit::Json => "not valid JSON",
+            Unfit::Color => "not a color",
+            Unfit::Date => "not a date",
+            Unfit::Number => "not a number",
+            Unfit::Link => "not a link",
+            Unfit::Base64 => "not Base64 text",
+            Unfit::Url => "nothing to decode",
+            Unfit::Math => "not a calculation",
+            Unfit::Html => "this copy has no formatting",
+        })
     }
 }
 
 /// `turkish`: arayüz dili Türkçe ya da Azerice; i/İ ve ı/I çiftleri o dilin kuralıyla
 /// çevrilir ("istanbul" → "İSTANBUL", "IRMAK" → "ırmak").
-pub fn apply(t: Transform, text: &str, turkish: bool) -> Result<String, NotJson> {
+pub fn apply(t: Transform, text: &str, turkish: bool) -> Result<String, Unfit> {
     Ok(match t {
         Transform::Upper => text.chars().map(|c| upper(c, turkish)).collect(),
         Transform::Lower => text.chars().map(|c| lower(c, turkish)).collect(),
@@ -55,7 +103,37 @@ pub fn apply(t: Transform, text: &str, turkish: bool) -> Result<String, NotJson>
         }
         Transform::JsonPretty => json(text, true)?,
         Transform::JsonCompact => json(text, false)?,
+        Transform::ColorHex => convert::color_hex(convert::parse_color(text).ok_or(Unfit::Color)?),
+        Transform::ColorRgb => convert::color_rgb(convert::parse_color(text).ok_or(Unfit::Color)?),
+        Transform::ColorHsl => convert::color_hsl(convert::parse_color(text).ok_or(Unfit::Color)?),
+        Transform::DateIso => convert::date_iso(&convert::parse_date(text).ok_or(Unfit::Date)?),
+        Transform::DateDots => convert::date_dots(&convert::parse_date(text).ok_or(Unfit::Date)?),
+        Transform::NumberPlain => convert::number_plain(&convert::parse_number(text, turkish).ok_or(Unfit::Number)?),
+        Transform::NumberDots => convert::number_dots(&convert::parse_number(text, turkish).ok_or(Unfit::Number)?),
+        Transform::NumberCommas => convert::number_commas(&convert::parse_number(text, turkish).ok_or(Unfit::Number)?),
+        Transform::CleanLink => {
+            let url = crate::category::link_url(text).ok_or(Unfit::Link)?;
+            convert::clean_link(&url).unwrap_or(url)
+        }
+        Transform::Base64Encode => devtext::base64_encode(text.as_bytes()),
+        Transform::Base64Decode => devtext::base64_decode(text).ok_or(Unfit::Base64)?,
+        Transform::UrlEncode => devtext::url_encode(text),
+        Transform::UrlDecode => devtext::url_decode(text.trim()).ok_or(Unfit::Url)?,
+        Transform::CamelCase => devtext::camel_case(text),
+        Transform::SnakeCase => devtext::snake_case(text),
+        Transform::KebabCase => devtext::kebab_case(text),
+        Transform::Sha256 => devtext::sha256_hex(text),
+        Transform::Calculate => devtext::calculate(text).ok_or(Unfit::Math)?,
+        Transform::Markdown => return Err(Unfit::Html),
     })
+}
+
+/// HTML'i olan kopyalar için: Markdown HTML'den, diğerleri düz metinden çevrilir.
+pub fn apply_html(t: Transform, text: &str, html: Option<&str>, turkish: bool) -> Result<String, Unfit> {
+    match (t, html) {
+        (Transform::Markdown, Some(h)) => Ok(devtext::html_to_markdown(h)),
+        _ => apply(t, text, turkish),
+    }
 }
 
 /// İki kopyanın birleşimi: ilki, alt satırda ikincisi. İlkin sonundaki boş satırlar
@@ -121,8 +199,8 @@ const MAX_DEPTH: usize = 128;
 
 /// JSON'u doğrular, sonra karakter karakter yeniden yazar: `serde_json` nesne
 /// anahtarlarını sıralardı, burada sıra olduğu gibi kalır.
-fn json(text: &str, pretty: bool) -> Result<String, NotJson> {
-    serde_json::from_str::<serde::de::IgnoredAny>(text).map_err(|_| NotJson)?;
+fn json(text: &str, pretty: bool) -> Result<String, Unfit> {
+    serde_json::from_str::<serde::de::IgnoredAny>(text).map_err(|_| Unfit::Json)?;
     let mut out = String::with_capacity(text.len() + text.len() / 4);
     let mut depth = 0usize;
     let mut in_string = false;
@@ -161,7 +239,7 @@ fn json(text: &str, pretty: bool) -> Result<String, NotJson> {
                 } else {
                     depth += 1;
                     if depth > MAX_DEPTH {
-                        return Err(NotJson);
+                        return Err(Unfit::Json);
                     }
                     if pretty {
                         newline(&mut out, depth);
@@ -249,15 +327,15 @@ mod tests {
     #[test]
     fn very_deep_json_is_refused_without_crashing() {
         let nest = |n: usize| format!("{}{}", "[1,".repeat(n), "]".repeat(n)).replace(",]", "]");
-        assert_eq!(apply(Transform::JsonPretty, &nest(200_000), false), Err(NotJson));
-        assert_eq!(apply(Transform::JsonCompact, &nest(129), false), Err(NotJson));
+        assert_eq!(apply(Transform::JsonPretty, &nest(200_000), false), Err(Unfit::Json));
+        assert_eq!(apply(Transform::JsonCompact, &nest(129), false), Err(Unfit::Json));
         assert!(apply(Transform::JsonPretty, &nest(128), false).is_ok());
     }
 
     #[test]
     fn invalid_json_is_refused() {
-        assert_eq!(apply(Transform::JsonPretty, "{a: 1}", false), Err(NotJson));
-        assert_eq!(apply(Transform::JsonCompact, "", false), Err(NotJson));
+        assert_eq!(apply(Transform::JsonPretty, "{a: 1}", false), Err(Unfit::Json));
+        assert_eq!(apply(Transform::JsonCompact, "", false), Err(Unfit::Json));
     }
 
     #[test]
@@ -265,6 +343,19 @@ mod tests {
         assert_eq!(join("a\r\n\n", "b"), "a\nb");
         assert_eq!(join("a", "b\n"), "a\nb\n");
         assert_eq!(join("", "b"), "b");
+    }
+
+    #[test]
+    fn category_conversions_go_through_convert() {
+        assert_eq!(run(Transform::ColorRgb, " #ff8000 "), "rgb(255, 128, 0)");
+        assert_eq!(run(Transform::DateIso, "14.12.2026"), "2026-12-14");
+        assert_eq!(apply(Transform::NumberDots, "1234,5", true).unwrap(), "1.234,5");
+        assert_eq!(run(Transform::CleanLink, "https://a.com/x?utm_source=n&id=2"), "https://a.com/x?id=2");
+        assert_eq!(run(Transform::CleanLink, "www.a.com/x"), "https://www.a.com/x");
+        assert_eq!(apply(Transform::ColorHex, "blue", false), Err(Unfit::Color));
+        assert_eq!(apply(Transform::DateIso, "yarın", false), Err(Unfit::Date));
+        assert_eq!(apply(Transform::NumberPlain, "on iki", false), Err(Unfit::Number));
+        assert_eq!(apply(Transform::CleanLink, "not a link", false), Err(Unfit::Link));
     }
 
     #[test]

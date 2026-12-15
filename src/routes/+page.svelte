@@ -19,6 +19,8 @@
     sensitive: boolean;
     vault: boolean;
     category: string | null;
+    /// Kullanıcının notu (aranır).
+    note: string | null;
   };
 
   // Bağın türü (relate.rs): elle, hassas, aynı sekme, yapıştır → kopyala, ortak değer, benzer, görselden.
@@ -35,6 +37,15 @@
     ["sensitive", "🔒", "Next to a sensitive copy", "Copies from the same app within two minutes of a sensitive copy you saved anyway."],
   ];
   const SHARED_NAMES: Record<string, string> = { email: "email address", iban: "IBAN", phone: "phone number", number: "number" };
+
+  // Satır başına ilk gösterilen ilişkili kopya sayısı; fazlası "N more" ile açılır.
+  const RELATED_SHOWN = 3;
+  let relatedOpen = $state<Record<number, boolean>>({});
+
+  /// Önizlemenin tek satırı (satır sonları ve fazla boşluk tek boşluk olur).
+  function oneLine(text: string): string {
+    return text.replace(/\s+/g, " ").trim();
+  }
 
   function linkMark(r: RelatedSummary): string {
     if (r.link === "manual") return "🔗";
@@ -112,6 +123,9 @@
     autoPaste: boolean;
     plainPaste: boolean;
     fuzzySearch: boolean;
+    cleanLinks: boolean;
+    plainApps: string[];
+    pasteNth: boolean;
     relatedOff: string[];
     look: string;
     motion: string;
@@ -192,7 +206,6 @@
   let snippetsError = $state<string | null>(null);
   // Açık düzenleyici: `id` yoksa yeni snippet.
   let snipEdit = $state<{ id: number | null; name: string; body: string; error: string | null } | null>(null);
-  let snipConfirmDelete = $state<number | null>(null);
   let snipNameInput = $state<HTMLInputElement | null>(null);
   let snipBodyInput = $state<HTMLTextAreaElement | null>(null);
 
@@ -239,7 +252,6 @@
 
   function openSnippetEditor(s: { id: number | null; name: string; body: string }) {
     snipEdit = { ...s, error: null };
-    snipConfirmDelete = null;
     tick().then(() => snipNameInput?.focus());
   }
 
@@ -255,9 +267,15 @@
   }
 
   async function deleteSnippet(id: number) {
+    const name = snippets.find((x) => x.id === id)?.name ?? "";
+    const ok = await confirmFirst(
+      t("Delete the snippet “{name}”?", { name }),
+      t("The snippet and its text are deleted. This cannot be undone."),
+      t("Delete"),
+    );
+    if (!ok) return;
     try {
       await invoke("delete_snippet", { id });
-      snipConfirmDelete = null;
       if (snipEdit?.id === id) snipEdit = null;
       await loadSnippets();
     } catch (e) {
@@ -312,7 +330,6 @@
   let categories = $state<UserCategory[]>([]);
   let form = $state<CategoryForm | null>(null);
   let formError = $state<string | null>(null);
-  let confirmDelete = $state(false);
   let suggestions = $state<ClipSummary[]>([]);
   // Sağ tık menüsü: hangi kopya, nerede, hangi kategorilerde.
   let picker = $state<{ item: number; x: number; y: number; inside: number[] } | null>(null);
@@ -339,6 +356,60 @@
     ["jsonPretty", "Formatted JSON"],
     ["jsonCompact", "Compact JSON"],
   ] as const;
+  // Kategoriye göre ek çeviriler (convert.rs); etiketler örnek biçimdir.
+  const CATEGORY_TRANSFORMS: Record<string, readonly (readonly [string, string])[]> = {
+    color: [
+      ["colorHex", "HEX"],
+      ["colorRgb", "RGB"],
+      ["colorHsl", "HSL"],
+    ],
+    date: [
+      ["dateIso", "2026-12-14"],
+      ["dateDots", "14.12.2026"],
+    ],
+    number: [
+      ["numberPlain", "1234.5"],
+      ["numberDots", "1.234,5"],
+      ["numberCommas", "1,234.5"],
+    ],
+    link: [["cleanLink", "Link without tracking"]],
+  };
+  // Sağ tık › Developer: geliştirici dönüşümleri (transform.rs, devtext.rs).
+  const DEV_TRANSFORMS = [
+    ["base64Encode", "Base64 encode"],
+    ["base64Decode", "Base64 decode"],
+    ["urlEncode", "URL encode"],
+    ["urlDecode", "URL decode"],
+    ["camelCase", "camelCase"],
+    ["snakeCase", "snake_case"],
+    ["kebabCase", "kebab-case"],
+    ["markdown", "HTML → Markdown"],
+    ["sha256", "SHA-256 hash"],
+    ["calculate", "Result of the calculation"],
+  ] as const;
+  // Sağ tık menüsünde açık grup; menü kapanınca da hatırlanır (sık kullanılan grup açık kalır).
+  let pickerGroup = $state<"copyAs" | "dev" | "organize" | "tags" | null>(null);
+  // Klavyeyle üzerinde durulan kopya (↑↓); tıklanan satır da buraya geçer.
+  let cursor = $state<number | null>(null);
+  // Büyük önizleme (Space): metnin tamamı ya da görselin kendisi.
+  let preview = $state<{
+    id: number;
+    text: string | null;
+    image: string | null;
+    size: [number, number] | null;
+    percent: number;
+  } | null>(null);
+  // Sürükleme: basılan satır ve başlangıç noktası; birkaç piksel kayınca sürükleme başlar.
+  let dragFrom: { id: number; x: number; y: number } | null = null;
+  // Düzenlenen kopya (sağ tık › Edit…).
+  let editing = $state<{ id: number; text: string; error: string | null } | null>(null);
+  // Ctrl+tık ile seçilen kopyalar, seçilme sırasıyla.
+  let selected = $state<number[]>([]);
+  // Sırayla yapıştırma: panodaki kopyanın sırası ve toplam; sıra yoksa null.
+  let queue = $state<[number, number] | null>(null);
+  // Kritik işlerin onayı: pencerenin ortasında, ne olacağını anlatan kutu.
+  let confirmBox = $state<{ title: string; body: string; action: string; done: (ok: boolean) => void } | null>(null);
+  let backupNote = $state<string | null>(null);
   // Şifre kasası (OQ-90 – OQ-93).
   let vault = $state<VaultStatus | null>(null);
   let vaultError = $state<string | null>(null);
@@ -361,7 +432,6 @@
   let projectForms = $state<ProjectForm[]>([]);
   let newProject = $state("");
   let projectError = $state<string | null>(null);
-  let confirmProjectDelete = $state<number | null>(null);
   let emojiFor = $state<number | null>(null);
 
   function setProjects(list: ProjectInfo[]) {
@@ -412,11 +482,14 @@
   }
 
   async function removeProject(id: number) {
-    if (confirmProjectDelete !== id) {
-      confirmProjectDelete = id;
-      return;
-    }
-    confirmProjectDelete = null;
+    const name = projects.find((x) => x.id === id)?.name ?? "";
+    const general = projects.find((x) => x.isDefault)?.name ?? t("General");
+    const ok = await confirmFirst(
+      t("Delete the project “{name}”?", { name }),
+      t("The project is removed. Its copies are not deleted: they move to {name}.", { name: general }),
+      t("Delete project"),
+    );
+    if (!ok) return;
     await projectCall("delete_project", { id });
   }
 
@@ -553,8 +626,6 @@
       unlocking = false;
     }
   }
-
-  let confirmStartOver = $state(false);
 
   async function startOver() {
     try {
@@ -916,6 +987,21 @@
     }
   }
 
+  /// Geri alınamayan işlerden önce sorar; Vazgeç öntanımlıdır (Enter yanlışlıkla silmesin).
+  function confirmFirst(title: string, body: string, action: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      confirmBox = {
+        title,
+        body,
+        action,
+        done: (ok) => {
+          confirmBox = null;
+          resolve(ok);
+        },
+      };
+    });
+  }
+
   function askFor(title: string, pin: boolean, value = "", error: string | null = null): Promise<string | null> {
     return new Promise((resolve) => {
       ask = {
@@ -1033,7 +1119,7 @@
         : [];
       const q = query.trim();
       items = q
-        ? await invoke<ClipSummary[]>("search_items", { query: q, slice })
+        ? await invoke<ClipSummary[]>("search_items", { query: q, slice, dayStartMs: new Date().setHours(0, 0, 0, 0) })
         : await invoke<ClipSummary[]>("slice_items", { slice });
       related = await invoke<Record<number, RelatedSummary[]>>("related_map", { ids: items.map((x) => x.id) });
       topics = await invoke<Record<number, string[]>>("topic_map", { ids: items.map((x) => x.id) });
@@ -1055,7 +1141,6 @@
   function chooseSlice(id: string) {
     slice = id;
     form = null;
-    confirmDelete = false;
     loadHistory();
   }
 
@@ -1117,7 +1202,12 @@
   async function deleteCategory() {
     const id = userId(slice);
     if (id === null) return;
-    confirmDelete = false;
+    const ok = await confirmFirst(
+      t("Delete the category “{name}”?", { name: sliceName(slice) }),
+      t("The category is removed. The copies in it are not deleted."),
+      t("Delete category"),
+    );
+    if (!ok) return;
     slice = "recent";
     await act("delete_user_category", { id });
   }
@@ -1126,7 +1216,11 @@
     e.preventDefault();
     try {
       const inside = await invoke<number[]>("item_user_categories", { item });
-      picker = { item, x: e.clientX, y: e.clientY, inside };
+      // Gruplar açılınca menü uzar: kenara yakın tıklamada içeri alınır.
+      const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 250));
+      const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 380));
+      cursor = item;
+      picker = { item, x, y, inside };
     } catch (err) {
       error = String(err);
     }
@@ -1142,7 +1236,16 @@
   function reason(e: unknown): string {
     const m = String(e);
     if (m.includes("not valid JSON")) return t("This copy is not valid JSON.");
+    if (m.includes("not a color")) return t("This copy is not a color.");
+    if (m.includes("not a date")) return t("This copy is not a date.");
+    if (m.includes("not a number")) return t("This copy is not a number.");
+    if (m.includes("not a link")) return t("This copy is not a link.");
     if (m.includes("no text found")) return t("No text was found in this image yet.");
+    if (m.includes("not Base64 text")) return t("This copy is not Base64 text.");
+    if (m.includes("nothing to decode")) return t("There is nothing to decode in this copy.");
+    if (m.includes("not a calculation")) return t("This copy is not a calculation.");
+    if (m.includes("has no formatting")) return t("This copy has no formatting to turn into Markdown.");
+    if (m.includes("Choose a .png or .jpg")) return t("Choose a .png or .jpg file name.");
     return m;
   }
 
@@ -1165,6 +1268,359 @@
       say(t("Text in the image copied"));
     } catch (e) {
       say(reason(e));
+    }
+  }
+
+  /// Renk kopyasının satırdaki örneği; yalnızca bilinen biçimler (CSS'e başka bir şey gitmez).
+  function swatch(item: ClipSummary): string | null {
+    if (item.category !== "color") return null;
+    const v = item.preview.trim();
+    if (/^#[0-9a-f]{3,8}$/i.test(v)) return v;
+    if (/^(rgba?|hsla?)\([0-9.,%\s/deg]+\)$/i.test(v)) return v;
+    return null;
+  }
+
+  async function startEdit(item: number) {
+    picker = null;
+    try {
+      const text = await invoke<string | null>("item_text", { id: item });
+      if (text != null) editing = { id: item, text, error: null };
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    try {
+      await invoke("edit_item", { id: editing.id, text: editing.text });
+      editing = null;
+      say(t("Saved"));
+      await loadHistory();
+    } catch (e) {
+      if (editing) editing.error = t(String(e));
+    }
+  }
+
+  async function reveal(item: number) {
+    picker = null;
+    try {
+      await invoke("reveal_item", { id: item });
+    } catch (e) {
+      say(t(String(e)));
+    }
+  }
+
+  async function pinToScreen(item: number) {
+    picker = null;
+    try {
+      await invoke("pin_to_screen", { id: item });
+    } catch (e) {
+      say(t(String(e)));
+    }
+  }
+
+  /// Menü düğmesi: tık pencereye geçip menüyü kapatmasın, sonra eylem.
+  function menu(fn: () => void) {
+    return (e: MouseEvent) => {
+      e.stopPropagation();
+      fn();
+    };
+  }
+
+  async function editNote(item: number) {
+    picker = null;
+    const current = items.find((x) => x.id === item)?.note ?? "";
+    const note = await askFor(t("Note for this copy (search finds it)"), false, current);
+    if (note === null) return;
+    try {
+      await invoke("set_note", { id: item, note });
+      await loadHistory();
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  // --- Büyük önizleme ---
+  function closePreview() {
+    if (preview?.image) URL.revokeObjectURL(preview.image);
+    preview = null;
+  }
+
+  async function openPreview(id: number) {
+    picker = null;
+    const item = items.find((x) => x.id === id);
+    if (!item) return;
+    closePreview();
+    cursor = id;
+    preview = { id, text: null, image: null, size: null, percent: 100 };
+    try {
+      if (item.kind === "image") {
+        const buf = await invoke<ArrayBuffer>("pin_image", { id });
+        const url = URL.createObjectURL(new Blob([buf], { type: "image/bmp" }));
+        if (preview?.id === id) preview.image = url;
+        else URL.revokeObjectURL(url);
+      } else if (!item.vault) {
+        const text = await invoke<string | null>("item_text", { id });
+        if (preview?.id === id) preview.text = text;
+      }
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  /// Önizlemede önceki/sonraki kopya (←/→).
+  function previewStep(by: number) {
+    if (!preview) return;
+    const i = items.findIndex((x) => x.id === preview!.id);
+    const next = items[i + by];
+    if (next) openPreview(next.id);
+  }
+
+  function scaled(size: [number, number], percent: number): string {
+    const k = percent / 100;
+    return `${Math.max(1, Math.round(size[0] * k))} × ${Math.max(1, Math.round(size[1] * k))}`;
+  }
+
+  async function saveImage() {
+    if (!preview) return;
+    const { id, percent } = preview;
+    const path = await save({
+      title: t("Save image"),
+      defaultPath: "Tuckler image.png",
+      filters: [
+        { name: "PNG", extensions: ["png"] },
+        { name: "JPG", extensions: ["jpg", "jpeg"] },
+      ],
+    });
+    if (!path) return;
+    try {
+      await invoke("save_image", { id, path, percent });
+      say(t("Image saved"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function copySmaller() {
+    if (!preview) return;
+    try {
+      await invoke("copy_image_resized", { id: preview.id, percent: preview.percent });
+      flashCopied(preview.id);
+      say(t("Smaller image copied"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  // --- Klavye ile liste ---
+  function moveCursor(index: number) {
+    const item = items[Math.max(0, Math.min(items.length - 1, index))];
+    if (!item) return;
+    cursor = item.id;
+    tick().then(() => document.querySelector(`.history li[data-id="${item.id}"]`)?.scrollIntoView({ block: "nearest" }));
+  }
+
+  /// Geçmiş listesinde: ↑↓ gezinir, Enter kopyalar, Space önizler, Delete siler.
+  /// Arama kutusunda yazarken de ↓ ile listeye inilir, Enter ilk sonucu kopyalar.
+  function onListKey(e: KeyboardEvent) {
+    if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox) return;
+    if (preview) {
+      const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement;
+      if (e.key === "Escape" || (e.key === " " && !onControl)) {
+        e.preventDefault();
+        closePreview();
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        previewStep(1);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        previewStep(-1);
+      } else if (e.key === "Enter" && !onControl) {
+        e.preventDefault();
+        copy(preview.id);
+      }
+      return;
+    }
+    if (picker || ask || editing || recoveryKey || snipEdit || confirmBox || !items.length) return;
+    const el = e.target as HTMLElement;
+    const inSearch = el instanceof HTMLInputElement && el.classList.contains("search");
+    const typing = !inSearch && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable);
+    if (typing || e.altKey || e.metaKey) return;
+    // Odaktaki düğmede Enter/Space o düğmeye aittir.
+    const onButton = el instanceof HTMLButtonElement;
+    const i = cursor === null ? -1 : items.findIndex((x) => x.id === cursor);
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        if (inSearch) el.blur();
+        moveCursor(i + 1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        if (i <= 0) {
+          cursor = null;
+          document.querySelector<HTMLInputElement>("input.search")?.focus();
+        } else moveCursor(i - 1);
+        break;
+      case "Home":
+      case "End":
+        if (inSearch) return;
+        e.preventDefault();
+        moveCursor(e.key === "Home" ? 0 : items.length - 1);
+        break;
+      case "Enter":
+        // Arama kutusunda Enter ilk sonucu kopyalar; başka yerde yalnızca imleçteki kopyayı.
+        if (onButton || (cursor === null && !inSearch)) return;
+        e.preventDefault();
+        copy(cursor ?? items[0].id);
+        if (cursor === null) cursor = items[0].id;
+        break;
+      case " ":
+        if (inSearch || onButton || cursor === null) return;
+        e.preventDefault();
+        openPreview(cursor);
+        break;
+      case "Delete":
+        if (inSearch) return;
+        e.preventDefault();
+        if (selected.length) deleteSelected();
+        else if (cursor !== null) {
+          const gone = cursor;
+          const after = items[i + 1] ?? items[i - 1];
+          cursor = after?.id ?? null;
+          act("delete_item", { id: gone });
+        }
+        break;
+      case "Escape":
+        selected = [];
+        break;
+    }
+  }
+
+  /// Shift+tık: imleçten tıklanan satıra kadar hepsi seçilir.
+  function selectRange(to: number) {
+    const a = items.findIndex((x) => x.id === cursor);
+    const b = items.findIndex((x) => x.id === to);
+    if (a < 0 || b < 0) return toggleSelect(to);
+    const range = items.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id);
+    selected = [...selected, ...range.filter((id) => !selected.includes(id))];
+  }
+
+  // --- Başka uygulamaya sürükleme ---
+  function dragStart(e: PointerEvent, item: ClipSummary) {
+    dragFrom = null;
+    if (e.button !== 0 || e.ctrlKey || e.shiftKey || linkFrom || combineFrom || item.vault) return;
+    // Düğmeler, bağlantılı kopyalar ve açılmış metin (seçilebilir) sürüklemez.
+    if ((e.target as HTMLElement).closest(".actions, .related, .meta button, pre.full")) return;
+    dragFrom = { id: item.id, x: e.clientX, y: e.clientY };
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!dragFrom) return;
+    if (!(e.buttons & 1)) {
+      dragFrom = null;
+      return;
+    }
+    if (Math.hypot(e.clientX - dragFrom.x, e.clientY - dragFrom.y) < 8) return;
+    const id = dragFrom.id;
+    dragFrom = null;
+    window.getSelection()?.removeAllRanges();
+    // Bırakılana kadar Windows sürüklemeyi yürütür; sonra sonuç döner.
+    invoke<boolean>("drag_item", { id })
+      .then((dropped) => {
+        if (dropped) say(t("Dropped"));
+      })
+      .catch((err) => say(reason(err)));
+  }
+
+  function toggleSelect(id: number) {
+    selected = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+  }
+
+  async function deleteSelected() {
+    if (
+      selected.length > 1 &&
+      !(await confirmFirst(
+        t("Delete {count} copies?", { count: selected.length }),
+        t("The selected copies are deleted from history. This cannot be undone."),
+        t("Delete"),
+      ))
+    )
+      return;
+    try {
+      const count = await invoke<number>("delete_items", { ids: selected });
+      selected = [];
+      say(t("{count} deleted", { count }));
+      await loadHistory();
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function pasteInOrder() {
+    try {
+      const count = await invoke<number>("start_paste_queue", { ids: selected });
+      selected = [];
+      if (count === 0) say(t("Nothing to paste in order (vault items are left out)."));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function clearUnpinned() {
+    const ok = await confirmFirst(
+      t("Delete all unpinned copies?"),
+      t("Every copy that is not pinned is deleted, in all projects. This cannot be undone. Pinned copies, snippets and passwords in the vault stay."),
+      t("Delete all"),
+    );
+    if (!ok) return;
+    try {
+      const count = await invoke<number>("clear_unpinned");
+      backupNote = t("{count} deleted", { count });
+    } catch (e) {
+      backupNote = String(e);
+    }
+  }
+
+  async function backupHistory() {
+    backupNote = null;
+    const path = await save({
+      title: t("Back up history"),
+      defaultPath: "Tuckler backup.tuckler",
+      filters: [{ name: t("Tuckler backup"), extensions: ["tuckler"] }],
+    });
+    if (!path) return;
+    try {
+      await invoke("backup_history", { path });
+      backupNote = t("Backup saved. It is encrypted; opening it on another computer needs your recovery key.");
+    } catch (e) {
+      backupNote = t(String(e));
+    }
+  }
+
+  async function restoreHistory() {
+    backupNote = null;
+    const path = await open({
+      title: t("Restore history"),
+      multiple: false,
+      directory: false,
+      filters: [{ name: t("Tuckler backup"), extensions: ["tuckler"] }],
+    });
+    if (typeof path !== "string") return;
+    const sure = await confirmFirst(
+      t("Restore this backup?"),
+      t("Your history is replaced with the backup and Tuckler restarts. The current history is kept as a file next to it."),
+      t("Restore"),
+    );
+    if (!sure) return;
+    const key = await askFor(t("Recovery key of that history (leave empty if the backup is from this computer)"), false);
+    if (key === null) return;
+    try {
+      // Doğruysa uygulama yeniden başlar; şimdiki geçmiş silinmez, yanına konur.
+      await invoke("restore_history", { path, key });
+    } catch (e) {
+      backupNote = t(String(e));
     }
   }
 
@@ -1247,6 +1703,7 @@
       await listen("items-changed", () => {
         if (tab === "history") loadHistory();
       }),
+      await listen<[number, number] | null>("paste-queue", ({ payload }) => (queue = payload)),
       await listen<string>("clip-skipped", () => {
         skipped += 1;
       }),
@@ -1334,6 +1791,17 @@
 {/snippet}
 
 <!-- Uygulama seçici: yüklü uygulamalarda arama, listede yoksa .exe dosyası seçme. -->
+{#snippet pickerHead(key: "copyAs" | "dev" | "organize" | "tags", label: string)}
+  <button
+    class="head"
+    aria-expanded={pickerGroup === key}
+    onclick={(e) => {
+      e.stopPropagation();
+      pickerGroup = pickerGroup === key ? null : key;
+    }}><span>{label}</span><span class="chev" aria-hidden="true">{pickerGroup === key ? "▾" : "▸"}</span></button
+  >
+{/snippet}
+
 {#snippet appPicker(id: string, taken: string[], add: (app: string) => void, label: string)}
   <div class="app-picker" onfocusout={closeAppsOnFocusOut} use:closeAppsWhenHidden>
     <div class="add">
@@ -1391,11 +1859,15 @@
 <svelte:window
   onclick={() => (picker = null)}
   onkeydown={(e) => {
-    if (e.key === "Escape") {
+    if (e.key === "Escape" && (picker || linkFrom)) {
       picker = null;
       linkFrom = null;
+      return;
     }
+    onListKey(e);
   }}
+  onpointermove={dragMove}
+  onpointerup={() => (dragFrom = null)}
 />
 
 {#if locked}
@@ -1428,17 +1900,20 @@
     </form>
     <p class="note">
       {t("Lost the recovery key? You can start over with an empty history. The locked history is not deleted.")}
-      <button class="link" onclick={() => (confirmStartOver = true)}>{t("Start over")}</button>
+      <button
+        class="link"
+        onclick={async () => {
+          if (
+            await confirmFirst(
+              t("Start over"),
+              t("Start over with an empty history? The locked history is kept as a file next to the new one, but Tuckler cannot open it without the recovery key."),
+              t("Start over"),
+            )
+          )
+            startOver();
+        }}>{t("Start over")}</button
+      >
     </p>
-    {#if confirmStartOver}
-      <p class="note">
-        {t("Start over with an empty history? The locked history is kept as a file next to the new one, but Tuckler cannot open it without the recovery key.")}
-      </p>
-      <div class="row">
-        <button class="danger" onclick={startOver}>{t("Start over")}</button>
-        <button onclick={() => (confirmStartOver = false)}>{t("Cancel")}</button>
-      </div>
-    {/if}
   </main>
 {:else}
 <!-- Cam görünümünün mercek filtresi: yüzeyin ortası berrak, kenarlara doğru arkadaki
@@ -1626,6 +2101,13 @@
           <p class="error">{t(hotkeyError.text)}</p>
         {/if}
         <p class="note">{t("While incognito mode is on nothing is saved. It can also be turned on from the Tuckler icon in the system tray.")}</p>
+        <div class="setting">
+          <span class="label">{t("Ctrl+Alt+1…9 pastes your 1st to 9th latest copy")}</span>
+          {@render toggle(info.pasteNth, (v) => change("pasteNth", v), t("Paste by number"))}
+        </div>
+        <p class="note">
+          {t("No menu opens: the copy goes straight into the app in front. Only the left Alt key works, so AltGr characters like # and @ are not affected. Turn it off if you type characters with Ctrl+Alt.")}
+        </p>
       </section>
 
       <section>
@@ -1688,13 +2170,36 @@
         <p class="note">
           {#if info.autoPaste}{t("Hold Shift while choosing to paste without formatting.")}{:else}{t("The chosen copy is put on the clipboard; paste it yourself with Ctrl+V. Hold Shift while choosing to put it there without formatting.")}{/if}
         </p>
+        <h3>{t("Always paste plain text into")}</h3>
+        <p class="note">{t("Formatting is dropped when you paste into these apps, like a chat or a terminal, whatever the default is.")}</p>
+        {#if info.plainApps.length}
+          <ul class="shortcuts">
+            {#each info.plainApps as app (app)}
+              <li>
+                <span class="what">{appName(app) ?? app}</span>
+                <button
+                  class="icon"
+                  onclick={() => change("plainApps", info!.plainApps.filter((a) => a !== app))}
+                  aria-label={t("Remove {name}", { name: app })}>×</button
+                >
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {@render appPicker("plain", info.plainApps, (app) => change("plainApps", [...info!.plainApps, app]), t("Search apps that get plain text"))}
         <div class="setting">
           <span class="label">{t(`Search forgives typos`)}</span>
           {@render toggle(info.fuzzySearch, (v) => change("fuzzySearch", v), t("Fuzzy search"))}
         </div>
         <p class="note">
           {t("Also finds copies with a typo or a missing letter, after the exact matches. Turn it off to see only exact matches.")}
+          {t("Filters: app:chrome, type:image, today, yesterday, last 7 days.")}
         </p>
+        <div class="setting">
+          <span class="label">{t("Remove tracking from links")}</span>
+          {@render toggle(info.cleanLinks, (v) => change("cleanLinks", v), t("Remove tracking from links"))}
+        </div>
+        <p class="note">{t("Copying or pasting a link drops parts like utm_source and fbclid that only track you. The saved copy is not changed.")}</p>
         {@render soon("Menu")}
       </section>
 
@@ -1806,6 +2311,19 @@
           <button onclick={showRecoveryKey}>{t("Show…")}</button>
         </div>
         <p class="note">{t("Needed to open your history after Windows is reinstalled.")}</p>
+        <div class="setting">
+          <span class="label">{t("Encrypted backup")}</span>
+          <span class="row">
+            <button onclick={backupHistory}>{t("Back up…")}</button>
+            <button onclick={restoreHistory}>{t("Restore…")}</button>
+          </span>
+        </div>
+        <p class="note">{t("Restoring replaces your history and restarts Tuckler; the current history is kept as a file. Passwords in the vault only open on the computer they were saved on.")}</p>
+        <div class="setting">
+          <span class="label">{t("Delete all unpinned copies")}</span>
+          <button onclick={clearUnpinned}>{t("Delete…")}</button>
+        </div>
+        {#if backupNote}<p class="note" role="status">{backupNote}</p>{/if}
         <h3>{t("Excluded apps")}</h3>
         <p class="note">{t("Nothing copied in these apps is saved, and no warning is shown.")}</p>
         {#if info.excludedApps.length}
@@ -2003,8 +2521,8 @@
               {#if p?.isDefault}
                 <span class="tag">{t("Default")}</span>
               {:else}
-                <button class:danger={confirmProjectDelete === f.id} onclick={() => removeProject(f.id)}
-                  >{confirmProjectDelete === f.id ? t("Delete? Its copies stay in {name}", { name: projects.find((x) => x.isDefault)?.name ?? t("General") }) : t("Delete")}</button
+                <button onclick={() => removeProject(f.id)}
+                  >{t("Delete")}</button
                 >
               {/if}
             </div>
@@ -2149,13 +2667,8 @@
               <span class="snip-name">{s.name}</span>
               <span class="snip-body" title={s.body}>{s.body}</span>
               <span class="actions">
-                {#if snipConfirmDelete === s.id}
-                  <button class="danger" onclick={() => deleteSnippet(s.id)}>{t("Delete")}</button>
-                  <button onclick={() => (snipConfirmDelete = null)}>{t("Cancel")}</button>
-                {:else}
-                  <button onclick={() => openSnippetEditor(s)}>{t("Edit")}</button>
-                  <button onclick={() => (snipConfirmDelete = s.id)} aria-label={t("Delete")} title={t("Delete")}>×</button>
-                {/if}
+                <button onclick={() => openSnippetEditor(s)}>{t("Edit")}</button>
+                <button onclick={() => deleteSnippet(s.id)} aria-label={t("Delete")} title={t("Delete")}>×</button>
               </span>
             </li>
           {/each}
@@ -2261,12 +2774,7 @@
           <div class="row cathead">
             <h2>{sliceName(slice)}</h2>
             <button onclick={editCategory}>{t("Edit")}</button>
-            {#if confirmDelete}
-              <button class="danger" onclick={deleteCategory}>{t("Delete category (copies stay)")}</button>
-              <button onclick={() => (confirmDelete = false)}>{t("Keep")}</button>
-            {:else}
-              <button onclick={() => (confirmDelete = true)}>{t("Delete…")}</button>
-            {/if}
+            <button onclick={deleteCategory}>{t("Delete…")}</button>
           </div>
           {#if suggestions.length}
             <section class="suggest">
@@ -2319,6 +2827,7 @@
           bind:value={query}
           oninput={onQuery}
           placeholder={t("Search in {name}", { name: sliceName(slice) })}
+          title={t("Filters: app:chrome, type:image, today, yesterday, last 7 days.")}
           spellcheck="false"
           aria-label={t("Search copies")}
         />
@@ -2342,11 +2851,61 @@
             </p>
           {/if}
           {#if notice}<p class="linking" role="status">{notice}</p>{/if}
+          {#if queue}
+            <p class="linking" role="status">
+              {t("Paste in order: copy {n} of {total} is on the clipboard. Press Ctrl+V in your app for each.", { n: queue[0], total: queue[1] })}
+              <button onclick={() => invoke("stop_paste_queue")}>{t("Stop")}</button>
+            </p>
+          {/if}
+          {#if selected.length}
+            <p class="linking selection">
+              <span>{t("{count} selected", { count: selected.length })}</span>
+              <span class="row">
+                <button onclick={pasteInOrder} title={t("Each Ctrl+V pastes the next one, in the order you selected them")}>{t("Paste in order")}</button>
+                <button onclick={deleteSelected}>{t("Delete")}</button>
+                <button onclick={() => (selected = [])}>{t("Cancel")}</button>
+              </span>
+            </p>
+          {/if}
+          <p class="keys" aria-hidden="true">
+            <span><kbd>↑</kbd><kbd>↓</kbd> {t("move")}</span>
+            <span><kbd>Enter</kbd> {t("copy")}</span>
+            <span><kbd>Space</kbd> {t("preview")}</span>
+            <span><kbd>Del</kbd> {t("delete")}</span>
+            <span><kbd>Ctrl</kbd>/<kbd>Shift</kbd>+{t("click to select several")}</span>
+            <span>{t("drag a copy into any app")}</span>
+          </p>
           <ul class="history" class:linking-mode={linkFrom || combineFrom}>
             {#each items as item (item.id)}
               <li
+                data-id={item.id}
+                class:selected={selected.includes(item.id)}
+                class:cursor={cursor === item.id}
                 oncontextmenu={(e) => openPicker(e, item.id)}
+                onpointerdown={(e) => dragStart(e, item)}
+                ondragstart={(e) => e.preventDefault()}
+                ondblclick={(e) => {
+                  if (!(e.target as HTMLElement).closest("button, pre.full")) openPreview(item.id);
+                }}
                 onclickcapture={(e) => {
+                  // Shift+tık: aralık seçimi; Ctrl+tık: tek tek seçim (sırayla yapıştırma, toplu silme).
+                  if (e.shiftKey && !linkFrom && !combineFrom && cursor !== null) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    selectRange(item.id);
+                    return;
+                  }
+                  if (e.ctrlKey && !linkFrom && !combineFrom) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    toggleSelect(item.id);
+                    cursor = item.id;
+                    return;
+                  }
+                  if (!linkFrom && !combineFrom) {
+                    cursor = item.id;
+                    return;
+                  }
                   if (!linkFrom && !combineFrom) return;
                   e.stopPropagation();
                   e.preventDefault();
@@ -2355,7 +2914,7 @@
                 }}
               >
                 <span class="kind {item.kind}"
-                  >{t(kindLabel[item.kind])}{#if item.vault}<span class="lock" title={t("Password in the vault; copying asks Windows Hello or your PIN")}>🔐</span>{/if}{#if item.sensitive}<span
+                  >{t(kindLabel[item.kind])}{#if swatch(item)}<span class="swatch" style:background={swatch(item)} aria-hidden="true"></span>{/if}{#if item.vault}<span class="lock" title={t("Password in the vault; copying asks Windows Hello or your PIN")}>🔐</span>{/if}{#if item.sensitive}<span
                       class="lock"
                       title={t("Saved with Save anyway; deleted after the time set in Privacy")}>🔒</span
                     >{/if}</span
@@ -2380,29 +2939,47 @@
                     aria-label={item.pinned ? t("Unpin") : t("Pin")}
                     title={item.pinned ? t("Unpin") : t("Pin")}>●</button
                   >
+                  <button
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      openPicker(e, item.id);
+                    }}
+                    aria-label={t("More actions")}
+                    title={t("More actions (or right click)")}>⋯</button
+                  >
                   <button onclick={() => act("delete_item", { id: item.id })} aria-label={t("Delete")} title={t("Delete")}
                     >×</button
                   >
                 </span>
                 <span class="meta"
-                  >{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}{#each topics[item.id] ?? [] as tp (tp)}
+                  >{#if item.note}<button class="note-tag" onclick={() => editNote(item.id)} title={t("Edit note…")}>✎ {item.note}</button> · {/if}{item.sourceApp ?? t("unknown")} · {timeOf(item.lastUsedAtMs)}{#each topics[item.id] ?? [] as tp (tp)}
                     · <span class="topic-tag">◇ {t(TOPIC_NAMES[tp] ?? tp)}</span>{/each}{#if item.id in fullText}
                     · <button class="link" onclick={() => toggleFull(item)}>{t("Show less")}</button>{/if}</span
                 >
                 {#if related[item.id]?.length}
-                  <div class="related">
-                    <span class="group">{t("Related")}</span>
-                    {#each related[item.id] as r (r.id)}
-                      <span class="chip" title={linkTitle(r)}>
-                        <span class="mark" aria-hidden="true">{linkMark(r)}</span>{#if r.sensitive && r.link !== "sensitive"}🔒{/if}{r.preview.slice(0, 32)}
-                        <button onclick={() => copy(r.id)} title={t("Copy")}>{copiedId === r.id ? t("Copied") : t("Copy")}</button>
+                  {@const rel = related[item.id]}
+                  <!-- Alt alta sade satırlar: işaret, tek satır önizleme (tıklayınca kopyalar), × üzerine gelince. -->
+                  <div class="related" role="group" aria-label={t("Related")}>
+                    {#each relatedOpen[item.id] ? rel : rel.slice(0, RELATED_SHOWN) as r (r.id)}
+                      <div class="rel" title={linkTitle(r)}>
+                        <span class="mark" aria-hidden="true">{linkMark(r)}</span>
+                        <button class="what" onclick={() => copy(r.id)} aria-label={t("Copy")}
+                          >{#if r.sensitive && r.link !== "sensitive"}🔒 {/if}{oneLine(r.preview)}</button
+                        >
+                        {#if copiedId === r.id}<span class="done">{t("Copied")}</span>{/if}
                         <button
+                          class="unlink"
                           onclick={() => act("set_related", { a: item.id, b: r.id, linked: false })}
                           aria-label={t("Unlink")}
                           title={t("Unlink")}>×</button
                         >
-                      </span>
+                      </div>
                     {/each}
+                    {#if rel.length > RELATED_SHOWN}
+                      <button class="link more" onclick={() => (relatedOpen[item.id] = !relatedOpen[item.id])}
+                        >{relatedOpen[item.id] ? t("Show less") : t("{count} more related", { count: rel.length - RELATED_SHOWN })}</button
+                      >
+                    {/if}
                   </div>
                 {/if}
               </li>
@@ -2413,96 +2990,187 @@
       </div>
     </div>
     {#if picker}
+      {@const pi = items.find((x) => x.id === picker?.item)}
+      <!-- Sık işler üstte; geri kalanı açılır gruplarda (Copy as, Developer, Organize, Topic & categories). -->
       <div class="picker" style="left: {picker.x}px; top: {picker.y}px; max-height: calc(100vh - {picker.y}px - 8px)" role="menu">
-        <button
-          role="menuitem"
-          onclick={(e) => {
-            e.stopPropagation();
-            if (picker) startLink(picker.item);
-          }}>{t("Link with another copy…")}</button
-        >
-        {#if info?.vaultEnabled && items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.vault}
-          <button
-            role="menuitem"
-            onclick={(e) => {
-              e.stopPropagation();
-              if (picker) moveToVault(picker.item);
-            }}>{t("Move to vault…")}</button
-          >
-        {/if}
-        {#if items.find((x) => x.id === picker?.item)?.kind !== "image" && !items.find((x) => x.id === picker?.item)?.vault}
-          <button
-            role="menuitem"
-            onclick={(e) => {
-              e.stopPropagation();
-              if (picker) saveAsSnippet(picker.item);
-            }}>{t("Save as snippet…")}</button
-          >
-          <button
-            role="menuitem"
-            onclick={(e) => {
-              e.stopPropagation();
-              if (picker) startCombine(picker.item);
-            }}>{t("Combine with another copy…")}</button
-          >
-          <span class="group">{t("Copy as")}</span>
-          {#each TRANSFORMS as [value, label] (value)}
-            <button
-              role="menuitem"
-              onclick={(e) => {
-                e.stopPropagation();
-                if (picker) copyAs(picker.item, value);
-              }}>{t(label)}</button
-            >
-          {/each}
-        {/if}
-        {#if items.find((x) => x.id === picker?.item)?.kind === "image"}
-          <button
-            role="menuitem"
-            onclick={(e) => {
-              e.stopPropagation();
-              if (picker) copyImageText(picker.item);
-            }}>{t("Copy text in image")}</button
-          >
-        {/if}
-        {#if items.find((x) => x.id === picker?.item)?.kind === "text" && !items.find((x) => x.id === picker?.item)?.category && !items.find((x) => x.id === picker?.item)?.vault}
-          <span class="group">{t("Topic")}</span>
-          {#each TOPICS as tp (tp)}
-            <button
-              role="menuitemradio"
-              aria-checked={(topics[picker.item] ?? []).includes(tp)}
-              onclick={(e) => {
-                e.stopPropagation();
-                if (picker) setTopic(picker.item, tp);
-              }}>{(topics[picker.item] ?? []).includes(tp) ? "✓" : ""} {t(TOPIC_NAMES[tp])}</button
-            >
-          {/each}
-          {#if topics[picker.item]?.length}
-            <button
-              role="menuitem"
-              onclick={(e) => {
-                e.stopPropagation();
-                if (picker) setTopic(picker.item, null);
-              }}>{t("No topic")}</button
-            >
+        {#if pi}
+          {@const text = pi.kind === "text" && !pi.vault}
+          <button role="menuitem" onclick={menu(() => ((picker = null), copy(pi.id)))}>{t("Copy")}<kbd>Enter</kbd></button>
+          <button role="menuitem" onclick={menu(() => openPreview(pi.id))}>{t("Preview")}<kbd>Space</kbd></button>
+          {#if text}
+            <button role="menuitem" onclick={menu(() => startEdit(pi.id))}>{t("Edit…")}</button>
+          {/if}
+          {#if !pi.vault}
+            <button role="menuitem" onclick={menu(() => editNote(pi.id))}>{pi.note ? t("Edit note…") : t("Add note…")}</button>
+          {/if}
+          {#if pi.kind === "files" || pi.category === "path"}
+            <button role="menuitem" onclick={menu(() => reveal(pi.id))}>{t("Show in folder")}</button>
+          {/if}
+          {#if pi.kind === "image"}
+            <button role="menuitem" onclick={menu(() => openPreview(pi.id))}>{t("Save or resize…")}</button>
+            <button role="menuitem" onclick={menu(() => copyImageText(pi.id))}>{t("Copy text in image")}</button>
+            <button role="menuitem" onclick={menu(() => pinToScreen(pi.id))}>{t("Pin to screen")}</button>
+          {/if}
+          {#if pi.kind !== "image" && !pi.vault}
+            {@render pickerHead("copyAs", t("Copy as"))}
+            {#if pickerGroup === "copyAs"}
+              {#each [...(CATEGORY_TRANSFORMS[pi.category ?? ""] ?? []), ...TRANSFORMS] as [value, label] (value)}
+                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value))}>{t(label)}</button>
+              {/each}
+            {/if}
+            {@render pickerHead("dev", t("Developer"))}
+            {#if pickerGroup === "dev"}
+              {#each DEV_TRANSFORMS as [value, label] (value)}
+                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value))}>{t(label)}</button>
+              {/each}
+            {/if}
+          {/if}
+          {@render pickerHead("organize", t("Organize"))}
+          {#if pickerGroup === "organize"}
+            <button role="menuitem" class="sub" onclick={menu(() => startLink(pi.id))}>{t("Link with another copy…")}</button>
+            {#if pi.kind !== "image" && !pi.vault}
+              <button role="menuitem" class="sub" onclick={menu(() => startCombine(pi.id))}>{t("Combine with another copy…")}</button>
+              <button role="menuitem" class="sub" onclick={menu(() => saveAsSnippet(pi.id))}>{t("Save as snippet…")}</button>
+            {/if}
+            {#if info?.vaultEnabled && text}
+              <button role="menuitem" class="sub" onclick={menu(() => moveToVault(pi.id))}>{t("Move to vault…")}</button>
+            {/if}
+          {/if}
+          {#if (text && !pi.category) || categories.length}
+            {@render pickerHead("tags", t("Topic & categories"))}
+            {#if pickerGroup === "tags"}
+              {#if text && !pi.category}
+                {#each TOPICS as tp (tp)}
+                  <button
+                    role="menuitemradio"
+                    class="sub"
+                    aria-checked={(topics[pi.id] ?? []).includes(tp)}
+                    onclick={menu(() => setTopic(pi.id, tp))}>{(topics[pi.id] ?? []).includes(tp) ? "✓" : ""} ◇ {t(TOPIC_NAMES[tp])}</button
+                  >
+                {/each}
+                {#if topics[pi.id]?.length}
+                  <button role="menuitem" class="sub" onclick={menu(() => setTopic(pi.id, null))}>{t("No topic")}</button>
+                {/if}
+              {/if}
+              {#each categories as c (c.id)}
+                <button
+                  role="menuitemcheckbox"
+                  class="sub"
+                  aria-checked={picker.inside.includes(c.id)}
+                  onclick={menu(() => toggleIn(c.id))}>{picker.inside.includes(c.id) ? "✓" : ""} {c.name}</button
+                >
+              {/each}
+            {/if}
           {/if}
         {/if}
-        {#if categories.length}<span class="group">{t("Your categories")}</span>{/if}
-        {#each categories as c (c.id)}
-          <button
-            role="menuitemcheckbox"
-            aria-checked={picker.inside.includes(c.id)}
-            onclick={(e) => {
-              e.stopPropagation();
-              toggleIn(c.id);
-            }}>{picker.inside.includes(c.id) ? "✓" : ""} {c.name}</button
-          >
-        {/each}
       </div>
     {/if}
   {/if}
   </div>
   {/key}
+  {#if preview}
+    {@const pv = items.find((x) => x.id === preview?.id)}
+    {@const at = items.findIndex((x) => x.id === preview?.id)}
+    <div
+      class="ask-backdrop"
+      role="presentation"
+      onclick={(e) => {
+        e.stopPropagation();
+        closePreview();
+      }}
+    >
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <div class="ask big-preview" role="dialog" aria-modal="true" aria-label={t("Preview")} tabindex="-1" onclick={(e) => e.stopPropagation()}>
+        <div class="pv-head">
+          <span class="meta"
+            >{#if pv}{t(kindLabel[pv.kind])} · {pv.sourceApp ?? t("unknown")} · {timeOf(pv.lastUsedAtMs)}{/if}{#if at >= 0}
+              · {at + 1} / {items.length}{/if}</span
+          >
+          <button class="icon" onclick={closePreview} aria-label={t("Close")} title={t("Close")}>×</button>
+        </div>
+        {#if pv?.note}<p class="pv-note">✎ {pv.note}</p>{/if}
+        {#if pv?.kind === "image"}
+          {#if preview.image}
+            <img
+              class="pv-image"
+              src={preview.image}
+              alt=""
+              onload={(e) => {
+                const img = e.currentTarget as HTMLImageElement;
+                if (preview) preview.size = [img.naturalWidth, img.naturalHeight];
+              }}
+            />
+          {:else}
+            <p class="meta">{t("Loading…")}</p>
+          {/if}
+        {:else if pv?.vault}
+          <p class="meta">{t("Password in the vault; copying asks Windows Hello or your PIN")}</p>
+        {:else}
+          <pre class="pv-text">{preview.text ?? pv?.preview ?? ""}</pre>
+          {#if preview.text !== null}
+            <p class="meta">
+              {t("{count} characters", { count: [...preview.text].length })} · {t("{count} lines", { count: preview.text.split("\n").length })}
+            </p>
+          {/if}
+        {/if}
+        <div class="row pv-actions">
+          <button class="primary" onclick={() => copy(preview!.id)}>{copiedId === preview.id ? t("Copied") : t("Copy")}</button>
+          {#if pv?.kind === "image"}
+            <label class="pv-size"
+              >{t("Size")}
+              <select bind:value={preview.percent}>
+                {#each [100, 75, 50, 25] as p (p)}
+                  <option value={p}>{p}%{#if preview.size} ({scaled(preview.size, p)}){/if}</option>
+                {/each}
+              </select>
+            </label>
+            <button onclick={saveImage}>{t("Save as PNG / JPG…")}</button>
+            {#if preview.percent < 100}<button onclick={copySmaller}>{t("Copy smaller")}</button>{/if}
+          {/if}
+          {#if pv && !pv.vault}<button onclick={() => editNote(pv.id)}>{pv.note ? t("Edit note…") : t("Add note…")}</button>{/if}
+        </div>
+        {#if notice}<p class="meta" role="status">{notice}</p>{/if}
+        <p class="keys" aria-hidden="true">
+          <span><kbd>←</kbd><kbd>→</kbd> {t("previous / next")}</span>
+          <span><kbd>Enter</kbd> {t("copy")}</span>
+          <span><kbd>Esc</kbd> {t("close")}</span>
+        </p>
+      </div>
+    </div>
+  {/if}
+  {#if editing}
+    <div class="ask-backdrop" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <form
+        class="ask edit"
+        onsubmit={(e) => {
+          e.preventDefault();
+          saveEdit();
+        }}
+      >
+        <h2>{t("Edit copy")}</h2>
+        <!-- svelte-ignore a11y_autofocus -->
+        <textarea
+          bind:value={editing.text}
+          autofocus
+          spellcheck="false"
+          aria-label={t("Edit copy")}
+          onkeydown={(e) => {
+            if (e.key === "Escape") editing = null;
+            if (e.key === "Enter" && e.ctrlKey) {
+              e.preventDefault();
+              saveEdit();
+            }
+          }}
+        ></textarea>
+        {#if editing.error}<p class="error">{editing.error}</p>{/if}
+        <div class="row">
+          <button type="submit" class="primary">{t("Save")}</button>
+          <button type="button" onclick={() => (editing = null)}>{t("Cancel")}</button>
+        </div>
+      </form>
+    </div>
+  {/if}
+
   {#if ask}
     <div class="ask-backdrop" role="presentation" onclick={(e) => e.stopPropagation()}>
       <form
@@ -2518,7 +3186,7 @@
           type={ask.pin ? "password" : "text"}
           inputmode={ask.pin ? "numeric" : "text"}
           bind:value={ask.value}
-          maxlength={ask.pin ? 12 : 60}
+          maxlength={ask.pin ? 12 : 200}
           autofocus
           aria-label={ask.title}
           onkeydown={(e) => {
@@ -2555,6 +3223,44 @@
     </div>
   {/if}
 </main>
+{/if}
+
+{#if confirmBox}
+  <!-- Kritik onay: ortada, ne olacağını anlatır; Vazgeç odakta başlar. -->
+  <div
+    class="ask-backdrop confirm-backdrop"
+    role="presentation"
+    onclick={(e) => {
+      e.stopPropagation();
+      confirmBox?.done(false);
+    }}
+  >
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="ask confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-body"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          confirmBox?.done(false);
+        }
+      }}
+    >
+      <span class="confirm-icon" aria-hidden="true">!</span>
+      <h2 id="confirm-title">{confirmBox.title}</h2>
+      <p id="confirm-body" class="confirm-body">{confirmBox.body}</p>
+      <div class="row confirm-actions">
+        <!-- svelte-ignore a11y_autofocus -->
+        <button autofocus onclick={() => confirmBox?.done(false)}>{t("Cancel")}</button>
+        <button class="danger" onclick={() => confirmBox?.done(true)}>{confirmBox.action}</button>
+      </div>
+    </div>
+  </div>
 {/if}
 
 <style>
@@ -2704,33 +3410,67 @@
   .related {
     grid-column: 1 / -1;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 1px;
+    margin: 4px 0 0 2px;
+    padding-left: 10px;
+    border-left: 2px solid var(--line);
+    font-size: 12px;
+    min-width: 0;
+  }
+  .related .rel {
+    display: flex;
     align-items: center;
     gap: 6px;
-    margin-top: 4px;
+    min-width: 0;
+    border-radius: 5px;
   }
-  .related .group {
-    font-size: 11px;
-    color: var(--muted);
+  .related .rel:hover {
+    background: color-mix(in srgb, var(--line) 35%, transparent);
   }
-  .related .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 1px 2px 1px 6px;
-    font-size: 12px;
-    max-width: 100%;
-  }
-  .related .chip .mark {
-    color: var(--muted);
-    min-width: 1em;
+  .related .mark {
+    flex: none;
+    width: 1.2em;
     text-align: center;
+    color: var(--muted);
   }
-  .related .chip button {
+  .related .what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: left;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .related .what:hover {
+    color: inherit;
+  }
+  .related .done {
+    flex: none;
     font-size: 11px;
-    padding: 0 5px;
+    color: var(--accent, #4c9aff);
+  }
+  .related .unlink {
+    flex: none;
+    padding: 0 6px;
+    border: none;
+    background: none;
+    color: var(--muted);
+    visibility: hidden;
+  }
+  .related .rel:hover .unlink,
+  .related .unlink:focus-visible {
+    visibility: visible;
+  }
+  .related .more {
+    align-self: flex-start;
+    font-size: 11px;
+    padding: 2px 0 0 1.7em;
   }
   .linking {
     display: flex;
@@ -2744,6 +3484,35 @@
   }
   .linking-mode li {
     cursor: copy;
+  }
+  .linking .row {
+    display: flex;
+    gap: 6px;
+  }
+  .history li.selected {
+    outline: 2px solid var(--accent, #4c9aff);
+    outline-offset: -2px;
+  }
+  .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgb(0 0 0 / 25%);
+    vertical-align: middle;
+    margin-left: 6px;
+  }
+  .ask.edit {
+    width: min(560px, 90vw);
+  }
+  .ask.edit textarea {
+    width: 100%;
+    min-height: 180px;
+    box-sizing: border-box;
+    font: inherit;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 13px;
+    resize: vertical;
   }
 
   .ask-backdrop {
@@ -2824,6 +3593,139 @@
   }
   .picker button:hover {
     background: var(--line);
+  }
+  .picker button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .picker kbd,
+  .keys kbd {
+    font: 11px ui-monospace, Consolas, monospace;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+  .picker button.head {
+    margin-top: 4px;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .picker button.head[aria-expanded="true"] {
+    color: inherit;
+    font-weight: 600;
+  }
+  .picker button.sub {
+    padding-left: 18px;
+  }
+  .chev {
+    font-size: 10px;
+  }
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0 0 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .keys kbd + kbd {
+    margin-left: 2px;
+  }
+  .history li.cursor {
+    border-color: var(--accent, #4c9aff);
+    box-shadow: 0 0 0 1px var(--accent, #4c9aff);
+  }
+  .history li {
+    user-select: none;
+  }
+  button.note-tag {
+    all: unset;
+    cursor: pointer;
+    color: var(--text, inherit);
+    font-style: italic;
+  }
+  button.note-tag:hover {
+    text-decoration: underline;
+  }
+  .confirm-backdrop {
+    z-index: 40;
+  }
+  .ask.confirm {
+    width: min(420px, 90vw);
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    padding: 22px 22px 18px;
+    outline: none;
+  }
+  .confirm-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #fdecea;
+    color: #c0392b;
+    font-weight: 700;
+    font-size: 18px;
+  }
+  .confirm-body {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .confirm-actions {
+    justify-content: center;
+    margin-top: 6px;
+  }
+  .ask.big-preview {
+    width: min(820px, 92vw);
+    max-height: 88vh;
+    outline: none;
+  }
+  .pv-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pv-note {
+    margin: 0;
+    font-style: italic;
+  }
+  .pv-text {
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: 13px ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: auto;
+    max-height: 60vh;
+    user-select: text;
+  }
+  .pv-image {
+    max-width: 100%;
+    max-height: 60vh;
+    object-fit: contain;
+    align-self: center;
+    border-radius: 6px;
+  }
+  .pv-actions {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .pv-size {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .count {
     color: var(--muted);
@@ -3361,11 +4263,6 @@
     color: var(--muted);
     font-size: 12px;
     white-space: nowrap;
-  }
-  .projects button.danger {
-    color: #fff;
-    background: #c62828;
-    border-color: #c62828;
   }
   .projects .colors,
   .tints {
