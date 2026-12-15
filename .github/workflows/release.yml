@@ -1,0 +1,108 @@
+# Sürüm: "v0.1.0" gibi bir etiket gönderilince Windows kurulumunu derler, (ayarlıysa) SignPath ile
+# imzalatır ve GitHub'da TASLAK bir sürüm açar. Taslağı yayınlamak elle yapılır.
+#
+# İmza, SignPath Foundation'ın ücretsiz açık kaynak programıyla yapılır. Onaydan sonra repoya şunlar
+# eklenince imza adımı kendiliğinden devreye girer (eklenene kadar kurulum imzasız yüklenir):
+#   Secret   SIGNPATH_API_TOKEN
+#   Variable SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG
+# SignPath'ın koşulu gereği bütün işler GitHub'ın kendi makinelerinde çalışır.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # taslak sürümü açmak için
+  id-token: write # derleme kanıtı (attestation) için
+  attestations: write
+  actions: read # SignPath, yüklenen derleme dosyasını okur
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      # Etiket ile uygulamanın sürümü aynı olmalı; dosya bilgilerindeki sürüm buradan gelir.
+      - name: Check the tag matches the app version
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} does not match tauri.conf.json version $version"
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      # Arayüzü derler (beforeBuildCommand), uygulamayı ve NSIS kurulumunu üretir.
+      - name: Build the installer
+        run: npm run tauri build -- --bundles nsis
+
+      - name: Collect the installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/Tuckler_${env:VERSION}_x64-setup.exe" dist/
+
+      - name: Upload the unsigned installer
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: tuckler-unsigned
+          path: dist/*.exe
+          if-no-files-found: error
+
+      # Her imza isteği SignPath'ta elle onaylanır; onaylanana kadar bu adım bekler.
+      - name: Sign with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist
+
+      - name: Write checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -Filter *.exe | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File -FilePath dist/SHA256SUMS.txt -Encoding ascii
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.exe
+
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist/*).FullName `
+            --draft --title "Tuckler ${env:VERSION}" --generate-notes `
+            --notes "Code signing policy: https://tuckler.dev/#code-signing-policy"
