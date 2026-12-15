@@ -41,7 +41,7 @@ const FUZZY_CHARS: usize = 1000;
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Veritabanı şemasının sürümü; `PRAGMA user_version` içinde tutulur.
-const SCHEMA_VERSION: i32 = 18;
+const SCHEMA_VERSION: i32 = 19;
 
 /// SQLCipher anahtarı: 32 bayt ham anahtar (türetme yapılmaz).
 pub type Key = [u8; 32];
@@ -306,6 +306,25 @@ impl Store {
         }
         if from < 18 {
             notes::migrate_v18(&self.conn)?;
+        }
+        if from < 19 {
+            // IP adresi kategorisi: daha önce sayı ya da düz metin sayılan adresler bir kez taşınır.
+            let tx = self.conn.unchecked_transaction()?;
+            let texts: Vec<(i64, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT id, plain FROM items
+                     WHERE kind = 'text' AND plain IS NOT NULL AND (category IS NULL OR category = 'number')",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for (id, plain) in texts {
+                if category::is_ip(plain.trim()) {
+                    tx.execute("UPDATE items SET category = ?2 WHERE id = ?1", params![id, Category::Ip.id()])?;
+                }
+            }
+            tx.execute_batch("PRAGMA user_version = 19;")?;
+            tx.commit()?;
         }
         Ok(())
     }
@@ -622,7 +641,7 @@ pub enum Slice {
 
 impl Slice {
     /// Varsayılan sıra; kullanım ve doluluk bu sırayı değiştirir.
-    pub const ALL: [Slice; 18] = [
+    pub const ALL: [Slice; 19] = [
         Slice::Recent,
         Slice::Project,
         Slice::Pinned,
@@ -638,6 +657,7 @@ impl Slice {
         Slice::Category(Category::Color),
         Slice::Category(Category::Json),
         Slice::Category(Category::Path),
+        Slice::Category(Category::Ip),
         Slice::Category(Category::Number),
         Slice::Category(Category::Date),
         Slice::Topics,
@@ -1091,6 +1111,27 @@ mod tests {
         let rows = s.by_slice(Slice::Category(Category::Link), 10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].category, Some(Category::Link));
+    }
+
+    #[test]
+    fn upgrading_from_v18_moves_ip_addresses_out_of_numbers() {
+        let s = store();
+        s.conn
+            .execute_batch(
+                "INSERT INTO items (hash, kind, plain, size_bytes, created_at_ms, last_used_at_ms, category)
+                 VALUES (x'01', 'text', '192.168.1.1', 11, 1, 1, 'number'),
+                        (x'02', 'text', '2001:db8::1', 11, 2, 2, NULL),
+                        (x'03', 'text', '3.14', 4, 3, 3, 'number'),
+                        (x'04', 'text', '10.0.0.1 notu', 13, 4, 4, NULL);
+                 PRAGMA user_version = 18;",
+            )
+            .unwrap();
+        s.migrate(18).unwrap();
+        let ip = s.by_slice(Slice::Category(Category::Ip), 10).unwrap();
+        assert_eq!(ids(&ip), ["2001:db8::1", "192.168.1.1"]);
+        assert_eq!(ids(&s.by_slice(Slice::Category(Category::Number), 10).unwrap()), ["3.14"]);
+        let version: i32 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 19);
     }
 
     #[test]

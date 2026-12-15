@@ -1925,6 +1925,7 @@
     path: "Paths",
     number: "Numbers",
     date: "Dates",
+    ip: "IP addresses",
   };
 
   function timeOf(ms: number) {

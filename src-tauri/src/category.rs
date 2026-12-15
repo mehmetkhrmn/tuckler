@@ -15,6 +15,8 @@ pub enum Category {
     Path,
     Number,
     Date,
+    /// IPv4 ya da IPv6 adresi; port (`:8080`) ve ağ öneki (`/24`) olabilir.
+    Ip,
     /// Ekran görüntüsü: boyutu bir ekran çözünürlüğüne uyar ya da ekran alıntı aracından gelir.
     Screenshot,
     /// Ekran görüntüsü olmayan resim.
@@ -22,7 +24,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 11] = [
+    pub const ALL: [Category; 12] = [
         Category::Link,
         Category::Email,
         Category::Phone,
@@ -32,6 +34,7 @@ impl Category {
         Category::Path,
         Category::Number,
         Category::Date,
+        Category::Ip,
         Category::Screenshot,
         Category::Photo,
     ];
@@ -47,6 +50,7 @@ impl Category {
             Category::Path => "path",
             Category::Number => "number",
             Category::Date => "date",
+            Category::Ip => "ip",
             Category::Screenshot => "screenshot",
             Category::Photo => "photo",
         }
@@ -71,11 +75,13 @@ pub fn classify(text: &str, path_exists: impl Fn(&str) -> bool) -> Option<Catego
     if t.contains(['\n', '\r']) {
         return None;
     }
-    let checks: [(Category, fn(&str) -> bool); 7] = [
+    let checks: [(Category, fn(&str) -> bool); 8] = [
         (Category::Iban, is_iban),
         (Category::Link, is_link),
         (Category::Email, is_email),
         (Category::Color, is_color),
+        // Tarih ve sayıdan önce: 192.168.1.1 bir sayı gibi de okunabilir.
+        (Category::Ip, is_ip),
         (Category::Date, is_date),
         (Category::Phone, is_phone),
         (Category::Number, is_number),
@@ -294,6 +300,37 @@ const TR_MONTHS: [&str; 12] = [
     "ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık",
 ];
 
+/// IPv4 (192.168.1.1, isteğe bağlı :port ya da /önek) veya IPv6 (2001:db8::1,
+/// isteğe bağlı /önek; port ancak köşeli parantezle: [2001:db8::1]:443).
+/// Ayrıştırmayı standart kitaplık yapar: baştaki sıfırlı (192.168.01.1) ve 255'i
+/// aşan parçalar reddedilir. Tek başına "::" adres sayılmaz.
+pub fn is_ip(t: &str) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let port_ok = |p: &str| p.parse::<u16>().is_ok_and(|n| n > 0);
+    let prefix_ok = |p: &str, max: u8| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok_and(|n| n <= max);
+    let v6 = |a: &str| a != "::" && a.parse::<Ipv6Addr>().is_ok();
+
+    if let Some(rest) = t.strip_prefix('[') {
+        let Some((addr, after)) = rest.split_once(']') else { return false };
+        return v6(addr) && (after.is_empty() || after.strip_prefix(':').is_some_and(port_ok));
+    }
+    let (addr, prefix) = match t.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (t, None),
+    };
+    if addr.matches(':').count() >= 2 {
+        return v6(addr) && prefix.is_none_or(|p| prefix_ok(p, 128));
+    }
+    let (host, port) = match addr.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (addr, None),
+    };
+    if prefix.is_some() && port.is_some() {
+        return false;
+    }
+    host.parse::<Ipv4Addr>().is_ok() && port.is_none_or(port_ok) && prefix.is_none_or(|p| prefix_ok(p, 32))
+}
+
 fn is_date(t: &str) -> bool {
     let (date, time) = match t.split_once(['T', ' ']) {
         // "12 Mart 2024" boşluk içerir; önce onu dene.
@@ -478,6 +515,49 @@ mod tests {
 
     fn c(t: &str) -> Option<Category> {
         classify(t, |_| false)
+    }
+
+    #[test]
+    fn ip_addresses() {
+        for t in [
+            "192.168.1.1",
+            " 10.0.0.254 ",
+            "8.8.8.8",
+            "0.0.0.0",
+            "255.255.255.255",
+            "192.168.1.10:8080",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "::1",
+            "2001:db8::1",
+            "fe80::1ff:fe23:4567:890a",
+            "2001:0db8:85a3:0000:0000:8a2e:0370:7334",
+            "2001:db8::/32",
+            "[2001:db8::1]:443",
+            "::ffff:192.0.2.128",
+        ] {
+            assert_eq!(c(t), Some(Ip), "{t}");
+        }
+        for t in [
+            "256.1.1.1",
+            "192.168.1",
+            "192.168.01.1",
+            "1.2.3.4.5",
+            "192.168.1.1:99999",
+            "10.0.0.0/33",
+            "2001:db8::/129",
+            "::",
+            "12:30",
+            "12:30:45",
+            "3.14",
+            "1.234.567",
+            "abc::def::1",
+        ] {
+            assert_ne!(c(t), Some(Ip), "{t}");
+        }
+        // Bir adresi içeren bağlantı hâlâ bağlantıdır.
+        assert_eq!(c("http://192.168.1.1/admin"), Some(Link));
+        assert_eq!(Category::from_id("ip"), Some(Ip));
     }
 
     #[test]

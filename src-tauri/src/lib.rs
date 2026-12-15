@@ -1552,6 +1552,7 @@ pub fn toast_label(summary: &ClipSummary) -> &'static str {
         Some("path") => "Paths",
         Some("number") => "Numbers",
         Some("date") => "Dates",
+        Some("ip") => "IP addresses",
         _ => match summary.kind.as_str() {
             "image" => "Images",
             "files" => "Files",

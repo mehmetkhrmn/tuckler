@@ -56,6 +56,7 @@ fn kind_of(word: &str) -> Option<Slice> {
         "path" | "yol" => Slice::Category(Category::Path),
         "number" | "sayı" | "sayi" => Slice::Category(Category::Number),
         "date" | "tarih" => Slice::Category(Category::Date),
+        "ip" => Slice::Category(Category::Ip),
         "screenshot" | "ekran" => Slice::Category(Category::Screenshot),
         "photo" | "foto" | "fotoğraf" | "fotograf" => Slice::Category(Category::Photo),
         _ => return None,
@@ -173,6 +174,15 @@ mod tests {
         let (rest, f) = p("type:banana");
         assert_eq!(rest, "type:banana");
         assert!(f.is_empty());
+    }
+
+    #[test]
+    fn ip_type_word() {
+        let (rest, f) = p("type:ip 192.168");
+        assert_eq!(rest, "192.168");
+        assert_eq!(f.kind, Some(Slice::Category(Category::Ip)));
+        let (_, f) = p("tür:ip");
+        assert_eq!(f.kind, Some(Slice::Category(Category::Ip)));
     }
 
     #[test]

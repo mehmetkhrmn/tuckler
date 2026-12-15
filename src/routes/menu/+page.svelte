@@ -50,6 +50,7 @@
     path: "Paths",
     number: "Numbers",
     date: "Dates",
+    ip: "IP addresses",
   };
 
   const CATEGORY_LABELS: Record<string, string> = {
@@ -62,6 +63,7 @@
     path: "Path",
     number: "Number",
     date: "Date",
+    ip: "IP address",
     screenshot: "Screenshot",
     photo: "Photo",
   };
