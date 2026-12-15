@@ -530,7 +530,8 @@ impl Store {
         Ok(())
     }
 
-    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk, etkin proje ikinci; sonra dolu
+    /// Dilimlerin çemberdeki sırası: "Son kopyalananlar" hep ilk, "Konular" hep ikinci (ilk
+    /// sayfada kalsın diye); sonra dolu
     /// dilimler en çok kullanılandan aza, boş dilimler en sonda. Eşitlikte
     /// varsayılan sıra korunur. Çember bunu 8'lik sayfalar halinde gösterir.
     pub fn slice_order(&self) -> Result<Vec<Slice>> {
@@ -545,7 +546,7 @@ impl Store {
         let mut rest: Vec<Slice> = self
             .all_slices()?
             .into_iter()
-            .filter(|s| !matches!(s, Slice::Recent | Slice::Project))
+            .filter(|s| !matches!(s, Slice::Recent | Slice::Project | Slice::Topics))
             .collect();
         // sort_by_key kararlıdır: eşit anahtarda ALL sırası kalır.
         rest.sort_by_key(|s| {
@@ -553,7 +554,7 @@ impl Store {
             (empty, std::cmp::Reverse(uses.get(&s.id()).copied().unwrap_or(0)))
         });
         // Ayrı bir proje dilimi yok: bütün dilimler zaten etkin projenin.
-        let mut order = vec![Slice::Recent];
+        let mut order = vec![Slice::Recent, Slice::Topics];
         order.extend(rest);
         Ok(order)
     }
@@ -644,6 +645,7 @@ impl Slice {
     pub const ALL: [Slice; 19] = [
         Slice::Recent,
         Slice::Project,
+        Slice::Topics,
         Slice::Pinned,
         Slice::Text,
         Slice::Category(Category::Link),
@@ -660,7 +662,6 @@ impl Slice {
         Slice::Category(Category::Ip),
         Slice::Category(Category::Number),
         Slice::Category(Category::Date),
-        Slice::Topics,
     ];
 
     pub fn id(self) -> String {
@@ -1001,7 +1002,23 @@ mod tests {
         s.note_slice_use(link).unwrap();
         s.note_slice_use(Slice::Recent).unwrap();
         // Hepsi boşken yalnızca kullanım sayısı belirler.
-        assert_eq!(s.slice_order().unwrap()[..5], [Slice::Recent, Slice::Files, link, Slice::Pinned, Slice::Text]);
+        assert_eq!(
+            s.slice_order().unwrap()[..6],
+            [Slice::Recent, Slice::Topics, Slice::Files, link, Slice::Pinned, Slice::Text]
+        );
+    }
+
+    #[test]
+    fn topics_stay_on_the_first_page() {
+        let mut s = store();
+        for _ in 0..5 {
+            s.note_slice_use(Slice::Files).unwrap();
+        }
+        s.record(&text_item("info@tuckler.app", at(1))).unwrap();
+        let order = s.slice_order().unwrap();
+        // Boş ve hiç kullanılmamış olsa da Son kopyalananların hemen ardından gelir.
+        assert_eq!(order[..2], [Slice::Recent, Slice::Topics]);
+        assert_eq!(order.iter().filter(|x| **x == Slice::Topics).count(), 1);
     }
 
     #[test]
@@ -1011,8 +1028,11 @@ mod tests {
         s.record(&text_item("info@tuckler.app", at(1))).unwrap();
         s.record(&text_item("selam", at(2))).unwrap();
         let order = s.slice_order().unwrap();
-        // Recent sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
-        assert_eq!(order[..4], [Slice::Recent, Slice::Text, Slice::Category(Category::Email), Slice::Files]);
+        // Recent ve Topics sabit; dolu olanlar Text, Email. Kullanılmış ama boş Files onlardan sonra.
+        assert_eq!(
+            order[..5],
+            [Slice::Recent, Slice::Topics, Slice::Text, Slice::Category(Category::Email), Slice::Files]
+        );
         assert_eq!(order.len(), Slice::ALL.len() - 1);
     }
 

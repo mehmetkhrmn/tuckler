@@ -3086,7 +3086,8 @@ mod tests {
         let slices = slices_in_order(&store).unwrap();
         let si = |id: &str, count| SliceInfo { id: id.into(), count, name: None };
         assert_eq!(slices[0], si("recent", 2));
-        assert_eq!(slices[1], si("link", 1));
+        assert_eq!(slices[1], si("topics", 0));
+        assert_eq!(slices[2], si("link", 1));
         assert!(!slices.iter().any(|s| s.id == "project"));
         assert!(slices.iter().any(|s| *s == si("files", 0)));
         assert!(parse_slice("nope").is_err());
