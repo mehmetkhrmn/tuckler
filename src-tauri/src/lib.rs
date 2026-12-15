@@ -9,6 +9,7 @@ pub mod glass;
 pub mod fuzzy;
 pub mod hotkey;
 pub mod image_export;
+pub mod qr;
 pub mod i18n;
 pub mod keystore;
 #[cfg(windows)]
@@ -2007,6 +2008,27 @@ fn image_bmp(store: &Store, id: i64) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Önizleme › QR kod: metin ya da dosya yolu kopyasının QR kodu (SVG). Kasa kayıtları gösterilmez.
+#[tauri::command]
+fn item_qr(id: i64, state: tauri::State<'_, StoreState>) -> Result<String, String> {
+    let text = item_text(id, state)?.ok_or("this copy has no text")?;
+    qr::svg(&text)
+}
+
+/// Sağ tık › QR kodu oku: görseldeki QR kodların metni panoya gider (birden çoksa alt alta).
+#[tauri::command]
+async fn read_qr(id: i64, state: tauri::State<'_, StoreState>) -> Result<String, String> {
+    let bmp = image_bmp(&*lock(&state)?, id)?;
+    let found = qr::read(&bmp);
+    if found.is_empty() {
+        return Err("no QR code found".into());
+    }
+    let text = found.join("\n");
+    paste::write_clipboard(&watcher::ClipContent::Text { plain: text.clone(), html: None, rtf: None })
+        .map_err(|e| e.to_string())?;
+    Ok(text)
+}
+
 /// Önizleme › Kaydet: görsel PNG ya da JPG dosyası olur (biçim uzantıdan), isteğe bağlı küçültülür.
 #[tauri::command]
 async fn save_image(id: i64, path: String, percent: u32, state: tauri::State<'_, StoreState>) -> Result<(), String> {
@@ -2688,6 +2710,8 @@ pub fn run() {
             save_image,
             copy_image_resized,
             drag_item,
+            item_qr,
+            read_qr,
             clear_unpinned,
             edit_item,
             start_paste_queue,

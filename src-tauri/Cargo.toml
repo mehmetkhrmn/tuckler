@@ -32,6 +32,8 @@ tauri-plugin-dialog = "2"
 regex = "1"
 unicode-normalization = "0.1"
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
+rqrr = { version = "0.11.0", default-features = false }
 
 # Pano erişimi yalnızca Windows'ta (hedef platform: Windows 11).
 [target.'cfg(windows)'.dependencies]

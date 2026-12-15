@@ -523,6 +523,14 @@ const dict: Record<string, string> = {
   "Delete the category “{name}”?": "“{name}” kategorisi silinsin mi?",
   "The category is removed. The copies in it are not deleted.": "Kategori kaldırılır. İçindeki kopyalar silinmez.",
   "Delete category": "Kategoriyi sil",
+  "QR code read and copied: {text}": "QR kod okundu ve kopyalandı: {text}",
+  "No QR code was found in this image.": "Bu görselde QR kod bulunamadı.",
+  "This copy is too long for a QR code.": "Bu kopya QR kod için çok uzun.",
+  "Read QR code": "QR kodu oku",
+  "Show as QR code": "QR kod olarak göster",
+  "QR code": "QR kod",
+  "Scan it with a phone camera. Nothing leaves this computer.": "Telefon kamerasıyla okutun. Hiçbir şey bu bilgisayardan çıkmaz.",
+  "Show text": "Metni göster",
 };
 
 export default dict;

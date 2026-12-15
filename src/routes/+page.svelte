@@ -398,6 +398,8 @@
     image: string | null;
     size: [number, number] | null;
     percent: number;
+    /// Gösteriliyorsa metnin QR kodu (SVG; yalnızca kareler, metin yok).
+    qr: string | null;
   } | null>(null);
   // Sürükleme: basılan satır ve başlangıç noktası; birkaç piksel kayınca sürükleme başlar.
   let dragFrom: { id: number; x: number; y: number } | null = null;
@@ -1246,6 +1248,8 @@
     if (m.includes("not a calculation")) return t("This copy is not a calculation.");
     if (m.includes("has no formatting")) return t("This copy has no formatting to turn into Markdown.");
     if (m.includes("Choose a .png or .jpg")) return t("Choose a .png or .jpg file name.");
+    if (m.includes("no QR code found")) return t("No QR code was found in this image.");
+    if (m.includes("too long for a QR code")) return t("This copy is too long for a QR code.");
     return m;
   }
 
@@ -1347,13 +1351,44 @@
     preview = null;
   }
 
+  async function toggleQr() {
+    if (!preview) return;
+    if (preview.qr) {
+      preview.qr = null;
+      return;
+    }
+    const id = preview.id;
+    try {
+      const svg = await invoke<string>("item_qr", { id });
+      if (preview?.id === id) preview.qr = svg;
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function showQr(id: number) {
+    await openPreview(id);
+    await toggleQr();
+  }
+
+  async function readQr(item: number) {
+    picker = null;
+    try {
+      const text = await invoke<string>("read_qr", { id: item });
+      flashCopied(item);
+      say(t("QR code read and copied: {text}", { text: text.length > 60 ? text.slice(0, 60) + "…" : text }));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
   async function openPreview(id: number) {
     picker = null;
     const item = items.find((x) => x.id === id);
     if (!item) return;
     closePreview();
     cursor = id;
-    preview = { id, text: null, image: null, size: null, percent: 100 };
+    preview = { id, text: null, image: null, size: null, percent: 100, qr: null };
     try {
       if (item.kind === "image") {
         const buf = await invoke<ArrayBuffer>("pin_image", { id });
@@ -3006,9 +3041,13 @@
           {#if pi.kind === "files" || pi.category === "path"}
             <button role="menuitem" onclick={menu(() => reveal(pi.id))}>{t("Show in folder")}</button>
           {/if}
+          {#if pi.kind !== "image" && !pi.vault}
+            <button role="menuitem" onclick={menu(() => showQr(pi.id))}>{t("Show as QR code")}</button>
+          {/if}
           {#if pi.kind === "image"}
             <button role="menuitem" onclick={menu(() => openPreview(pi.id))}>{t("Save or resize…")}</button>
             <button role="menuitem" onclick={menu(() => copyImageText(pi.id))}>{t("Copy text in image")}</button>
+            <button role="menuitem" onclick={menu(() => readQr(pi.id))}>{t("Read QR code")}</button>
             <button role="menuitem" onclick={menu(() => pinToScreen(pi.id))}>{t("Pin to screen")}</button>
           {/if}
           {#if pi.kind !== "image" && !pi.vault}
@@ -3105,6 +3144,10 @@
           {/if}
         {:else if pv?.vault}
           <p class="meta">{t("Password in the vault; copying asks Windows Hello or your PIN")}</p>
+        {:else if preview.qr}
+          <!-- Arka uçta üretilen SVG: yalnızca kareler, kopyanın metni içinde yok. -->
+          <div class="pv-qr" role="img" aria-label={t("QR code")}>{@html preview.qr}</div>
+          <p class="meta pv-qr-note">{t("Scan it with a phone camera. Nothing leaves this computer.")}</p>
         {:else}
           <pre class="pv-text">{preview.text ?? pv?.preview ?? ""}</pre>
           {#if preview.text !== null}
@@ -3126,6 +3169,9 @@
             </label>
             <button onclick={saveImage}>{t("Save as PNG / JPG…")}</button>
             {#if preview.percent < 100}<button onclick={copySmaller}>{t("Copy smaller")}</button>{/if}
+          {/if}
+          {#if pv && pv.kind !== "image" && !pv.vault}
+            <button class:current={!!preview.qr} onclick={toggleQr}>{preview.qr ? t("Show text") : t("QR code")}</button>
           {/if}
           {#if pv && !pv.vault}<button onclick={() => editNote(pv.id)}>{pv.note ? t("Edit note…") : t("Add note…")}</button>{/if}
         </div>
@@ -3710,6 +3756,20 @@
     overflow: auto;
     max-height: 60vh;
     user-select: text;
+  }
+  .pv-qr {
+    align-self: center;
+    background: #fff;
+    padding: 8px;
+    border-radius: 8px;
+  }
+  .pv-qr :global(svg) {
+    display: block;
+    width: min(320px, 60vh);
+    height: auto;
+  }
+  .pv-qr-note {
+    text-align: center;
   }
   .pv-image {
     max-width: 100%;

@@ -523,6 +523,14 @@ const dict: Record<string, string> = {
   "Delete the category “{name}”?": "删除分类“{name}”？",
   "The category is removed. The copies in it are not deleted.": "分类会被移除。其中的复制不会删除。",
   "Delete category": "删除分类",
+  "QR code read and copied: {text}": "已读取并复制二维码：{text}",
+  "No QR code was found in this image.": "此图片中未找到二维码。",
+  "This copy is too long for a QR code.": "这条复制太长，无法生成二维码。",
+  "Read QR code": "读取二维码",
+  "Show as QR code": "显示为二维码",
+  "QR code": "二维码",
+  "Scan it with a phone camera. Nothing leaves this computer.": "用手机相机扫描。任何数据都不会离开这台电脑。",
+  "Show text": "显示文本",
 };
 
 export default dict;

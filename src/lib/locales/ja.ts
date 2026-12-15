@@ -523,6 +523,14 @@ const dict: Record<string, string> = {
   "Delete the category “{name}”?": "カテゴリ「{name}」を削除しますか？",
   "The category is removed. The copies in it are not deleted.": "カテゴリが削除されます。中のコピーは削除されません。",
   "Delete category": "カテゴリを削除",
+  "QR code read and copied: {text}": "QR コードを読み取りコピーしました: {text}",
+  "No QR code was found in this image.": "この画像に QR コードは見つかりませんでした。",
+  "This copy is too long for a QR code.": "このコピーは QR コードにするには長すぎます。",
+  "Read QR code": "QR コードを読み取る",
+  "Show as QR code": "QR コードで表示",
+  "QR code": "QR コード",
+  "Scan it with a phone camera. Nothing leaves this computer.": "スマートフォンのカメラで読み取ってください。データはこのパソコンから出ません。",
+  "Show text": "テキストを表示",
 };
 
 export default dict;

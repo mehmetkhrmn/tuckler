@@ -523,6 +523,14 @@ const dict: Record<string, string> = {
   "Delete the category “{name}”?": "Supprimer la catégorie « {name} » ?",
   "The category is removed. The copies in it are not deleted.": "La catégorie est retirée. Les copies qu'elle contient ne sont pas supprimées.",
   "Delete category": "Supprimer la catégorie",
+  "QR code read and copied: {text}": "QR code lu et copié : {text}",
+  "No QR code was found in this image.": "Aucun QR code trouvé dans cette image.",
+  "This copy is too long for a QR code.": "Cette copie est trop longue pour un QR code.",
+  "Read QR code": "Lire le QR code",
+  "Show as QR code": "Afficher en QR code",
+  "QR code": "QR code",
+  "Scan it with a phone camera. Nothing leaves this computer.": "Scannez-le avec l'appareil photo d'un téléphone. Rien ne quitte cet ordinateur.",
+  "Show text": "Afficher le texte",
 };
 
 export default dict;
