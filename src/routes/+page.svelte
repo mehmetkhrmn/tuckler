@@ -1366,6 +1366,36 @@
     }
   }
 
+  async function saveQr() {
+    if (!preview) return;
+    const id = preview.id;
+    const path = await save({
+      title: t("Save QR code"),
+      defaultPath: "QR code.png",
+      filters: [
+        { name: "PNG", extensions: ["png"] },
+        { name: "JPG", extensions: ["jpg", "jpeg"] },
+      ],
+    });
+    if (!path) return;
+    try {
+      await invoke("save_qr", { id, path });
+      say(t("QR code saved"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
+  async function copyQr() {
+    if (!preview) return;
+    try {
+      await invoke("copy_qr", { id: preview.id });
+      say(t("QR code copied as an image"));
+    } catch (e) {
+      say(reason(e));
+    }
+  }
+
   async function showQr(id: number) {
     await openPreview(id);
     await toggleQr();
@@ -3172,6 +3202,10 @@
           {/if}
           {#if pv && pv.kind !== "image" && !pv.vault}
             <button class:current={!!preview.qr} onclick={toggleQr}>{preview.qr ? t("Show text") : t("QR code")}</button>
+            {#if preview.qr}
+              <button onclick={saveQr}>{t("Save QR as PNG / JPG…")}</button>
+              <button onclick={copyQr}>{t("Copy QR as image")}</button>
+            {/if}
           {/if}
           {#if pv && !pv.vault}<button onclick={() => editNote(pv.id)}>{pv.note ? t("Edit note…") : t("Add note…")}</button>{/if}
         </div>

@@ -105,6 +105,10 @@
   color: #111;
 }
 :root:root[data-look="brutal"] nav {
+  gap: 4px;
+  padding: 4px;
+  /* Hap değil, sert köşeli çubuk; gösterge aynı köşeyle içinde kalır. */
+  border-radius: 8px;
   background: #fff;
   border: 2px solid #111;
   box-shadow: 4px 4px 0 #111;
@@ -112,10 +116,16 @@
 :root:root[data-look="brutal"] nav button {
   box-shadow: none;
   border: 0;
+  border-radius: 5px;
   color: #111;
   font-weight: 700;
 }
 :root:root[data-look="brutal"] .tab-ind {
+  /* Kenarlık genişliğe dahil: seçili sekmeyle aynı boyda, çubuktan taşmaz. */
+  box-sizing: border-box;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 5px;
   border: 2px solid #111;
 }
 :root:root[data-look="brutal"] .slice path {

@@ -2015,6 +2015,25 @@ fn item_qr(id: i64, state: tauri::State<'_, StoreState>) -> Result<String, Strin
     qr::svg(&text)
 }
 
+/// Önizleme › QR kodu kaydet: PNG ya da JPG (biçim uzantıdan).
+#[tauri::command]
+fn save_qr(id: i64, path: String, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let format = match image_export::Format::from_path(&path).ok_or("Choose a .png or .jpg file name")? {
+        image_export::Format::Png => image::ImageFormat::Png,
+        image_export::Format::Jpg => image::ImageFormat::Jpeg,
+    };
+    let text = item_text(id, state)?.ok_or("this copy has no text")?;
+    std::fs::write(&path, qr::encode(&text, format)?).map_err(|e| e.to_string())
+}
+
+/// Önizleme › QR kodu görsel olarak kopyala: yalnızca panoya gider, geçmişe eklenmez.
+#[tauri::command]
+fn copy_qr(id: i64, state: tauri::State<'_, StoreState>) -> Result<(), String> {
+    let text = item_text(id, state)?.ok_or("this copy has no text")?;
+    let bmp = qr::encode(&text, image::ImageFormat::Bmp)?;
+    paste::write_clipboard(&watcher::ClipContent::Image { bmp }).map_err(|e| e.to_string())
+}
+
 /// Sağ tık › QR kodu oku: görseldeki QR kodların metni panoya gider (birden çoksa alt alta).
 #[tauri::command]
 async fn read_qr(id: i64, state: tauri::State<'_, StoreState>) -> Result<String, String> {
@@ -2712,6 +2731,8 @@ pub fn run() {
             drag_item,
             item_qr,
             read_qr,
+            save_qr,
+            copy_qr,
             clear_unpinned,
             edit_item,
             start_paste_queue,

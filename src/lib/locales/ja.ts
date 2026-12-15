@@ -531,6 +531,11 @@ const dict: Record<string, string> = {
   "QR code": "QR コード",
   "Scan it with a phone camera. Nothing leaves this computer.": "スマートフォンのカメラで読み取ってください。データはこのパソコンから出ません。",
   "Show text": "テキストを表示",
+  "Save QR code": "QR コードを保存",
+  "QR code saved": "QR コードを保存しました",
+  "QR code copied as an image": "QR コードを画像としてコピーしました",
+  "Save QR as PNG / JPG…": "QR を PNG / JPG で保存…",
+  "Copy QR as image": "QR を画像としてコピー",
 };
 
 export default dict;

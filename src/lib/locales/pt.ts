@@ -531,6 +531,11 @@ const dict: Record<string, string> = {
   "QR code": "Código QR",
   "Scan it with a phone camera. Nothing leaves this computer.": "Escaneie com a câmera do celular. Nada sai deste computador.",
   "Show text": "Mostrar texto",
+  "Save QR code": "Salvar código QR",
+  "QR code saved": "Código QR salvo",
+  "QR code copied as an image": "Código QR copiado como imagem",
+  "Save QR as PNG / JPG…": "Salvar QR como PNG / JPG…",
+  "Copy QR as image": "Copiar QR como imagem",
 };
 
 export default dict;
