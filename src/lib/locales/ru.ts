@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "Копировать QR как изображение",
   "{count} default shortcuts removed.": "Удалено стандартных ярлыков: {count}.",
   "Bring back the default shortcuts": "Вернуть стандартные ярлыки",
+  "Welcome to Tuckler": "Добро пожаловать в Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler запоминает то, что вы копируете, чтобы потом это можно было вставить снова. Всё остаётся на этом компьютере в зашифрованном виде.",
+  "Open the quick menu": "Откройте быстрое меню",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "Нажмите и отпустите {hotkey} где угодно. Выберите копию, и она вставится в окно, в котором вы работали. Начните печатать, чтобы искать.",
+  "Your whole history": "Вся ваша история",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "В этом окне всё, что вы скопировали. Пробел открывает просмотр, Enter копирует, а правый клик показывает больше: «Копировать как», QR-код, заметки и проекты.",
+  "Keep what matters": "Сохраняйте важное",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "Закрепляйте копии, которые нужны часто. Сохраните текст, который печатаете снова и снова, как шаблон и вводите его имя в быстром меню.",
+  "Private by default": "Приватность по умолчанию",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "Пароли и ключи не сохраняются. Нажмите {incognito}, чтобы приостановить запись. Ctrl+S в быстром меню делает снимок экрана.",
+  "{n} of {total}": "{n} из {total}",
+  "Skip": "Пропустить",
+  "Next": "Далее",
+  "Get started": "Начать",
+  "Tutorial": "Обучение",
+  "Show the tutorial again": "Показать обучение снова",
 };
 
 export default dict;

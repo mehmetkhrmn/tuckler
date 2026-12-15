@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "QR'ı görsel olarak kopyala",
   "{count} default shortcuts removed.": "{count} varsayılan kısayol silindi.",
   "Bring back the default shortcuts": "Varsayılan kısayolları geri getir",
+  "Welcome to Tuckler": "Tuckler'a hoş geldin",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler kopyaladıklarını hatırlar, böylece onları sonra yeniden yapıştırabilirsin. Her şey bu bilgisayarda, şifreli olarak kalır.",
+  "Open the quick menu": "Hızlı menüyü aç",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "Herhangi bir yerde {hotkey} tuşlarına basıp bırak. Bir kopya seç; kullandığın pencereye yapıştırılır. Aramak için yazman yeterli.",
+  "Your whole history": "Tüm geçmişin",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "Bu pencere kopyaladığın her şeyi gösterir. Space önizlemeyi açar, Enter kopyalar, sağ tık ise daha fazlasını gösterir: Copy as, QR kod, notlar ve projeler.",
+  "Keep what matters": "Önemli olanı sakla",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "Sık kullandığın kopyaları sabitle. Tekrar tekrar yazdığın metni snippet olarak kaydet, sonra hızlı menüde adını yaz.",
+  "Private by default": "Varsayılan olarak gizli",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "Parolalar ve anahtarlar kaydedilmez. Kaydı duraklatmak için {incognito} tuşlarına bas. Hızlı menüde Ctrl+S ekran görüntüsü alır.",
+  "{n} of {total}": "{n} / {total}",
+  "Skip": "Geç",
+  "Next": "İleri",
+  "Get started": "Başla",
+  "Tutorial": "Tanıtım",
+  "Show the tutorial again": "Tanıtımı yeniden göster",
 };
 
 export default dict;

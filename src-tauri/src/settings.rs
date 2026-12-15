@@ -33,6 +33,7 @@ const RELATED_OFF: &str = "related_off";
 const LOOK: &str = "look";
 const MOTION: &str = "motion";
 const RING_DECOR: &str = "ring_decor";
+const TUTORIAL_SEEN: &str = "tutorial_seen";
 const SCREENSHOT_TOOL: &str = "screenshot_tool";
 const LOOK_COLORS: &str = "look_colors";
 const DISK_QUOTA_MB: &str = "disk_quota_mb";
@@ -378,6 +379,8 @@ pub struct Settings {
     pub vault_unlock: crate::vault::UnlockFor,
     /// Tuckler's windows are left out of screenshots, recordings and screen sharing.
     pub hide_from_capture: bool,
+    /// İlk açılıştaki kısa tanıtım görüldü ya da geçildi (Ayarlar'dan yeniden açılır).
+    pub tutorial_seen: bool,
     /// Interface language: "auto" (Windows display language) or a code from `i18n::LANGUAGES`.
     pub language: String,
     /// Menu and incognito shortcuts (OQ-98); sent to the UI as labels by lib.rs.
@@ -412,6 +415,7 @@ impl Default for Settings {
             vault_form: crate::vault::VaultForm::default(),
             vault_unlock: crate::vault::UnlockFor::default(),
             hide_from_capture: true,
+            tutorial_seen: false,
             language: crate::i18n::AUTO.into(),
             hotkeys: crate::hotkey::Bindings::default(),
         }
@@ -449,6 +453,7 @@ pub enum Change {
     VaultForm(crate::vault::VaultForm),
     VaultUnlock(crate::vault::UnlockFor),
     HideFromCapture(bool),
+    TutorialSeen(bool),
     Language(String),
     /// Encoded `hotkey::Binding` ("mods:3", "double:1", "combo:3:90").
     MenuHotkey(String),
@@ -555,6 +560,7 @@ pub fn load(store: &Store) -> StoreResult<Settings> {
         vault_form: store.setting(VAULT_FORM)?.as_deref().and_then(crate::vault::VaultForm::parse).unwrap_or_default(),
         vault_unlock: store.setting(VAULT_UNLOCK)?.as_deref().and_then(crate::vault::UnlockFor::parse).unwrap_or_default(),
         hide_from_capture: flag(store, HIDE_FROM_CAPTURE, true)?,
+        tutorial_seen: flag(store, TUTORIAL_SEEN, false)?,
         language: crate::i18n::normalize(store.setting(LANGUAGE)?.as_deref().unwrap_or("")).into(),
         hotkeys: load_hotkeys(store)?,
     })
@@ -641,6 +647,7 @@ pub fn apply(store: &Store, change: Change) -> StoreResult<()> {
         Change::VaultForm(f) => store.set_setting(VAULT_FORM, f.as_str()),
         Change::VaultUnlock(u) => store.set_setting(VAULT_UNLOCK, u.as_str()),
         Change::HideFromCapture(b) => store.set_setting(HIDE_FROM_CAPTURE, on(b)),
+        Change::TutorialSeen(b) => store.set_setting(TUTORIAL_SEEN, on(b)),
         Change::Language(l) => store.set_setting(LANGUAGE, crate::i18n::normalize(&l)),
         Change::MenuHotkey(c) => set_hotkey(store, MENU_HOTKEY, &c),
         Change::IncognitoHotkey(c) => set_hotkey(store, INCOGNITO_HOTKEY, &c),
@@ -768,6 +775,7 @@ mod tests {
                 vault_form: crate::vault::VaultForm::Encrypted,
                 vault_unlock: crate::vault::UnlockFor::EveryTime,
                 hide_from_capture: true,
+                tutorial_seen: false,
                 language: "auto".into(),
                 hotkeys: crate::hotkey::Bindings::default(),
             });
@@ -779,6 +787,8 @@ mod tests {
         apply(&s, Change::RingDecor(false)).unwrap();
         let decor = load(&s).unwrap();
         assert!(!decor.ring_decor);
+        apply(&s, Change::TutorialSeen(true)).unwrap();
+        assert!(load(&s).unwrap().tutorial_seen);
         apply(&s, Change::LookColor(LookColor { look: Look::Terminal, color: Some("#FFB000".into()) })).unwrap();
         apply(&s, Change::LookColor(LookColor { look: Look::Glass, color: Some("#ff0000".into()) })).unwrap();
         apply(&s, Change::LookColor(LookColor { look: Look::Paper, color: Some("red".into()) })).unwrap();

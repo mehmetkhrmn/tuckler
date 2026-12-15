@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "QR を画像としてコピー",
   "{count} default shortcuts removed.": "既定のショートカットを {count} 件削除しました。",
   "Bring back the default shortcuts": "既定のショートカットを元に戻す",
+  "Welcome to Tuckler": "Tuckler へようこそ",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler はコピーした内容を覚えているので、あとでもう一度貼り付けられます。すべてこのコンピューターに暗号化して保存されます。",
+  "Open the quick menu": "クイックメニューを開く",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "どこでも {hotkey} を押して離します。コピーを選ぶと、使っていたウィンドウに貼り付けられます。入力すると検索できます。",
+  "Your whole history": "履歴のすべて",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "このウィンドウにはコピーしたものがすべて表示されます。Space でプレビュー、Enter でコピー、右クリックでさらに：形式を指定してコピー、QR コード、メモ、プロジェクト。",
+  "Keep what matters": "大事なものを残す",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "よく使うコピーはピン留めしましょう。何度も入力するテキストはスニペットとして保存し、クイックメニューで名前を入力します。",
+  "Private by default": "最初からプライバシー重視",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "パスワードやキーは保存されません。{incognito} で記録を一時停止できます。クイックメニューで Ctrl+S を押すとスクリーンショットを撮れます。",
+  "{n} of {total}": "{n} / {total}",
+  "Skip": "スキップ",
+  "Next": "次へ",
+  "Get started": "はじめる",
+  "Tutorial": "チュートリアル",
+  "Show the tutorial again": "チュートリアルをもう一度見る",
 };
 
 export default dict;

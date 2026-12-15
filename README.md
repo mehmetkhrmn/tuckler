@@ -6,36 +6,88 @@ Tuckler keeps what you copy in an encrypted local database and brings it back wi
 
 Built with Rust, Tauri 2 and Svelte 5.
 
+![Tuckler's main window with the clipboard history](docs/screenshots/main.png)
+
+## Getting started
+
+The first time Tuckler opens, a short tour walks through the basics. You can see it again from Settings › General › Tutorial.
+
+1. **Copy as usual.** Tuckler remembers what you copy. Everything stays on this computer, encrypted.
+2. **Open the quick menu.** Press and release Ctrl+Alt anywhere. Pick a copy and it is pasted into the window you were using. Type to search.
+3. **Browse your whole history.** In the main window, Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.
+4. **Keep what matters.** Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.
+5. **Stay private.** Passwords and keys are not saved. Ctrl+Alt+Z pauses recording, and Ctrl+S in the quick menu takes a screenshot.
+
 ## Features
 
+### History and the quick menu
+
 - **Clipboard history:** text, files and images, with the source app. Duplicates are merged, and a disk quota removes the oldest unpinned items first.
-- **Quick menu:** opened with a global shortcut (Ctrl+Alt by default, or your own combination).
+- **Quick menu:** opened with a global shortcut (Ctrl+Alt by default, or your own combination), as a ring or a list.
   - Search history, then paste into the window you came from. Search forgives typos and missing letters.
-  - Run app shortcuts from the same search box (type `calc` and press Enter).
+  - Narrow a search with filters such as `app:chrome`, `type:image`, `today` or `last 7 days` (Turkish words work too).
+  - Run app shortcuts from the same search box (type `calc` and press Enter, or `>` to list them). The defaults can be renamed, turned off or removed, and you can add your own.
+<p align="center"><img src="docs/screenshots/menu.png" width="360" alt="The quick menu as a ring"></p>
+
+- **Paste by number:** Ctrl+Alt+1…9 pastes one of your nine most recent copies without opening the menu.
+- **Paste queue:** select several copies and paste them one after another with each Ctrl+V.
+- **Plain text where you want it:** paste without formatting everywhere, or only into the apps you list.
+
+### Working with a copy
+
+- **Preview:** Space opens the full text or image; A/D or the arrow keys move to the previous or next copy.
+- **Edit and notes:** change a copy's text, or add a short note that is also searchable.
+- **Copy as:** upper or lower case, a single line, JSON and more, plus developer transforms: Base64, URL encoding, camelCase / snake_case / kebab-case, SHA-256, HTML to Markdown and the result of a calculation. Colours, dates and numbers can be copied in other formats.
+- **Images:** save as PNG or JPG, copy at a smaller size, or drag a copy out into another app. Copied images paste into browsers as well (Google image search, Lens).
+- **QR codes:** show a text copy as a QR code to scan with a phone, save it or copy it as an image, and read the QR code inside a copied image.
+- **Clean links:** tracking parts such as `utm_source` and `fbclid` are dropped when a link is copied or pasted.
+- **Related copies:** copies made in the same tab, pasted and copied again, or sharing a number, email or IBAN are linked, so one leads to the others.
+
+<p align="center"><img src="docs/screenshots/qr.png" width="560" alt="A copy shown as a QR code in the preview"></p>
+
+### Organising
+
 - **Smart categories:** links, emails, colours, code, addresses, numbers and more are detected automatically. You can add your own categories with rules, and Tuckler suggests them from examples.
 - **Topics:** a small on-device model (about 10 MB, 10–20 µs per short copy) labels plain text by what it is about: work, shopping, money, travel, health, education, tech, food, news, personal messages, or an AI prompt.
   - When it is unsure, the toast asks; your answer teaches the model, and what it learns stays in the encrypted database.
   - Besides letter patterns, it uses word-meaning vectors (cut down from Model2Vec's potion-multilingual-128M), so "migraine" and "baş ağrısı" land near each other.
   - It picks the right topic for about 95% of sentences in the MASSIVE test set, and for about 85% of new hand-written sentences unlike its training text. When it saves a label, that label is almost always right; when it is unsure, it asks or stays quiet.
-- **Projects:** tag everything you copy while a project is active, and switch projects from the toast.
+- **Projects:** each with its own colour, emoji and apps whose copies go to it automatically. Everything you copy while a project is active is tagged with it, and you can switch projects from the toast.
 - **Snippets:** frequently used text under a short name, with variables such as the date, the clipboard, your user name, a random ID and where the caret should land.
   - Type the name in the menu to paste it.
   - `{date}`, `{time}` and `{clipboard}` are filled in when it is pasted.
 - **Image text:** text in copied images is read with Windows OCR and becomes searchable.
-- **Privacy:**
+
+### Screenshots
+
+- **Screenshot tool:** Ctrl+S in the menu captures the screen under the cursor (or opens the Windows Snipping Tool if you prefer it).
+  - Select a region, hide parts by pixelating, blacking out or blurring them, and draw with a pen, arrows, boxes and text.
+  - Keys: 1–6 pick a tool, X the eraser, S select, Z undo, C redo, Enter to finish.
+  - The uncensored original stays in memory only; it is never written to disk, history or the clipboard.
+
+### Privacy and safety
+
+- **Secrets:**
   - Passwords and API keys copied by hand are detected and not saved unless you choose to. Sensitive items you keep expire on their own.
   - Content that password managers mark as private, and copies from apps you exclude, are ignored.
-  - Incognito mode (Ctrl+Alt+Z) pauses recording.
+  - Incognito mode (Ctrl+Alt+Z, or from the tray menu) pauses recording.
   - Tuckler's windows are hidden from screen capture and screen sharing.
 - **Vault:** secrets sealed with Windows DPAPI.
   - Opened only after Windows Hello or a Tuckler PIN.
   - Values are pasted directly and never sent to the interface.
 - **Encryption at rest:** the history database uses SQLCipher. Its key is kept in Windows Credential Manager.
   - A recovery key is shown at first start. If Windows is reinstalled, it opens the history again.
-- **Nine looks:** Glass, Black, Neo-brutalism, Clay, Terminal, Aurora, Paper, Anime and Classic. Glass turns solid when Windows transparency effects are off.
+- **Encrypted backups:** export the whole history to a separate encrypted file and restore it later with the recovery key.
+- **Careful with deletes:** clearing unpinned copies, deleting several at once or restoring a backup asks first in a window that says what will happen.
+
+### Looks and languages
+
+- **Eleven looks:** Glass, Black, Neo-brutalism, Clay, Terminal, Aurora, Paper, Anime, Arcade, Blocks and Classic. Several have a choice of colour. Glass turns solid when Windows transparency effects are off.
+![The eleven looks side by side](docs/screenshots/looks.png)
+
 - **Animation styles:** each look has its own kinds of movement (for example Mist for Glass, Typewriter for Terminal, Page flip for Paper), or none. Nothing moves when Windows animation effects are off.
-- **Projects:** each with its own colour, emoji and apps whose copies go to it automatically.
 - **10 interface languages:** English, Turkish, German, Spanish, French, Portuguese, Russian, Chinese, Japanese and Arabic.
+- **Tray menu:** open Copies, Snippets, Projects or Settings directly, turn incognito mode on or off, or quit.
 
 ## Performance
 

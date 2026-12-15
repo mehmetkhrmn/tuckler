@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "نسخ رمز QR كصورة",
   "{count} default shortcuts removed.": "تمت إزالة {count} من الاختصارات الافتراضية.",
   "Bring back the default shortcuts": "استعادة الاختصارات الافتراضية",
+  "Welcome to Tuckler": "مرحبًا بك في Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "يتذكر Tuckler ما تنسخه لتتمكن من لصقه مجددًا لاحقًا. يبقى كل شيء على هذا الحاسوب، مشفّرًا.",
+  "Open the quick menu": "افتح القائمة السريعة",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "اضغط {hotkey} ثم اتركه في أي مكان. اختر نسخة فتُلصق في النافذة التي كنت تستخدمها. اكتب للبحث.",
+  "Your whole history": "سجلّك كاملًا",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "تعرض هذه النافذة كل ما نسخته. يفتح مفتاح المسافة معاينة، ويقوم Enter بالنسخ، ويعرض النقر بالزر الأيمن المزيد: النسخ بتنسيق، ورمز QR، والملاحظات، والمشاريع.",
+  "Keep what matters": "احتفظ بما يهمّك",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "ثبّت النسخ التي تحتاجها كثيرًا. احفظ النص الذي تكتبه مرارًا كمقتطف، ثم اكتب اسمه في القائمة السريعة.",
+  "Private by default": "خصوصية افتراضيًا",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "لا تُحفظ كلمات المرور والمفاتيح. اضغط {incognito} لإيقاف التسجيل مؤقتًا. يلتقط Ctrl+S في القائمة السريعة صورة للشاشة.",
+  "{n} of {total}": "{n} من {total}",
+  "Skip": "تخطٍّ",
+  "Next": "التالي",
+  "Get started": "ابدأ",
+  "Tutorial": "جولة تعريفية",
+  "Show the tutorial again": "عرض الجولة التعريفية مجددًا",
 };
 
 export default dict;

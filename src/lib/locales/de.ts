@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "QR als Bild kopieren",
   "{count} default shortcuts removed.": "{count} Standardverknüpfungen entfernt.",
   "Bring back the default shortcuts": "Standardverknüpfungen wiederherstellen",
+  "Welcome to Tuckler": "Willkommen bei Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler merkt sich, was du kopierst, damit du es später wieder einfügen kannst. Alles bleibt verschlüsselt auf diesem Computer.",
+  "Open the quick menu": "Das Schnellmenü öffnen",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "Drücke irgendwo {hotkey} und lass wieder los. Wähle eine Kopie, und sie wird in das Fenster eingefügt, in dem du warst. Tippe, um zu suchen.",
+  "Your whole history": "Dein ganzer Verlauf",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "Dieses Fenster zeigt alles, was du kopiert hast. Leertaste öffnet eine Vorschau, Enter kopiert, und ein Rechtsklick zeigt mehr: Kopieren als, QR-Code, Notizen und Projekte.",
+  "Keep what matters": "Behalte, was zählt",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "Hefte Kopien an, die du oft brauchst. Speichere Text, den du immer wieder tippst, als Snippet und tippe dann seinen Namen im Schnellmenü.",
+  "Private by default": "Privat von Anfang an",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "Passwörter und Schlüssel werden nicht gespeichert. Drücke {incognito}, um die Aufnahme zu pausieren. Strg+S im Schnellmenü macht einen Screenshot.",
+  "{n} of {total}": "{n} von {total}",
+  "Skip": "Überspringen",
+  "Next": "Weiter",
+  "Get started": "Los geht's",
+  "Tutorial": "Einführung",
+  "Show the tutorial again": "Einführung erneut zeigen",
 };
 
 export default dict;

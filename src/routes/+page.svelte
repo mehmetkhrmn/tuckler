@@ -136,6 +136,7 @@
     vaultForm: "encrypted" | "token";
     vaultUnlock: "everyTime" | "oneMinute" | "fiveMinutes" | "fifteenMinutes";
     hideFromCapture: boolean;
+    tutorialSeen: boolean;
     ringDecor: boolean;
     lookColors: Record<string, string>;
     screenshotTool: "tuckler" | "windows";
@@ -612,6 +613,36 @@
     } catch (e) {
       recoveryNote = String(e);
     }
+  }
+
+  // İlk açılıştaki kısa tanıtım: birkaç kart, sırayla. Kurtarma anahtarı penceresinden
+  // sonra görünür; bitince ya da geçilince bir daha açılmaz (Ayarlar'dan yeniden açılır).
+  let tour = $state<number | null>(null);
+  const TOUR: [string, string][] = [
+    ["Welcome to Tuckler", "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted."],
+    ["Open the quick menu", "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search."],
+    ["Your whole history", "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects."],
+    ["Keep what matters", "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu."],
+    ["Private by default", "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot."],
+  ];
+
+  function tourText(text: string): string {
+    return t(text, { hotkey: info?.menuHotkey.label ?? "Ctrl+Alt", incognito: info?.incognitoHotkey.label ?? "Ctrl+Alt+Z" });
+  }
+
+  function endTour() {
+    tour = null;
+    if (info && !info.tutorialSeen) change("tutorialSeen", true);
+  }
+
+  function onTourKey(e: KeyboardEvent) {
+    if (tour === null) return;
+    if (e.key === "Escape") endTour();
+    // Enter odaktaki düğmeye kalır (İleri ya da Başla).
+    else if (e.key === "ArrowRight") tour < TOUR.length - 1 ? tour++ : endTour();
+    else if (e.key === "ArrowLeft" && tour > 0) tour--;
+    else return;
+    e.preventDefault();
   }
 
   async function confirmRecoverySaved() {
@@ -1506,7 +1537,7 @@
   /// Geçmiş listesinde: ↑↓ gezinir, Enter kopyalar, Space önizler, Delete siler.
   /// Arama kutusunda yazarken de ↓ ile listeye inilir, Enter ilk sonucu kopyalar.
   function onListKey(e: KeyboardEvent) {
-    if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox) return;
+    if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox || tour !== null) return;
     if (preview) {
       const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement;
       // A önceki, D sonraki (oklar gibi); Ctrl/Alt ile basılınca ya da bir alana yazarken değil.
@@ -1813,9 +1844,10 @@
       locked = true;
       return;
     }
-    loadSettings();
     loadHistory();
     if (status?.showKey) showRecoveryKey();
+    await loadSettings();
+    if (info && !info.tutorialSeen) tour = 0;
   });
 
   onDestroy(() => {
@@ -1948,6 +1980,7 @@
 <svelte:window
   onclick={() => (picker = null)}
   onkeydown={(e) => {
+    if (tour !== null && !recoveryKey) return onTourKey(e);
     if (e.key === "Escape" && (picker || linkFrom)) {
       picker = null;
       linkFrom = null;
@@ -2138,6 +2171,10 @@
         <div class="setting">
           <span class="label">{t(`Start with Windows`)}</span>
           {@render toggle(info.autostart, setAutostart, t("Start with Windows"))}
+        </div>
+        <div class="setting">
+          <span class="label">{t("Tutorial")}</span>
+          <button onclick={() => (tour = 0)}>{t("Show the tutorial again")}</button>
         </div>
       </section>
 
@@ -3334,6 +3371,34 @@
 </main>
 {/if}
 
+{#if tour !== null && !recoveryKey && !locked}
+  {@const [title, body] = TOUR[tour]}
+  <div class="ask-backdrop" role="presentation">
+    <div class="ask tour" role="dialog" aria-modal="true" aria-label={t(title)}>
+      <p class="tour-step">{t("{n} of {total}", { n: tour + 1, total: TOUR.length })}</p>
+      <h2>{t(title)}</h2>
+      <p class="note">{tourText(body)}</p>
+      <div class="tour-dots" aria-hidden="true">
+        {#each TOUR as _, i (i)}<span class:on={i === tour}></span>{/each}
+      </div>
+      <div class="row">
+        {#if tour < TOUR.length - 1}
+          <button onclick={endTour}>{t("Skip")}</button>
+          <span class="tour-gap"></span>
+          {#if tour > 0}<button onclick={() => tour !== null && tour--}>{t("Back")}</button>{/if}
+          <!-- svelte-ignore a11y_autofocus -->
+          <button class="primary" autofocus onclick={() => tour !== null && tour++}>{t("Next")}</button>
+        {:else}
+          <span class="tour-gap"></span>
+          <button onclick={() => tour !== null && tour--}>{t("Back")}</button>
+          <!-- svelte-ignore a11y_autofocus -->
+          <button class="primary" autofocus onclick={endTour}>{t("Get started")}</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if confirmBox}
   <!-- Kritik onay: ortada, ne olacağını anlatır; Vazgeç odakta başlar. -->
   <div
@@ -3645,6 +3710,32 @@
   .ask h2 {
     margin: 0;
     font-size: 15px;
+  }
+  .ask.tour {
+    width: min(420px, calc(100vw - 48px));
+  }
+  .tour-step {
+    margin: 0;
+    font-size: 12px;
+    opacity: 0.6;
+  }
+  .tour-dots {
+    display: flex;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  .tour-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.25;
+  }
+  .tour-dots span.on {
+    opacity: 0.9;
+  }
+  .tour-gap {
+    flex: 1;
   }
   .ask.recovery {
     max-width: 440px;

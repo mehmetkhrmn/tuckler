@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "将二维码复制为图片",
   "{count} default shortcuts removed.": "已删除 {count} 个默认快捷方式。",
   "Bring back the default shortcuts": "恢复默认快捷方式",
+  "Welcome to Tuckler": "欢迎使用 Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler 会记住你复制的内容，方便你之后再次粘贴。所有内容都加密保存在这台电脑上。",
+  "Open the quick menu": "打开快捷菜单",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "在任何地方按下并松开 {hotkey}。选择一条复制内容，它会粘贴到你刚才使用的窗口中。直接输入即可搜索。",
+  "Your whole history": "你的全部历史",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "此窗口显示你复制过的所有内容。空格键打开预览，Enter 复制，右键查看更多：复制为、二维码、备注和项目。",
+  "Keep what matters": "留住重要内容",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "把常用的复制内容固定。将反复输入的文字保存为片段，然后在快捷菜单中输入它的名称。",
+  "Private by default": "默认保护隐私",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "不会保存密码和密钥。按 {incognito} 暂停记录。在快捷菜单中按 Ctrl+S 截图。",
+  "{n} of {total}": "第 {n} 步，共 {total} 步",
+  "Skip": "跳过",
+  "Next": "下一步",
+  "Get started": "开始使用",
+  "Tutorial": "入门教程",
+  "Show the tutorial again": "再次显示入门教程",
 };
 
 export default dict;

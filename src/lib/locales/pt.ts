@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "Copiar QR como imagem",
   "{count} default shortcuts removed.": "{count} atalhos padrão removidos.",
   "Bring back the default shortcuts": "Restaurar os atalhos padrão",
+  "Welcome to Tuckler": "Boas-vindas ao Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "O Tuckler lembra o que você copia, para que você possa colar de novo depois. Tudo fica neste computador, criptografado.",
+  "Open the quick menu": "Abra o menu rápido",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "Pressione e solte {hotkey} em qualquer lugar. Escolha uma cópia e ela será colada na janela que você estava usando. Digite para pesquisar.",
+  "Your whole history": "Todo o seu histórico",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "Esta janela mostra tudo o que você copiou. Espaço abre uma prévia, Enter copia e o clique direito mostra mais: Copiar como, código QR, notas e projetos.",
+  "Keep what matters": "Guarde o que importa",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "Fixe as cópias de que você precisa com frequência. Salve como snippet o texto que você digita sempre e depois digite o nome dele no menu rápido.",
+  "Private by default": "Privado por padrão",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "Senhas e chaves não são salvas. Pressione {incognito} para pausar a gravação. Ctrl+S no menu rápido faz uma captura de tela.",
+  "{n} of {total}": "{n} de {total}",
+  "Skip": "Pular",
+  "Next": "Próximo",
+  "Get started": "Começar",
+  "Tutorial": "Tutorial",
+  "Show the tutorial again": "Mostrar o tutorial de novo",
 };
 
 export default dict;

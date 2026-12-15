@@ -538,6 +538,22 @@ const dict: Record<string, string> = {
   "Copy QR as image": "Copier le QR en image",
   "{count} default shortcuts removed.": "{count} raccourcis par défaut supprimés.",
   "Bring back the default shortcuts": "Rétablir les raccourcis par défaut",
+  "Welcome to Tuckler": "Bienvenue dans Tuckler",
+  "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted.": "Tuckler garde en mémoire ce que vous copiez pour que vous puissiez le coller à nouveau plus tard. Tout reste chiffré sur cet ordinateur.",
+  "Open the quick menu": "Ouvrir le menu rapide",
+  "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search.": "Appuyez puis relâchez {hotkey} n'importe où. Choisissez une copie : elle est collée dans la fenêtre que vous utilisiez. Tapez pour chercher.",
+  "Your whole history": "Tout votre historique",
+  "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.": "Cette fenêtre montre tout ce que vous avez copié. Espace ouvre un aperçu, Entrée copie, et le clic droit propose davantage : Copier en tant que, code QR, notes et projets.",
+  "Keep what matters": "Gardez l'essentiel",
+  "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.": "Épinglez les copies dont vous avez souvent besoin. Enregistrez comme extrait le texte que vous tapez sans cesse, puis tapez son nom dans le menu rapide.",
+  "Private by default": "Privé par défaut",
+  "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot.": "Les mots de passe et les clés ne sont pas enregistrés. Appuyez sur {incognito} pour suspendre l'enregistrement. Ctrl+S dans le menu rapide prend une capture d'écran.",
+  "{n} of {total}": "{n} sur {total}",
+  "Skip": "Passer",
+  "Next": "Suivant",
+  "Get started": "Commencer",
+  "Tutorial": "Présentation",
+  "Show the tutorial again": "Revoir la présentation",
 };
 
 export default dict;
