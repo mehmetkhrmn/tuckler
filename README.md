@@ -159,3 +159,7 @@ The installer is not code-signed yet, so Windows SmartScreen may warn "Windows p
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Third-party data and models used by the topic model are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+Tuckler is free software under the GNU General Public License v3.0 only ([LICENSE](LICENSE)), with the additional terms in [LICENSE-ADDITIONAL-TERMS.md](LICENSE-ADDITIONAL-TERMS.md): credit Tuckler in changed versions, do not present them as the original, and do not use the Tuckler name or logo.
