@@ -263,6 +263,7 @@
     if (!snipEdit) return;
     try {
       await invoke("save_snippet", { id: snipEdit.id, name: snipEdit.name, body: snipEdit.body });
+      if (snipEdit.id === null) tourEvent("snippet");
       snipEdit = null;
       await loadSnippets();
     } catch (e) {
@@ -484,7 +485,10 @@
   async function addProject() {
     if (!newProject.trim()) return;
     await projectCall("create_project", { name: newProject });
-    if (!projectError) newProject = "";
+    if (!projectError) {
+      newProject = "";
+      tourEvent("project");
+    }
   }
 
   async function removeProject(id: number) {
@@ -615,34 +619,66 @@
     }
   }
 
-  // İlk açılıştaki kısa tanıtım: birkaç kart, sırayla. Kurtarma anahtarı penceresinden
-  // sonra görünür; bitince ya da geçilince bir daha açılmaz (Ayarlar'dan yeniden açılır).
-  let tour = $state<number | null>(null);
-  const TOUR: [string, string][] = [
-    ["Welcome to Tuckler", "Tuckler remembers what you copy, so you can paste it again later. Everything stays on this computer, encrypted."],
-    ["Open the quick menu", "Press and release {hotkey} anywhere. Pick a copy and it is pasted into the window you were using. Type to search."],
-    ["Your whole history", "This window shows everything you copied. Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects."],
-    ["Keep what matters", "Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu."],
-    ["Private by default", "Passwords and keys are not saved. Press {incognito} to pause recording. Ctrl+S in the quick menu takes a screenshot."],
+  // İlk açılıştaki uygulamalı tanıtım: kullanıcı örnek metni gerçekten kopyalar, hızlı
+  // menüyle kutuya yapıştırır, önizler ve sabitler; her adım yapılınca kendiliğinden geçer.
+  // Kart köşede durur, listeyi kapatmaz. Kurtarma anahtarı penceresinden sonra görünür;
+  // bitince ya da kapatılınca bir daha açılmaz (Ayarlar'dan yeniden açılır).
+  type TourStep = "welcome" | "copy" | "paste" | "search" | "preview" | "copyAs" | "pin" | "snippet" | "project" | "privacy" | "done";
+  const TOUR: { step: TourStep; title: string; body: string }[] = [
+    { step: "welcome", title: "Let's try Tuckler", body: "A few minutes, hands-on: you will copy, paste, search, keep a snippet and make a project. Each step moves on by itself once you have done it. Everything stays on this computer, encrypted." },
+    { step: "copy", title: "Copy something", body: "Tuckler keeps everything you copy, in any app. Select the text below and press Ctrl+C." },
+    { step: "paste", title: "Paste it with the quick menu", body: "The quick menu brings your copies to any app. Click in the box below, then press and release {hotkey} and pick the copy you just made. If it is not pasted on its own, press Ctrl+V." },
+    { step: "search", title: "Find it again", body: "Type a few letters of your copy into the search box at the top. Small typos are fine. Filters help too: app:chrome, type:image, today, last 7 days." },
+    { step: "preview", title: "Take a closer look", body: "Click a copy in the list and press Space to see it whole. In the preview, A and D move to the previous and next copy." },
+    { step: "copyAs", title: "Copy it differently", body: "Right-click a copy and open Copy as: upper case, one line, Base64, camelCase and more. Your history keeps the original. Pick any one." },
+    { step: "pin", title: "Keep it", body: "Press ● next to a copy to pin it. Pinned copies stay at the top and are kept when you clear your history." },
+    { step: "snippet", title: "Snippets: text you use again and again", body: "An address, a reply, a signature. Right-click your copy, open Organize › Save as snippet…, give it a short name and save. Later, type that name in the quick menu to paste it. Snippets can also fill in today's date or the clipboard for you." },
+    { step: "project", title: "Projects: keep work apart", body: "While a project is active, everything you copy goes into it, and you can make apps send their copies to a project on their own. Open the Projects tab above, type a name such as Work and press Add. Switch projects from the menu at the top left of Copies." },
+    { step: "privacy", title: "Private by default", body: "Passwords and keys are not saved unless you choose to. Press {incognito} to pause recording before something private. Ctrl+S in the quick menu takes a screenshot, and you can hide parts of it before it is copied." },
+    { step: "done", title: "You're all set", body: "Every setting is in the Settings tab: looks, languages, shortcuts and more. You can take this tour again from there." },
   ];
+  let tour = $state<number | null>(null);
+  // Adım yapıldı: kısa bir "Nice!" gösterilir, sonra sıradaki adıma geçilir.
+  let tourOk = $state(false);
+  const tourSample = $derived(t("Hello from Tuckler! This text came back from your history."));
 
   function tourText(text: string): string {
     return t(text, { hotkey: info?.menuHotkey.label ?? "Ctrl+Alt", incognito: info?.incognitoHotkey.label ?? "Ctrl+Alt+Z" });
   }
 
+  function startTour() {
+    tab = "history";
+    loadHistory();
+    tourOk = false;
+    tour = 0;
+  }
+
+  function nextTour() {
+    tourOk = false;
+    if (tour === null) return;
+    if (tour < TOUR.length - 1) tour++;
+    else endTour();
+  }
+
   function endTour() {
     tour = null;
+    tourOk = false;
     if (info && !info.tutorialSeen) change("tutorialSeen", true);
   }
 
-  function onTourKey(e: KeyboardEvent) {
-    if (tour === null) return;
-    if (e.key === "Escape") endTour();
-    // Enter odaktaki düğmeye kalır (İleri ya da Başla).
-    else if (e.key === "ArrowRight") tour < TOUR.length - 1 ? tour++ : endTour();
-    else if (e.key === "ArrowLeft" && tour > 0) tour--;
-    else return;
-    e.preventDefault();
+  /// Kullanıcı tanıtımın beklediği şeyi yaptı.
+  function tourEvent(step: TourStep) {
+    if (tour === null || tourOk || TOUR[tour].step !== step) return;
+    tourOk = true;
+    setTimeout(nextTour, 900);
+  }
+
+  async function tourCopyForMe() {
+    try {
+      await navigator.clipboard.writeText(tourSample);
+    } catch (e) {
+      say(String(e));
+    }
   }
 
   async function confirmRecoverySaved() {
@@ -1301,12 +1337,14 @@
     return m;
   }
 
-  async function copyAs(item: number, transform: string) {
+  // label: menüdeki adı (çevrilmemiş); bildirimde hangi biçimde kopyalandığı yazar.
+  async function copyAs(item: number, transform: string, label: string) {
     picker = null;
     try {
       await invoke("copy_transformed", { id: item, transform });
+      tourEvent("copyAs");
       flashCopied(item);
-      say(t("Copied"));
+      say(t("Copied as {kind}", { kind: t(label) }));
     } catch (e) {
       say(reason(e));
     }
@@ -1462,6 +1500,7 @@
 
   async function openPreview(id: number) {
     picker = null;
+    tourEvent("preview");
     const item = items.find((x) => x.id === id);
     if (!item) return;
     closePreview();
@@ -1534,10 +1573,10 @@
     tick().then(() => document.querySelector(`.history li[data-id="${item.id}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
-  /// Geçmiş listesinde: ↑↓ gezinir, Enter kopyalar, Space önizler, Delete siler.
+  /// Geçmiş listesinde: ↑↓ gezinir, Enter ya da C kopyalar, Space önizler, Delete siler.
   /// Arama kutusunda yazarken de ↓ ile listeye inilir, Enter ilk sonucu kopyalar.
   function onListKey(e: KeyboardEvent) {
-    if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox || tour !== null) return;
+    if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox) return;
     if (preview) {
       const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement;
       // A önceki, D sonraki (oklar gibi); Ctrl/Alt ile basılınca ya da bir alana yazarken değil.
@@ -1552,7 +1591,7 @@
       } else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || (key === "a" && plain)) {
         e.preventDefault();
         previewStep(-1);
-      } else if (e.key === "Enter" && !onControl) {
+      } else if ((e.key === "Enter" && !onControl) || (key === "c" && plain && !e.shiftKey)) {
         e.preventDefault();
         copy(preview.id);
       }
@@ -1596,6 +1635,13 @@
         if (inSearch || onButton || cursor === null) return;
         e.preventDefault();
         openPreview(cursor);
+        break;
+      // C: imleçteki kopyayı doğrudan kopyalar (Enter gibi); arama kutusunda yazarken harf olarak kalır.
+      case "c":
+      case "C":
+        if (inSearch || e.ctrlKey || e.shiftKey || cursor === null) return;
+        e.preventDefault();
+        copy(cursor);
         break;
       case "Delete":
         if (inSearch) return;
@@ -1815,6 +1861,7 @@
     unlisten.push(
       await listen<ClipSummary>("clip-recorded", () => {
         if (tab === "history") loadHistory();
+        tourEvent("copy");
       }),
       await listen("items-changed", () => {
         if (tab === "history") loadHistory();
@@ -1847,7 +1894,7 @@
     loadHistory();
     if (status?.showKey) showRecoveryKey();
     await loadSettings();
-    if (info && !info.tutorialSeen) tour = 0;
+    if (info && !info.tutorialSeen) startTour();
   });
 
   onDestroy(() => {
@@ -1980,7 +2027,6 @@
 <svelte:window
   onclick={() => (picker = null)}
   onkeydown={(e) => {
-    if (tour !== null && !recoveryKey) return onTourKey(e);
     if (e.key === "Escape" && (picker || linkFrom)) {
       picker = null;
       linkFrom = null;
@@ -2174,7 +2220,7 @@
         </div>
         <div class="setting">
           <span class="label">{t("Tutorial")}</span>
-          <button onclick={() => (tour = 0)}>{t("Show the tutorial again")}</button>
+          <button onclick={startTour}>{t("Show the tutorial again")}</button>
         </div>
       </section>
 
@@ -2956,7 +3002,10 @@
           class="search"
           type="search"
           bind:value={query}
-          oninput={onQuery}
+          oninput={() => {
+            onQuery();
+            if (query.trim().length >= 2) tourEvent("search");
+          }}
           placeholder={t("Search in {name}", { name: sliceName(slice) })}
           title={t("Filters: app:chrome, type:image, today, yesterday, last 7 days.")}
           spellcheck="false"
@@ -3000,7 +3049,7 @@
           {/if}
           <p class="keys" aria-hidden="true">
             <span><kbd>↑</kbd><kbd>↓</kbd> {t("move")}</span>
-            <span><kbd>Enter</kbd> {t("copy")}</span>
+            <span><kbd>Enter</kbd> / <kbd>C</kbd> {t("copy")}</span>
             <span><kbd>Space</kbd> {t("preview")}</span>
             <span><kbd>Del</kbd> {t("delete")}</span>
             <span><kbd>Ctrl</kbd>/<kbd>Shift</kbd>+{t("click to select several")}</span>
@@ -3066,7 +3115,10 @@
                   <button onclick={() => copy(item.id)}>{copiedId === item.id ? t("Copied") : t("Copy")}</button>
                   <button
                     class:current={item.pinned}
-                    onclick={() => act("set_pinned", { id: item.id, pinned: !item.pinned })}
+                    onclick={() => {
+                      if (!item.pinned) tourEvent("pin");
+                      act("set_pinned", { id: item.id, pinned: !item.pinned });
+                    }}
                     aria-label={item.pinned ? t("Unpin") : t("Pin")}
                     title={item.pinned ? t("Unpin") : t("Pin")}>●</button
                   >
@@ -3150,13 +3202,13 @@
             {@render pickerHead("copyAs", t("Copy as"))}
             {#if pickerGroup === "copyAs"}
               {#each [...(CATEGORY_TRANSFORMS[pi.category ?? ""] ?? []), ...TRANSFORMS] as [value, label] (value)}
-                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value))}>{t(label)}</button>
+                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value, label))}>{t(label)}</button>
               {/each}
             {/if}
             {@render pickerHead("dev", t("Developer"))}
             {#if pickerGroup === "dev"}
               {#each DEV_TRANSFORMS as [value, label] (value)}
-                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value))}>{t(label)}</button>
+                <button role="menuitem" class="sub" onclick={menu(() => copyAs(pi.id, value, label))}>{t(label)}</button>
               {/each}
             {/if}
           {/if}
@@ -3278,7 +3330,7 @@
         {#if notice}<p class="meta" role="status">{notice}</p>{/if}
         <p class="keys" aria-hidden="true">
           <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> {t("previous / next")}</span>
-          <span><kbd>Enter</kbd> {t("copy")}</span>
+          <span><kbd>Enter</kbd> / <kbd>C</kbd> {t("copy")}</span>
           <span><kbd>Esc</kbd> {t("close")}</span>
         </p>
       </div>
@@ -3372,29 +3424,41 @@
 {/if}
 
 {#if tour !== null && !recoveryKey && !locked}
-  {@const [title, body] = TOUR[tour]}
-  <div class="ask-backdrop" role="presentation">
-    <div class="ask tour" role="dialog" aria-modal="true" aria-label={t(title)}>
-      <p class="tour-step">{t("{n} of {total}", { n: tour + 1, total: TOUR.length })}</p>
-      <h2>{t(title)}</h2>
-      <p class="note">{tourText(body)}</p>
-      <div class="tour-dots" aria-hidden="true">
-        {#each TOUR as _, i (i)}<span class:on={i === tour}></span>{/each}
-      </div>
-      <div class="row">
-        {#if tour < TOUR.length - 1}
-          <button onclick={endTour}>{t("Skip")}</button>
-          <span class="tour-gap"></span>
-          {#if tour > 0}<button onclick={() => tour !== null && tour--}>{t("Back")}</button>{/if}
-          <!-- svelte-ignore a11y_autofocus -->
-          <button class="primary" autofocus onclick={() => tour !== null && tour++}>{t("Next")}</button>
-        {:else}
-          <span class="tour-gap"></span>
-          <button onclick={() => tour !== null && tour--}>{t("Back")}</button>
-          <!-- svelte-ignore a11y_autofocus -->
-          <button class="primary" autofocus onclick={endTour}>{t("Get started")}</button>
-        {/if}
-      </div>
+  {@const card = TOUR[tour]}
+  <!-- Köşede duran kart: liste, önizleme ve hızlı menü kullanılabilir kalır. -->
+  <!-- Sağ tık menüsü, snippet düzenleyicisi ya da onay penceresi açıkken kart onların arkasına geçer. -->
+  <div class="tour" class:under={picker !== null || snipEdit !== null || confirmBox !== null} role="dialog" aria-label={t("Tutorial")}>
+    <div class="tour-head">
+      <h2>{t(card.title)}</h2>
+      <button class="tour-close" onclick={endTour} aria-label={t("Close")} title={t("Close")}>×</button>
+    </div>
+    <p class="note">{tourText(card.body)}</p>
+    {#if card.step === "copy"}
+      <p class="tour-sample">{tourSample}</p>
+      <button class="link" onclick={tourCopyForMe}>{t("Copy it for me")}</button>
+    {:else if card.step === "paste"}
+      <textarea class="tour-paste" rows="2" placeholder={t("Paste here")} onpaste={() => tourEvent("paste")}></textarea>
+    {/if}
+    <div class="tour-dots" aria-hidden="true">
+      {#each TOUR as _, i (i)}<span class:on={i === tour}></span>{/each}
+    </div>
+    <div class="row">
+      {#if tourOk}
+        <span class="tour-ok" role="status">✓ {t("Nice!")}</span>
+      {:else if card.step === "welcome"}
+        <button onclick={endTour}>{t("Skip")}</button>
+        <span class="tour-gap"></span>
+        <button class="primary" onclick={nextTour}>{t("Start")}</button>
+      {:else if card.step === "privacy"}
+        <span class="tour-gap"></span>
+        <button class="primary" onclick={nextTour}>{t("Next")}</button>
+      {:else if card.step === "done"}
+        <span class="tour-gap"></span>
+        <button class="primary" onclick={endTour}>{t("Finish")}</button>
+      {:else}
+        <span class="tour-gap"></span>
+        <button onclick={nextTour}>{t("Skip this step")}</button>
+      {/if}
     </div>
   </div>
 {/if}
@@ -3653,7 +3717,9 @@
     gap: 8px;
     padding: 6px 10px;
     border-radius: 8px;
-    background: #e8f1fd;
+    /* Sabit açık mavi koyu görünümlerde açık yazıyla okunmuyordu; temanın kart rengine göre karıştır. */
+    background: color-mix(in srgb, var(--accent) 16%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--card));
     font-size: 13px;
   }
   .linking-mode li {
@@ -3711,13 +3777,65 @@
     margin: 0;
     font-size: 15px;
   }
-  .ask.tour {
-    width: min(420px, calc(100vw - 48px));
+  .tour {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(360px, calc(100vw - 40px));
+    padding: 16px;
+    background: var(--card);
+    border: 1px solid var(--line, rgb(128 128 128 / 30%));
+    border-radius: 12px;
+    box-shadow: 0 12px 36px rgb(0 0 0 / 30%);
   }
-  .tour-step {
+  .tour.under {
+    z-index: 5;
+  }
+  .tour h2 {
     margin: 0;
-    font-size: 12px;
-    opacity: 0.6;
+    font-size: 15px;
+  }
+  .tour .note {
+    margin: 0;
+  }
+  .tour-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tour-head h2 {
+    flex: 1;
+  }
+  .tour-close {
+    padding: 0 8px;
+  }
+  .tour-sample {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px dashed var(--line, rgb(128 128 128 / 45%));
+    border-radius: 8px;
+    user-select: text;
+    cursor: text;
+  }
+  .tour .link {
+    align-self: flex-start;
+  }
+  .tour-paste {
+    resize: none;
+    font: inherit;
+  }
+  .tour .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tour-ok {
+    font-weight: 600;
+    color: var(--accent, #10b981);
   }
   .tour-dots {
     display: flex;

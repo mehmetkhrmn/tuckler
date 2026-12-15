@@ -10,13 +10,19 @@ Built with Rust, Tauri 2 and Svelte 5.
 
 ## Getting started
 
-The first time Tuckler opens, a short tour walks through the basics. You can see it again from Settings › General › Tutorial.
+The first time Tuckler opens, a hands-on tour runs in the corner of the main window. It takes a few minutes. Each step moves on by itself once you have done it, and any step can be skipped. You can take the tour again from Settings › General › Tutorial.
 
-1. **Copy as usual.** Tuckler remembers what you copy. Everything stays on this computer, encrypted.
-2. **Open the quick menu.** Press and release Ctrl+Alt anywhere. Pick a copy and it is pasted into the window you were using. Type to search.
-3. **Browse your whole history.** In the main window, Space opens a preview, Enter copies, and right-click shows more: Copy as, QR code, notes and projects.
-4. **Keep what matters.** Pin the copies you need often. Save text you type again and again as a snippet, then type its name in the quick menu.
-5. **Stay private.** Passwords and keys are not saved. Ctrl+Alt+Z pauses recording, and Ctrl+S in the quick menu takes a screenshot.
+1. **Copy something.** Select the sample text and press Ctrl+C. Tuckler keeps everything you copy, in any app.
+2. **Paste it with the quick menu.** Click in the practice box, press and release Ctrl+Alt, and pick the copy you just made.
+3. **Find it again.** Type a few letters into the search box. Small typos are fine, and filters such as `app:chrome`, `type:image` or `today` narrow the list.
+4. **Take a closer look.** Click the copy and press Space to preview it. A and D move to the previous and next copy.
+5. **Copy it differently.** Right-click a copy and open Copy as: upper case, one line, Base64, camelCase and more. Your history keeps the original.
+6. **Keep it.** Press ● to pin the copy. Pinned copies stay at the top and survive clearing the history.
+7. **Snippets: text you use again and again.** An address, a reply, a signature. Right-click a copy, choose Organize › Save as snippet…, and give it a short name. Type that name in the quick menu to paste it. Snippets can fill in today's date or the clipboard for you.
+8. **Projects: keep work apart.** While a project is active, everything you copy goes into it, and apps can send their copies to a project on their own. Add one in the Projects tab and switch from the menu at the top left of Copies.
+9. **Private by default.** Passwords and keys are not saved unless you choose to. Ctrl+Alt+Z pauses recording, and Ctrl+S in the quick menu takes a screenshot whose parts you can hide before it is copied.
+
+Everything stays on this computer, encrypted.
 
 ## Features
 
@@ -35,7 +41,7 @@ The first time Tuckler opens, a short tour walks through the basics. You can see
 
 ### Working with a copy
 
-- **Preview:** Space opens the full text or image; A/D or the arrow keys move to the previous or next copy.
+- **Preview:** Space opens the full text or image; A/D or the arrow keys move to the previous or next copy. In the list and in the preview, Enter or C copies the selected copy.
 - **Edit and notes:** change a copy's text, or add a short note that is also searchable.
 - **Copy as:** upper or lower case, a single line, JSON and more, plus developer transforms: Base64, URL encoding, camelCase / snake_case / kebab-case, SHA-256, HTML to Markdown and the result of a calculation. Colours, dates and numbers can be copied in other formats.
 - **Images:** save as PNG or JPG, copy at a smaller size, or drag a copy out into another app. Copied images paste into browsers as well (Google image search, Lens).
