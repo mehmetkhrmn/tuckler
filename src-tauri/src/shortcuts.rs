@@ -2,7 +2,7 @@
 //!
 //! Kısayol yalnızca bir şeyi açar (program, dosya, klasör, web adresi ya da
 //! `ms-settings:` gibi Windows adresi); komut satırı çalıştırmaz.
-//! Varsayılanlar kapatılabilir ve yeniden adlandırılabilir; kullanıcı kendi
+//! Varsayılanlar kapatılabilir, yeniden adlandırılabilir ya da silinebilir; kullanıcı kendi
 //! kısayollarını ekleyebilir (OQ-79, OQ-80). Bunlar ayarlarda JSON olarak durur.
 
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,10 @@ pub struct Config {
     pub builtins: Vec<BuiltinOverride>,
     #[serde(default)]
     pub custom: Vec<Custom>,
+    /// Silinen varsayılanların özgün adları; listede ve menüde görünmezler,
+    /// adları da boşa çıkar. "Varsayılanları geri getir" bu listeyi boşaltır.
+    #[serde(default)]
+    pub removed: Vec<String>,
 }
 
 /// Menünün kullandığı, ayarlar uygulanmış kısayol.
@@ -102,7 +106,7 @@ impl std::error::Error for ConfigError {}
 
 /// Varsayılanlar ve kullanıcınınkiler, ayarlar uygulanmış olarak. Kapalılar da listede.
 pub fn resolve(config: &Config) -> Vec<Shortcut> {
-    let builtins = DEFAULTS.iter().map(|b| {
+    let builtins = DEFAULTS.iter().filter(|b| !config.removed.iter().any(|r| r == b.name)).map(|b| {
         let o = config.builtins.iter().find(|o| o.id == b.name);
         Shortcut {
             name: o.map_or(b.name.to_string(), |o| o.name.clone()),
@@ -183,9 +187,18 @@ pub fn valid_target_form(target: &str) -> bool {
 /// aynı kalan değişiklikler atılır. Adlar (kapalılar dahil) benzersiz olmalı.
 /// `target_exists`, yol hedeflerinin diskte olup olmadığını söyler.
 pub fn validate(config: Config, target_exists: impl Fn(&str) -> bool) -> Result<Config, ConfigError> {
+    let mut removed: Vec<String> = Vec::new();
+    for r in config.removed {
+        if DEFAULTS.iter().any(|b| b.name == r) && !removed.contains(&r) {
+            removed.push(r);
+        }
+    }
     let mut builtins = Vec::new();
     for o in config.builtins {
         let Some(b) = DEFAULTS.iter().find(|b| b.name == o.id) else { continue };
+        if removed.contains(&o.id) {
+            continue;
+        }
         let name = o.name.trim().to_lowercase();
         if !valid_name(&name) {
             return Err(ConfigError::InvalidName(o.name));
@@ -207,7 +220,7 @@ pub fn validate(config: Config, target_exists: impl Fn(&str) -> bool) -> Result<
         }
         custom.push(Custom { name, target });
     }
-    let clean = Config { builtins, custom };
+    let clean = Config { builtins, custom, removed };
     let mut seen = std::collections::HashSet::new();
     for s in resolve(&clean) {
         if !seen.insert(s.name.clone()) {
@@ -273,6 +286,7 @@ mod tests {
                 BuiltinOverride { id: "note".into(), name: "note".into(), enabled: false },
             ],
             custom: vec![Custom { name: "gh".into(), target: "https://github.com/x".into() }],
+            removed: vec![],
         };
         let all = resolve(&config);
         assert!(find(&all, "calc").is_none());
@@ -293,6 +307,7 @@ mod tests {
                 BuiltinOverride { id: "ghost".into(), name: "x".into(), enabled: true },
             ],
             custom: vec![Custom { name: " Steam ".into(), target: r"C:\Games\steam.exe".into() }],
+            removed: vec![],
         };
         let clean = validate(config, |_| true).unwrap();
         assert_eq!(clean.builtins, [BuiltinOverride { id: "paint".into(), name: "ciz".into(), enabled: true }]);
@@ -305,6 +320,7 @@ mod tests {
         let custom = |name: &str, target: &str| Config {
             builtins: vec![],
             custom: vec![Custom { name: name.into(), target: target.into() }],
+            removed: vec![],
         };
         let ok = |_: &str| true;
         assert_eq!(validate(custom("Calc", "https://a.b"), ok), Err(ConfigError::NameTaken("calc".into())));
@@ -317,8 +333,27 @@ mod tests {
         let taken = Config {
             builtins: vec![BuiltinOverride { id: "note".into(), name: "note".into(), enabled: false }],
             custom: vec![Custom { name: "note".into(), target: "https://a.b".into() }],
+            removed: vec![],
         };
         assert!(matches!(validate(taken, ok), Err(ConfigError::NameTaken(_))));
         assert!(validate(custom("docs", r"\\server\share\docs"), ok).is_ok());
+    }
+
+    #[test]
+    fn removed_builtins_disappear_and_free_their_name() {
+        let config = Config {
+            builtins: vec![BuiltinOverride { id: "note".into(), name: "defter".into(), enabled: false }],
+            custom: vec![Custom { name: "note".into(), target: "https://a.b".into() }],
+            removed: vec!["note".into(), "note".into(), "ghost".into()],
+        };
+        let clean = validate(config, |_| true).unwrap();
+        assert_eq!(clean.removed, ["note"], "unknown and repeated ids are dropped");
+        assert!(clean.builtins.is_empty(), "a removed builtin keeps no override");
+        let all = resolve(&clean);
+        assert!(all.iter().all(|s| s.builtin != Some("note")));
+        assert_eq!(find(&all, "note").unwrap().targets, ["https://a.b"], "the name is free again");
+        // Geri getirince varsayılan adıyla döner.
+        let back = resolve(&Config { removed: vec![], ..clean });
+        assert_eq!(back.iter().filter(|s| s.builtin.is_some()).count(), DEFAULTS.len());
     }
 }

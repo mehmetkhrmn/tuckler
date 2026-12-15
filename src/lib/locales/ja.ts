@@ -536,6 +536,8 @@ const dict: Record<string, string> = {
   "QR code copied as an image": "QR コードを画像としてコピーしました",
   "Save QR as PNG / JPG…": "QR を PNG / JPG で保存…",
   "Copy QR as image": "QR を画像としてコピー",
+  "{count} default shortcuts removed.": "既定のショートカットを {count} 件削除しました。",
+  "Bring back the default shortcuts": "既定のショートカットを元に戻す",
 };
 
 export default dict;

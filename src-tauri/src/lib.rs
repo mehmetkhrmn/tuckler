@@ -836,6 +836,8 @@ pub struct SettingsInfo {
     /// Windows açılışında başlat; kayıt defterindeki autostart girdisinden okunur.
     pub autostart: bool,
     pub shortcuts: Vec<shortcuts::Shortcut>,
+    /// Silinmiş varsayılan kısayolların özgün adları ("Varsayılanları geri getir" için).
+    pub removed_shortcuts: Vec<String>,
     /// Kayıtlı kopyaların toplam boyutu (bayt); kota satırında gösterilir.
     pub used_bytes: u64,
     /// Gösterilen arayüz dili ("auto" ise Windows dilinden çözülmüş hali).
@@ -888,6 +890,7 @@ fn settings_info(app: &tauri::AppHandle, store: &Store) -> Result<SettingsInfo, 
         settings,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         shortcuts: settings::shortcuts(store).map_err(|e| e.to_string())?,
+        removed_shortcuts: settings::shortcut_config(store).map_err(|e| e.to_string())?.removed,
         used_bytes: store.total_size().map_err(|e| e.to_string())?,
     })
 }

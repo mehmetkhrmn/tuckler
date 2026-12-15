@@ -354,6 +354,24 @@
   background: transparent;
 }
 
+/* Seçili satırın zemini açık renk olan görünümlerde (terminal yeşili, brutal sarısı,
+   arcade): satırdaki iğne ve × beyaz kalınca görünmüyordu; satır yazısıyla aynı koyu renk. */
+:root:root:is([data-look="terminal"], [data-look="brutal"], [data-look="pixel"]) li button:is(.pin-toggle, .remove) {
+  color: #000;
+  text-shadow: none;
+}
+:root:root:is([data-look="terminal"], [data-look="brutal"], [data-look="pixel"]) li button.pin-toggle:not(.on) {
+  color: transparent;
+  -webkit-text-stroke: 1.5px #000;
+}
+:root:root:is([data-look="terminal"], [data-look="brutal"], [data-look="pixel"]) li button:is(.pin-toggle, .remove).shown {
+  opacity: 0.85;
+}
+:root:root:is([data-look="terminal"], [data-look="brutal"], [data-look="pixel"]) li button:is(.pin-toggle, .remove):hover {
+  opacity: 1;
+  background: rgb(0 0 0 / 18%);
+}
+
 /* Seçili çip ve kategori: parlak yeşil zemin, siyah yazı; yumuşak zeminler yeşil yazıyla. */
 :root:root[data-look="terminal"] .chip.current {
   background: var(--look-accent);

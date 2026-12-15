@@ -824,7 +824,7 @@ mod tests {
     fn shortcut_config_round_trips_and_survives_garbage() {
         let s = store();
         assert_eq!(shortcut_config(&s).unwrap(), Config::default());
-        let config = Config { builtins: vec![], custom: vec![Custom { name: "gh".into(), target: "https://github.com".into() }] };
+        let config = Config { builtins: vec![], custom: vec![Custom { name: "gh".into(), target: "https://github.com".into() }], removed: vec![] };
         save_shortcut_config(&s, &config).unwrap();
         assert_eq!(shortcut_config(&s).unwrap(), config);
         assert!(shortcuts(&s).unwrap().iter().any(|x| x.name == "gh"));

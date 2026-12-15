@@ -143,6 +143,7 @@
     usedBytes: number;
     autostart: boolean;
     shortcuts: Shortcut[];
+    removedShortcuts: string[];
   };
 
   // Görünüm seçenekleri (Rust'taki `Look`); Klasik ilk sürümün görünümü.
@@ -798,9 +799,13 @@
   }
 
   /// Kısayol listesini bütün olarak kaydeder; hata olursa hiçbir şey değişmez.
-  async function saveShortcuts(list: { name: string; enabled: boolean; builtin: string | null; target: string | null }[]) {
+  async function saveShortcuts(
+    list: { name: string; enabled: boolean; builtin: string | null; target: string | null }[],
+    removed: string[] = info?.removedShortcuts ?? [],
+  ) {
     try {
       const config = {
+        removed,
         builtins: list.filter((s) => s.builtin).map((s) => ({ id: s.builtin, name: s.name, enabled: s.enabled })),
         custom: list.filter((s) => !s.builtin).map((s) => ({ name: s.name, target: s.target })),
       };
@@ -828,8 +833,18 @@
     saveShortcuts(current().map((s, j) => (j === i ? { ...s, enabled: !s.enabled } : s)));
   }
 
+  /// Kendi eklenen kısayol hemen silinir; varsayılan silinirse "Varsayılanları geri getir" ile döner.
   function removeShortcut(i: number) {
-    saveShortcuts(current().filter((_, j) => j !== i));
+    const gone = current()[i];
+    const removed = gone?.builtin ? [...(info?.removedShortcuts ?? []), gone.builtin] : undefined;
+    saveShortcuts(
+      current().filter((_, j) => j !== i),
+      removed,
+    );
+  }
+
+  function restoreDefaultShortcuts() {
+    saveShortcuts(current(), []);
   }
 
   async function addShortcut() {
@@ -1492,13 +1507,16 @@
     if (tab !== "history" || slice === "vault" || locked || recordingFor || confirmBox) return;
     if (preview) {
       const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement;
+      // A önceki, D sonraki (oklar gibi); Ctrl/Alt ile basılınca ya da bir alana yazarken değil.
+      const key = e.key.toLowerCase();
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement);
       if (e.key === "Escape" || (e.key === " " && !onControl)) {
         e.preventDefault();
         closePreview();
-      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown" || (key === "d" && plain)) {
         e.preventDefault();
         previewStep(1);
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp" || (key === "a" && plain)) {
         e.preventDefault();
         previewStep(-1);
       } else if (e.key === "Enter" && !onControl) {
@@ -2300,9 +2318,8 @@
               <span class="what" title={s.target ?? t(s.title)}>{t(s.title)}</span>
               {#if s.builtin}
                 {@render toggle(s.enabled, () => toggleShortcut(i), t("Turn {name} on or off", { name: t(s.title) }))}
-              {:else}
-                <button class="icon" onclick={() => removeShortcut(i)} aria-label={t("Remove {name}", { name: s.name })}>×</button>
               {/if}
+              <button class="icon" onclick={() => removeShortcut(i)} aria-label={t("Remove {name}", { name: s.name })}>×</button>
             </li>
           {/each}
         </ul>
@@ -2321,6 +2338,12 @@
           <button onclick={() => browse(true)}>{t("Folder…")}</button>
           <button class="primary" onclick={addShortcut} disabled={!newName.trim() || !newTarget.trim()}>{t("Add")}</button>
         </div>
+        {#if info.removedShortcuts.length}
+          <p class="note">
+            {t("{count} default shortcuts removed.", { count: info.removedShortcuts.length })}
+            <button class="link" onclick={restoreDefaultShortcuts}>{t("Bring back the default shortcuts")}</button>
+          </p>
+        {/if}
         {#if shortcutError}<p class="error">{shortcutError}</p>{/if}
       </section>
 
@@ -3211,7 +3234,7 @@
         </div>
         {#if notice}<p class="meta" role="status">{notice}</p>{/if}
         <p class="keys" aria-hidden="true">
-          <span><kbd>←</kbd><kbd>→</kbd> {t("previous / next")}</span>
+          <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> {t("previous / next")}</span>
           <span><kbd>Enter</kbd> {t("copy")}</span>
           <span><kbd>Esc</kbd> {t("close")}</span>
         </p>
