@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Tuckler",
         "width": 900,
         "height": 640,
@@ -21,6 +22,7 @@
       },
       {
         "label": "menu",
+        "create": false,
         "title": "Tuckler menu",
         "url": "/menu",
         "width": 420,
@@ -36,6 +38,7 @@
       },
       {
         "label": "toast",
+        "create": false,
         "title": "Tuckler saved",
         "url": "/toast",
         "width": 170,
@@ -51,6 +54,7 @@
       },
       {
         "label": "snip",
+        "create": false,
         "title": "Tuckler screenshot",
         "url": "/snip",
         "width": 800,

@@ -2403,6 +2403,17 @@ fn open_store(app: &tauri::App) -> Result<Option<Store>, Box<dyn std::error::Err
     Ok(Some(store))
 }
 
+/// Pencereleri config'ten oluşturur (tauri.conf.json'da hepsi `"create": false`).
+/// Geçmiş açıldıktan sonra çağrılır: pencerelerin ilk komutları (kurtarma durumu,
+/// görünüm) depoyu hazır bulur. Bilgisayar yeni açılmışken depo yavaş açılır ve
+/// önceden yüklenen pencereler varsayılanlarda kalıyordu.
+fn create_windows(app: &tauri::App) -> tauri::Result<()> {
+    for config in app.config().app.windows.iter() {
+        tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+    }
+    Ok(())
+}
+
 /// Geçmiş açılamadı; uygulama yalnızca kurtarma ekranıyla çalışıyor.
 struct RecoveryState(bool);
 
@@ -2836,6 +2847,7 @@ pub fn run() {
                     None => Store::open_in_memory(&keystore::generate_key()?)?,
                 };
                 app.manage(StoreState(Mutex::new(store)));
+                create_windows(app)?;
                 if locked {
                     if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
                         let _ = main.show();
@@ -2993,7 +3005,7 @@ pub fn run() {
                 frame::apply(app.handle(), saved.look, settings::tint(&saved));
             }
             #[cfg(not(windows))]
-            let _ = app;
+            create_windows(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -3002,6 +3014,20 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// Pencereler geçmiş açılmadan yüklenirse ilk komutları depo olmadan çalışır: kurtarma
+    /// anahtarı "kaydedilmedi" sanılıp yeniden gösterilir, bildirim penceresi varsayılan
+    /// görünümde kalır. Bu yüzden Tauri hiçbir pencereyi kendiliğinden oluşturmaz;
+    /// `create_windows` depo hazır olunca hepsini oluşturur.
+    #[test]
+    fn windows_are_created_only_after_the_store_opens() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows = conf["app"]["windows"].as_array().unwrap();
+        assert!(!windows.is_empty());
+        for w in windows {
+            assert_eq!(w["create"], serde_json::Value::Bool(false), "window {} is created before setup", w["label"]);
+        }
+    }
+
     #[test]
     fn recovery_key_goes_only_to_text_files() {
         use super::is_text_file;
