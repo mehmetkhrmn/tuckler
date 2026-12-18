@@ -1,6 +1,6 @@
 [package]
 name = "tuckler"
-version = "0.1.0"
+version = "0.1.1"
 description = "Offline, privacy-first clipboard manager for Windows"
 authors = ["Tuckler contributors"]
 license = "GPL-3.0-only"
